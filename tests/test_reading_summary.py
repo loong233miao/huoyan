@@ -52,12 +52,22 @@ class ReadingSummaryTests(unittest.TestCase):
         self.assertIn('净占用 1.00 万元', card['detail'])
         self.assertIn('抵消了部分', card['detail'])
         self.assertIn('回款', card['limit'])
+        self.assertNotIn('overview', reading_summary(report))
+        report['bridge']['total']['previous'] = '60000'
+        report['bridge']['net_profit']['previous'] = '100000'
+        overview = reading_summary(report)['overview']
+        self.assertIn('从 0.60 元升至 0.90 元', overview['detail'])
+        self.assertIn('占用 1.00 万元', overview['detail'])
+        report['bridge']['total']['previous'] = '89999'
+        self.assertNotIn('overview', reading_summary(report))
+        report['bridge']['total']['previous'] = '60000'
         for version in [dict(report['bridge'], rows=rows[:2]), dict(report['bridge'], status='unbalanced'),
                         dict(report['bridge'], checks=[{'ok': False}])]:
             cards = reading_summary(dict(report, bridge=version))['cards']
             self.assertNotIn('working_capital', [card['id'] for card in cards])
         report['evidence'][0]['method'] = 'ocr'
         self.assertFalse(reading_summary(report)['cards'])
+        self.assertNotIn('overview', reading_summary(report))
 
     def test_quarter_checks_original_table_and_same_scope_cash(self):
         cards = {c['id']: c for c in reading_summary(quarter())['cards']}

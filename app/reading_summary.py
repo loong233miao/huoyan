@@ -160,26 +160,36 @@ def _working_capital(rid, bridge, add):
         extent = '部分' if net < 0 else '全部'
         detail += f'经营性应付增加，抵消了{extent}存货和应收的合计占用，不等于客户回款改善。'
     refs = [_anchor(rid, lines[key]) for key in labels]
-    add('working_capital', f'营运资金三项{effect} {money(abs(net))}', '年度 · 现金流量表补充资料', detail, refs,
-        '这三项只解释现金流与合并净利润的部分差异。应付增加不等于客户回款改善，也不能单凭备货判断滞销。')
+    if add('working_capital', f'营运资金三项{effect} {money(abs(net))}', '年度 · 现金流量表补充资料', detail, refs,
+           '这三项只解释现金流与合并净利润的部分差异。应付增加不等于客户回款改善，也不能单凭备货判断滞销。'):
+        return net
 
 
 def _add_annual(report, add):
     rid = report['id']
     bridge = report.get('bridge') or {}
+    overview = None
     if bridge.get('status') == 'balanced' and all(check.get('ok') for check in bridge.get('checks', [])):
         total, net = bridge['total'], bridge['net_profit']
+        improvement = ''
         c, p, last_c, last_p = (dec(row.get(key)) for row, key in (
             (total, 'current'), (net, 'current'), (total, 'previous'), (net, 'previous')))
         if c is not None and p is not None and p > 0:
             rate = c / p
-            title = '利润的现金兑现改善' if last_c is not None and last_p and last_p > 0 and rate > last_c / last_p else '利润的现金兑现情况'
+            prior = last_c / last_p if last_c is not None and last_p and last_p > 0 else None
+            improved = prior is not None and round(rate, 2) > round(prior, 2)
+            title = '利润的现金兑现改善' if improved else '利润的现金兑现情况'
             detail = f'经营现金流净额 {money(c)}，合并净利润 {money(p)}；每 1 元合并净利润对应 {rate:.2f} 元经营现金流。'
-            if last_c is not None and last_p is not None and last_p > 0:
-                detail += f'上年度每 1 元合并净利润对应 {last_c / last_p:.2f} 元。'
-            add('cash', title, '年度 · 合并口径', detail, [_anchor(rid, bridge), _anchor(rid, total)],
-                '现金流量表补充资料勾稽一致，不代表审计结论，也不证明该改善会持续。')
-        _working_capital(rid, bridge, add)
+            if prior is not None:
+                detail += f'上年度每 1 元合并净利润对应 {prior:.2f} 元。'
+            verified = add('cash', title, '年度 · 合并口径', detail, [_anchor(rid, bridge), _anchor(rid, total)],
+                           '现金流量表补充资料勾稽一致，不代表审计结论，也不能据此预测后续现金流。')
+            if verified and improved:
+                improvement = f'每 1 元合并净利润对应的经营现金流从 {prior:.2f} 元升至 {rate:.2f} 元。'
+        impact = _working_capital(rid, bridge, add)
+        if improvement and impact is not None and impact < 0:
+            overview = {'title': '利润兑现改善，现金花在哪？', 'scope': '年度 · 合并口径',
+                        'detail': improvement + f'存货、经营性应收和应付三项合计占用 {money(abs(impact))} 现金。'}
 
     diag = report.get('diagnosis') or {}
     facts = {row['id']: row for row in diag.get('facts', [])}
@@ -208,6 +218,7 @@ def _add_annual(report, add):
     if item:
         add('management', f'{item["label"]}变动与披露方向一致', '年度 · 披露核对', item['detail'],
             [_anchor(rid, facts[item['id']]), _anchor(rid, item)], '方向一致不代表已经独立证明变动原因。', item['reason'])
+    return overview
 
 
 def reading_summary(report):
@@ -228,8 +239,10 @@ def reading_summary(report):
                       'disclosure': disclosure, 'sources': list(sources.values())})
         return True
 
+    result = {'cards': cards}
     if report.get('interim_view') is not None:
         _add_interim(report, report['interim_view'], add)
-    else:
-        _add_annual(report, add)
-    return {'status': 'ready' if cards else 'insufficient', 'cards': cards}
+    elif overview := _add_annual(report, add):
+        result['overview'] = overview
+    result['status'] = 'ready' if cards else 'insufficient'
+    return result
