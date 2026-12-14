@@ -1,0 +1,62 @@
+/* Sticky report navigator: frosted paper bar under the topbar, same palette as the cockpit and analyst desk. */
+.report-nav{position:sticky;top:77px;z-index:15;display:flex;align-items:center;gap:18px;margin:-12px 0 18px;padding:9px 10px 9px 18px;
+  border:1px solid #e1e3d7;border-radius:var(--radius-md);background:#fbfaf5e6;backdrop-filter:saturate(1.3) blur(12px);
+  box-shadow:0 10px 30px -24px #1d2a2280;animation:rn-in .45s ease both}
+.rn-id{display:flex;align-items:center;gap:10px;min-width:0;flex:0 1 auto}
+.rn-id strong{font:500 var(--text-md)/1.2 var(--display);letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rn-id em{font-style:normal;font-size:var(--text-xs);letter-spacing:1px;color:var(--orange);border:1px solid #efc3b0;background:#fdf3ec;border-radius:var(--radius-sm);padding:2px 7px;white-space:nowrap}
+.rn-dot{width:7px;height:7px;border-radius:50%;background:var(--orange);box-shadow:0 0 0 4px #df543222;flex:none}
+.rn-links{display:flex;gap:2px;flex:1;justify-content:center;min-width:0;overflow-x:auto;scrollbar-width:none}
+.rn-links::-webkit-scrollbar{display:none}
+.rn-links button{border:0;background:none;padding:7px 12px;border-radius:var(--radius-sm);font-size:var(--text-sm);color:#6f7669;white-space:nowrap;position:relative;transition:color .2s,background .2s}
+.rn-links button:hover{color:var(--ink);background:#f0f0e7}
+.rn-links button.active{color:var(--ink);font-weight:600}
+.rn-links button.active:after{content:"";position:absolute;left:12px;right:12px;bottom:2px;height:2px;border-radius:var(--radius-sm);background:var(--orange)}
+.rn-actions{display:flex;align-items:center;gap:6px;flex:none}
+.rn-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #dfe1d4;background:#fffefa;border-radius:var(--radius-sm);padding:7px 12px;font-size:var(--text-xs);color:#454d47;cursor:pointer;list-style:none;transition:border-color .2s,transform .2s}
+.rn-btn::-webkit-details-marker{display:none}
+.rn-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6}
+.rn-btn:hover{border-color:#b9bfab;transform:translateY(-1px)}
+.rn-btn.primary{background:#1f2a24;border-color:#1f2a24;color:#f4efe3}
+.rn-btn.primary:hover{background:#2c3a32}
+.rn-more{position:relative}
+.rn-menu{position:absolute;right:0;top:calc(100% + 8px);min-width:180px;padding:6px;border:1px solid #e1e3d7;border-radius:var(--radius-md);background:#fffefa;box-shadow:0 18px 40px -20px #1d2a2266;display:grid;gap:2px;animation:rn-in .2s ease both}
+.rn-menu button{display:flex;align-items:center;gap:9px;border:0;background:none;text-align:left;padding:9px 11px;border-radius:var(--radius-sm);font-size:var(--text-sm);color:#454d47}
+.rn-menu button:hover{background:#f2f2ea}
+.rn-menu svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6}
+#report-top,#analyst-desk,#report-reading,#brief-desk,#workspace-panel{scroll-margin-top:150px}
+/* The serif "0" in the signal score read like the letter O. */
+.signal-score strong{font-family:var(--number);font-weight:500}
+@keyframes rn-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@media(max-width:1150px){.rn-id em{display:none}}
+@media(max-width:900px){.report-nav{flex-wrap:wrap;gap:8px 12px}.rn-links{order:3;flex-basis:100%;justify-content:flex-start;margin:0 -4px}.rn-id{flex:1}}
+/* The topbar is not sticky on phones, so the navigator pins to the top edge instead. */
+@media(max-width:680px){.report-nav{top:6px;margin:-8px 0 14px;padding:8px 8px 6px 12px;border-radius:var(--radius-md)}.rn-btn span{display:none}.rn-btn{padding:7px 9px}.rn-btn.primary span{display:inline}.rn-links button{padding:6px 9px;font-size:var(--text-xs)}#report-top,#analyst-desk,#report-reading,#brief-desk,#workspace-panel{scroll-margin-top:110px}}
+@media print{.report-nav{display:none!important}}
+@media(prefers-reduced-motion:reduce){.report-nav,.rn-menu{animation:none}}
+/* Plain-language ratio tiles in the diagnosis panel. */
+.diagnosis-metrics.mt-grid{gap:14px}
+.diagnosis-metrics .mt-tile{position:relative;display:flex;flex-direction:column;gap:8px;padding:18px 18px 14px;border:1px solid #e1e3d7;border-radius:var(--radius-md);background:linear-gradient(170deg,#fffefa,#fafaf3);transition:border-color .2s,box-shadow .2s}
+.diagnosis-metrics .mt-tile:hover{border-color:#cdd2bf;box-shadow:0 12px 28px -24px #1d2a2266}
+.diagnosis-metrics .mt-tile>.mt-name{font-size:var(--text-xs);letter-spacing:1px;color:#5f6d58;font-weight:600}
+.diagnosis-metrics .mt-tile>.mt-value{font:500 var(--text-lg)/1.1 var(--number);color:#2b3a30;margin:0}
+.diagnosis-metrics .mt-tile>.mt-value small{font-size:var(--text-xs);color:#8d9682;margin-left:5px;font-family:inherit}
+.diagnosis-metrics .mt-read{font-size:var(--text-sm);line-height:1.7;color:#4c5c48;margin:0}
+.mt-bar{position:relative;height:6px;border-radius:var(--radius-sm);background:#eceee3;overflow:visible;margin:4px 0 2px}
+.mt-bar .mt-now{position:absolute;left:0;top:0;bottom:0;border-radius:var(--radius-sm);background:#9fae8c;transition:width .6s ease}
+.mt-bar .mt-prev{position:absolute;top:-3px;width:2px;height:12px;background:#4b5547;border-radius:var(--radius-sm);transform:translateX(-1px)}
+.diagnosis-metrics .mt-trend{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:var(--text-xs);color:#6f7a68;margin:0;font-weight:500}
+.mt-trend small{font-size:var(--text-xs);color:#9aa18f;font-weight:400}
+.mt-up.good .mt-trend,.mt-down.good .mt-trend{color:#3f7a4f}
+.mt-up.bad .mt-trend,.mt-down.bad .mt-trend{color:#b85a33}
+.mt-up.good .mt-trend:before,.mt-down.good .mt-trend:before,.mt-up.bad .mt-trend:before,.mt-down.bad .mt-trend:before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:2px;align-self:center}
+.mt-trend{justify-content:flex-start!important}.mt-trend small{margin-left:auto}
+.mt-up.bad .mt-now,.mt-down.bad .mt-now{background:#d9906a}
+.mt-up.good .mt-now,.mt-down.good .mt-now{background:#7fa483}
+.mt-missing{background:#f6f6ef!important;border-style:dashed!important}
+.mt-missing .mt-value{color:#9aa18f!important;font-size:var(--text-lg)!important}
+.mt-formula{margin-top:auto;padding-top:6px;border-top:1px dashed #e4e6da}
+.mt-formula summary{font-size:var(--text-xs);color:#8d9682;cursor:pointer}
+.mt-formula p{font-size:var(--text-xs)!important;color:#7d8873!important;line-height:1.7!important;margin:4px 0 0!important}
+@media(max-width:680px){.diagnosis-metrics.mt-grid{grid-template-columns:1fr;gap:10px}.diagnosis-metrics .mt-tile{padding:14px}.diagnosis-metrics .mt-tile>.mt-value{font-size:var(--text-lg)}}
+.mt-legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:var(--text-xs);color:#7d8873;margin:0 0 12px}.mt-key{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:6px}.mt-key.good{background:#3f7a4f}.mt-key.bad{background:#b85a33}.mt-key.prev{width:2px;height:11px;border-radius:var(--radius-sm);background:#4b5547}

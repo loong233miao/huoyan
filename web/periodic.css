@@ -1,0 +1,69 @@
+.period-report{max-width:1120px;margin:0 auto}
+.period-report .subpage-heading{padding-bottom:22px}
+.period-report .market-actions{margin-top:15px}
+.period-section{margin:0 0 18px;padding:clamp(14px,3vw,24px);border:1px solid var(--line);border-radius:var(--radius-md);background:linear-gradient(152deg,#fffdf8,#f6f1e7);box-shadow:inset 0 1px 0 white,0 8px 24px -24px var(--ink)}
+.period-section summary{cursor:pointer;font-weight:600}
+.period-section h2,.period-section h3{margin:0;font-family:var(--display)}
+.period-section>*+p,.period-section details>p,.period-section>summary+p{margin:10px 0}
+.period-section .mini-head{flex-wrap:wrap;gap:6px 16px}
+.period-section .table-scroll{max-width:100%;overflow-x:auto}
+.ocr-panel td small{display:block;color:var(--muted);white-space:nowrap}
+.ocr-panel .table-scroll{margin-block:12px}
+.ocr-panel th[scope=row]{text-align:left;min-width:10em}
+.period-table{width:100%;min-width:650px;border-collapse:collapse;font-size:var(--text-sm);font-variant-numeric:tabular-nums}
+.period-balance-table{min-width:480px}
+.period-table :is(td,th){padding:10px 9px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+.period-table th{color:var(--ink)}
+.period-table td small{display:block;max-width:16ch;color:var(--muted);margin-top:4px}
+.period-table .period-sources td{border:0;padding:4px 9px 10px}
+.period-table .evidence-tag{margin:2px 5px 2px 0}
+.period-warning{border-left:2px solid var(--orange);padding:8px 12px;background:#f7ede2;line-height:1.65}
+.period-observations{background:linear-gradient(132deg,#fffdf8,#f2eee2);border-top:2px solid var(--orange)}
+.period-insights{padding-left:1.4em;line-height:1.7}
+.period-insights li+li{margin-top:.5em}
+.period-insights:last-child{margin-bottom:0}
+.period-method,.period-contributions{padding-top:12px;border-top:1px solid var(--line);margin-top:12px}
+.product-rows{margin-top:10px}
+.product-rows>div{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;padding:11px 0;border-top:1px solid var(--line);font-size:var(--text-sm)}
+.product-rows b{min-width:10ch}
+.product-rows small{margin-left:.5em;color:var(--muted)}
+.period-section .down{color:var(--down)}
+.period-section .up{color:var(--up)}
+.period-nav{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}
+.period-report [id^="period-"]{scroll-margin-top:24px}
+.period-group{margin:14px 0 0}
+.period-group h3{font-size:var(--text-sm);margin-bottom:8px}
+.period-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,178px),1fr));gap:10px}
+.period-kpi{min-width:0;padding:12px;border:1px solid var(--line);border-radius:var(--radius-sm);background:linear-gradient(145deg,#fffefa,#f8f4ea);box-shadow:inset 0 1px 0 #fff}
+.period-kpi>div{display:flex;gap:4px 10px;flex-wrap:wrap;justify-content:space-between}
+.period-kpi>div span,.period-kpi p,.period-companions small{font-size:var(--text-xs);color:var(--muted)}
+.period-kpi-value{display:block;font:var(--text-lg)/1.45 var(--number);overflow-wrap:anywhere;margin:6px 0}
+.period-kpi p{margin:3px 0 7px;display:flex;flex-wrap:wrap;gap:0 7px}
+.period-kpi .evidence-tag{margin:2px 4px 2px 0}
+.period-companions{border:1px solid var(--line);border-radius:var(--radius-sm);padding:12px;margin:12px 0}
+.period-companions .market-actions{margin:6px 0}
+.period-companions p:empty{display:none}
+.period-drivers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin-top:14px}
+.period-driver{min-width:0;padding:14px;border:1px solid var(--line);border-radius:var(--radius-sm);background:linear-gradient(145deg,#fffefa,#f7f2e7)}
+.period-driver h4,.period-driver p{margin:0 0 8px}
+.period-driver details{margin-top:12px;font-size:var(--text-sm)}
+.period-driver details div{margin:6px 0}
+.period-diagnosis-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:14px}
+.period-diagnosis-kicker{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:var(--text-xs);margin-bottom:8px}
+.period-diagnosis-kicker span:first-child{color:var(--orange);font-family:var(--number)}
+.period-diagnosis-grid .period-driver h3{font-size:var(--text-sm)}
+.period-driver .period-diagnosis-detail{margin:8px 0 0;line-height:1.65}
+#period-claim .lens-wrap{padding:0;margin-bottom:18px}
+#period-claim .claim-result{scroll-margin-top:24px;min-width:0}
+.period-driver blockquote{margin:8px 0;overflow-wrap:anywhere}
+.period-driver-fact{display:grid;gap:3px;margin-top:10px;padding-top:8px;border-top:1px solid var(--line);font-size:var(--text-sm);overflow-wrap:anywhere}
+.period-driver-fact>span,.period-driver-fact small{color:var(--muted)}
+.period-driver-fact small{margin-inline-start:8px}
+.tracking-panel .mini-head{flex-wrap:wrap;gap:8px}
+.tracking-empty,.track-latest{color:var(--muted);font-size:var(--text-sm)}
+.track-card h3 small{font-family:var(--number);color:var(--muted);font-size:var(--text-xs);white-space:nowrap}
+.track-card .track-question{white-space:pre-wrap;overflow-wrap:anywhere;padding:9px;border-left:2px solid var(--orange);margin:12px 0;background:#f4eee2}
+.tracking-checks{display:flex;flex-wrap:wrap;gap:8px 18px;border:1px solid var(--line);border-radius:var(--radius-sm);margin:0 0 14px;padding:12px}
+.tracking-checks input{margin-inline-end:6px}
+.tracking-note{display:grid;gap:8px}
+.tracking-note textarea{width:100%;resize:vertical}

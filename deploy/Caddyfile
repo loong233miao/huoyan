@@ -1,0 +1,7 @@
+{$HUOYAN_DOMAIN} {
+	request_body {
+		max_size 13631488
+	}
+	header X-Content-Type-Options nosniff
+	reverse_proxy app:8766
+}

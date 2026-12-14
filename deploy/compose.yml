@@ -1,0 +1,54 @@
+name: huoyan-ecs
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.14.4-slim-bookworm}
+    image: huoyan-ecs:local
+    restart: unless-stopped
+    environment:
+      HUOYAN_DOMAIN: ${HUOYAN_DOMAIN:?Set HUOYAN_DOMAIN in deploy/.env}
+    volumes:
+      - runtime:/srv/huoyan/data/runtime
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 128
+    healthcheck:
+      test: [CMD, python, -c, "import http.client; c = http.client.HTTPConnection('127.0.0.1', 8766, timeout=3); c.request('GET', '/api/status'); assert c.getresponse().status == 401"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      options: {max-size: 10m, max-file: '3'}
+
+  gateway:
+    image: ${CADDY_IMAGE:-caddy:2.10-alpine}
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      HUOYAN_DOMAIN: ${HUOYAN_DOMAIN:?Set HUOYAN_DOMAIN in deploy/.env}
+    ports:
+      - '${HUOYAN_BIND:-0.0.0.0}:80:80'
+      - '${HUOYAN_BIND:-0.0.0.0}:443:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls:/data
+      - gateway_config:/config
+    logging:
+      options: {max-size: 10m, max-file: '3'}
+
+volumes:
+  runtime:
+  tls:
+  gateway_config:

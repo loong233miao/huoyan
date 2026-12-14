@@ -1,0 +1,2 @@
+agentarts-sdk==0.1.11
+httpx==0.28.1
