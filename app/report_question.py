@@ -5,6 +5,7 @@ from collections import Counter
 
 from app.llm import NUMBER
 from app.periodic import dec, text_evidence
+from app.reading_ranker import current_weights, passage_score, topics_for
 
 MAX_EXCERPTS = 12
 SPACE = re.compile(r'\s+')
@@ -38,9 +39,13 @@ def compact(text):
     return SPACE.sub('', text)
 
 
-def retrieve_question(report, question):
+def retrieve_question(report, question, *, ranking='trained'):
     # Search throughout the PDF, not just the three extracted headline indicators.
     question = compact(question)
+    if not question:
+        return []
+    topics = topics_for(question) if ranking != 'baseline' else []
+    weights = current_weights() if topics and ranking == 'trained' else None
     terms = set(re.findall(r'[A-Za-z0-9]{2,20}', question))
     terms |= {x[i:i+2] for x in re.findall(r'[\u4e00-\u9fff]+', question) for i in range(len(x)-1)}
     terms -= {'因为', '所以', '哪个', '怎么', '这是', '请问', '就是', '公司', '报告', '一下', '什么', '情况', '如何', '哪些', '是不是', '导致'}
@@ -54,18 +59,24 @@ def retrieve_question(report, question):
                 continue
             matches = sum(term in text for term in terms)
             score = 4 * matches + 3 * sum(term in text for term in synonyms) + (16 if question in text else 0)
-            if score:
-                candidates.append((score, page['page'], order, raw, page['id']))
+            direct, learned = passage_score(text, topics, weights)
+            if score + direct:
+                candidates.append((score + direct, page['page'], order, raw, page['id'], score + learned))
     counts, seen, result = Counter(), set(), []
-    for _, page, _, raw, eid in sorted(candidates, key=lambda v: (-v[0], v[1], v[2])):
+    for candidate in sorted(candidates, key=lambda item: (-item[0], item[1], item[2])):
+        _, page, _, raw, _, _ = candidate
         if counts[page] >= 2 or compact(raw) in seen:
             continue
         counts[page] += 1
         seen.add(compact(raw))
-        result.append({'id': f's{len(result)+1}', 'text': raw, 'page': page, 'evidence_id': eid, 'report_id': report['id']})
+        result.append(candidate)
         if len(result) == MAX_EXCERPTS:
             break
-    return result
+    if weights:
+        first_pages = set(list(counts)[:5])
+        result.sort(key=lambda item: (item[1] not in first_pages, -item[5]))
+    return [{'id': f's{index}', 'text': raw, 'page': page, 'evidence_id': eid, 'report_id': report['id']}
+            for index, (_, page, _, raw, eid, _) in enumerate(result, 1)]
 
 
 def _source(row, quote=None):

@@ -52,7 +52,8 @@ from app.catalog import Catalog
 from app.company_search import company_initials
 from app.listing_sources import ListingScreen
 from app.public_company import lookup_public_profile
-from app.report_question import answer_report
+from app.report_question import answer_report, retrieve_question
+from app.reading_ranker import current_weights, topics_for
 from app.filing_verification import ORDER as FILING_ORDER, check_filing, filing_ref, identity, select_companion, select_filing
 from app.ocr import scan_pages, SCAN_LIMIT
 from app.periodic import assess as assess_interim, extract as extract_interim, headline as interim_headline, product_signals, product_contributions, VERSION as INTERIM_VERSION
@@ -132,6 +133,11 @@ class ReviewRequest(BaseModel):
 
 class FilingQuestion(ReviewRequest):
     text: str = Field(min_length=2, max_length=500)
+
+
+class PassageQuery(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    text: str = Field(min_length=2, max_length=300)
 
 
 class AnnualImport(BaseModel):
@@ -936,6 +942,16 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     @app.post('/api/reports/{rid}/question')
     def report_question(rid: str, body: FilingQuestion, store: Store = workspace):
         return run_filing_question(store.get(rid), body.text, store)
+
+    @app.post('/api/reports/{rid}/passages')
+    def report_passages(rid: str, body: PassageQuery, store: Store = workspace):
+        report = store.get(rid)
+        rows = retrieve_question(report, body.text)
+        by_page = {}
+        for row in rows:
+            by_page.setdefault(row['page'], row)
+        trained = bool(topics_for(body.text) and current_weights())
+        return {'sources': list(by_page.values())[:5], 'ranking': 'trained' if trained else 'rules'}
 
     @app.get('/api/reports/{rid}/review')
     def report_local_review(rid: str, store: Store = workspace):
