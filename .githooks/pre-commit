@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+if ! git diff --cached --no-ext-diff --no-textconv --no-color --unified=0 -- CHANGELOG.md |
+    grep -Eq '^\+- [0-9]{4}-[0-9]{2}-[0-9]{2}｜.+｜.+'; then
+    echo '请在 CHANGELOG.md 新增一条「- YYYY-MM-DD｜改动与原因｜验证结果」，并与改动一起暂存。' >&2
+    exit 1
+fi
