@@ -138,10 +138,29 @@ def _margin(item, add):
     return add('margin', f'毛利率{direction}', item['scope'], detail, refs, limit)
 
 
+def _working_capital(rid, bridge, add):
+    if bridge.get('unit') != '元' or any(not check.get('ok') for check in bridge.get('checks', [])):
+        return
+    lines = {row['id']: row for row in bridge.get('rows', [])}
+    labels = {'inventory': '存货', 'receivables': '经营性应收', 'payables': '经营性应付'}
+    amounts = {key: dec(lines.get(key, {}).get('current')) for key in labels}
+    if any(value is None for value in amounts.values()):
+        return
+    net = sum(amounts.values())
+    effect = '净占用' if net < 0 else '净释放' if net > 0 else '净影响'
+    impacts = [f'{label}调节 {money(amounts[key])}' for key, label in labels.items()]
+    detail = '，'.join(impacts) + f'，合计{effect} {money(abs(net))}。'
+    if amounts['payables'] > 0 and amounts['receivables'] + amounts['inventory'] < 0:
+        detail += '经营性应付增加，抵消了部分或全部存货和应收占用。'
+    refs = [_anchor(rid, lines[key]) for key in labels]
+    add('working_capital', f'营运资金三项{effect} {money(abs(net))}', '年度 · 现金流量表补充资料', detail, refs,
+        '这三项只解释现金流与合并净利润的部分差异。应付增加不等于客户回款改善，也不能单凭备货判断滞销。')
+
+
 def _add_annual(report, add):
     rid = report['id']
     bridge = report.get('bridge') or {}
-    if bridge.get('status') == 'balanced':
+    if bridge.get('status') == 'balanced' and all(check.get('ok') for check in bridge.get('checks', [])):
         total, net = bridge['total'], bridge['net_profit']
         c, p, last_c, last_p = (dec(row.get(key)) for row, key in (
             (total, 'current'), (net, 'current'), (total, 'previous'), (net, 'previous')))
@@ -153,6 +172,7 @@ def _add_annual(report, add):
                 detail += f'上年度每 1 元合并净利润对应 {last_c / last_p:.2f} 元。'
             add('cash', title, '年度 · 合并口径', detail, [_anchor(rid, bridge), _anchor(rid, total)],
                 '现金流量表补充资料勾稽一致，不代表审计结论，也不证明该改善会持续。')
+        _working_capital(rid, bridge, add)
 
     diag = report.get('diagnosis') or {}
     facts = {row['id']: row for row in diag.get('facts', [])}
