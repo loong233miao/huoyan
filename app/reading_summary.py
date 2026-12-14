@@ -148,10 +148,17 @@ def _working_capital(rid, bridge, add):
         return
     net = sum(amounts.values())
     effect = '净占用' if net < 0 else '净释放' if net > 0 else '净影响'
-    impacts = [f'{label}调节 {money(amounts[key])}' for key, label in labels.items()]
+    def describe(key, label):
+        amount = amounts[key]
+        if not amount:
+            return f'{label}没有净影响'
+        return f'{label}{"占用" if amount < 0 else "释放"} {money(abs(amount))}'
+
+    impacts = [describe(key, label) for key, label in labels.items()]
     detail = '，'.join(impacts) + f'，合计{effect} {money(abs(net))}。'
     if amounts['payables'] > 0 and amounts['receivables'] + amounts['inventory'] < 0:
-        detail += '经营性应付增加，抵消了部分或全部存货和应收占用。'
+        extent = '部分' if net < 0 else '全部'
+        detail += f'经营性应付增加，抵消了{extent}存货和应收的合计占用，不等于客户回款改善。'
     refs = [_anchor(rid, lines[key]) for key in labels]
     add('working_capital', f'营运资金三项{effect} {money(abs(net))}', '年度 · 现金流量表补充资料', detail, refs,
         '这三项只解释现金流与合并净利润的部分差异。应付增加不等于客户回款改善，也不能单凭备货判断滞销。')
@@ -188,7 +195,8 @@ def _add_annual(report, add):
     gross = next((row for row in diag.get('indicators', []) if row['id'] == 'gross_margin'), {})
     before, now = dec(gross.get('previous')), dec(gross.get('current'))
     if before is not None and now is not None and before != now:
-        _margin({'scope': '年度同比', 'margin': now, 'baseline': before, 'change': now - before,
+        change = dec(gross.get('change_pp'))
+        _margin({'scope': '年度同比', 'margin': now, 'baseline': before, 'change': change if change is not None else now - before,
                  'previous_cost_share': 100 - before, 'cost_share': 100 - now,
                  'contributors': report.get('product_attribution', []),
                  'sources': [_anchor(rid, facts.get(key, {})) for key in ('statement_revenue', 'cost')]}, add)

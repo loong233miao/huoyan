@@ -34,6 +34,14 @@ def quarter(text=CHANGE_TABLE):
 
 
 class ReadingSummaryTests(unittest.TestCase):
+    def test_annual_margin_uses_unrounded_change_from_diagnosis(self):
+        facts = [dict(id=key, **source(5)) for key in ('statement_revenue', 'cost')]
+        gross = {'id': 'gross_margin', 'current': '42.04', 'previous': '33.80', 'change_pp': '8.23'}
+        report = {'id': 'r1', 'evidence': [page(5)], 'diagnosis': {'facts': facts, 'indicators': [gross]}}
+        detail = reading_summary(report)['cards'][0]['detail']
+        self.assertIn('8.23 个百分点', detail)
+        self.assertNotIn('8.24 个百分点', detail)
+
     def test_working_capital_offsets_are_not_customer_receipts(self):
         rows = [dict(id=key, current=amount, **source(4)) for key, amount in
                 [('inventory', '-30000'), ('receivables', '-20000'), ('payables', '40000')]]
@@ -42,7 +50,7 @@ class ReadingSummaryTests(unittest.TestCase):
             'total': {'current': '90000', **source(4)}, 'net_profit': {'current': '100000'}}}
         card = next(card for card in reading_summary(report)['cards'] if card['id'] == 'working_capital')
         self.assertIn('净占用 1.00 万元', card['detail'])
-        self.assertIn('抵消', card['detail'])
+        self.assertIn('抵消了部分', card['detail'])
         self.assertIn('回款', card['limit'])
         for version in [dict(report['bridge'], rows=rows[:2]), dict(report['bridge'], status='unbalanced'),
                         dict(report['bridge'], checks=[{'ok': False}])]:
