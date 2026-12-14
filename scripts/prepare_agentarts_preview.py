@@ -16,7 +16,7 @@ def prepare(target, *, root=ROOT):
         raise ValueError('Preview must be a dedicated directory under data/runtime.')
     web = target / 'web'
     web.mkdir(parents=True, exist_ok=True)
-    files = ['index.html', 'favicon.svg', 'statistics-cloud.ply']
+    files = ['index.html', 'favicon.svg', 'research-landscape.svg', 'statistics-cloud.ply']
     files += [f'{name}.{ext}' for ext, names in [('css', CSS), ('js', JS)] for name in names]
     for name in files:
         shutil.copyfile(source_web / name, web / name)

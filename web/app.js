@@ -77,7 +77,7 @@ async function loadChanges() {
   if (state.tab === "changes" && state.view === "workspace") renderWorkspacePanel();
 }
 
-function resetLens() { state.claim = null; state.claimDraft = ""; state.changes = null; state.bridgeSide = "current"; state.ask = null; state.askDraft = ""; state.analystJob = state.report?.analysis_job || null; }
+function resetLens() { state.research = null; state.claim = null; state.claimDraft = ""; state.changes = null; state.bridgeSide = "current"; state.ask = null; state.askDraft = ""; state.analystJob = state.report?.analysis_job || null; }
 
 // The model analysis runs server-side in the background; update just its panel.
 const periodAnalysisPolls = new Map();
@@ -152,6 +152,7 @@ function setView(view, updateHistory = true) {
     if (location.pathname + location.search !== path + query) history.pushState(null, "", path + query);
   }
   render();
+  if (updateHistory) window.scrollTo(0, 0);
 }
 
 let routeVersion = 0;
@@ -194,6 +195,8 @@ async function restoreRoute() {
     } else throw new Error("Unknown route");
   } catch (error) {
     if (version !== routeVersion) return;
+    document.body.classList.remove('research-mode');
+    $('.rs-mast')?.remove();
     console.error(error);
     main.innerHTML = `<section class="empty route-empty"><h1>暂时无法打开这个页面</h1><p>${error.userSafe ? esc(error.message) : "页面地址可能已变更，请从资料库重新选择报告。"}</p><button class="btn btn-primary" data-view="library">前往资料库</button></section>`;
   }
@@ -204,7 +207,11 @@ let disposeStatisticsDemo;
 function render() {
   disposeStatisticsDemo?.();
   disposeStatisticsDemo = null;
-  if (state.view === "workspace") main.innerHTML = state.report ? reportView() : homeView();
+  document.body.classList.add('research-mode');
+  if (!$('.rs-mast')) main.insertAdjacentHTML('beforebegin', researchMast());
+  else $('.rs-mast').outerHTML = researchMast();
+  main.classList.toggle('rs-secondary', state.view !== 'workspace');
+  if (state.view === "workspace") main.innerHTML = researchWorkspace();
   else if (state.view === "library") { main.innerHTML = libraryView(); if (state.libraryMode !== "saved") loadCatalog(); }
   else if (state.view === "compare") main.innerHTML = compareView();
   else if (state.view === "statistics") {
@@ -238,7 +245,7 @@ function render() {
   if (state.view === "workspace" && state.report && typeof loadCompanyOverview === "function") loadCompanyOverview();
   if (state.view === 'workspace' && state.analystJob?.status === 'running' && state.report?.analysis) pollAnalyst(state.report.id);
   if (state.view === 'workspace' && state.report?.interim_view?.ai?.job?.status === 'running') updatePeriodAnalysis(state.report.id);
-  if (state.view === 'workspace' && !state.report && typeof refreshTracking === 'function') refreshTracking();
+  if (state.view === 'workspace' && $('#tracking-panel')) refreshTracking();
 }
 
 function renderTray() {
@@ -278,7 +285,8 @@ function scanPanel(report) {
   if (!report.scan_preview) return "";
   const {checked, recognized} = report.scan_preview;
   const rows = report.ocr_candidates || [];
-  const originalText = report.interim_view ? ["period-jump", "period-source"] : ["open-tab", "evidence"];
+  const originalText = state.research?.tab === 'sources' ? ['focus-search', 'evidence-search']
+    : report.interim_view ? ["period-jump", "period-source"] : ["open-tab", "evidence"];
   const amounts = rows.map(r => `<tr><th scope="row">${esc(r.metric)}</th><td>${esc(r.unit)}</td><td><strong>${esc(r.current)}</strong><small>${esc(r.current_period)}</small></td><td><strong>${esc(r.prior)}</strong><small>${esc(r.prior_period)}</small></td><td>${esc(Math.round(r.confidence * 100))}%</td><td>${srcLink(r.evidence_id, r.page)}</td></tr>`).join("");
   return `<details class="period-section ocr-panel"${rows.length ? " open" : ""}><summary>扫描件识别 · ${rows.length} 项金额待核对</summary><p class="subtle">检查 ${esc(checked)} 个无文字页，识别到 ${esc(recognized)} 页。OCR 金额仅供对照原件，经营诊断和风险提示使用可核验数据。</p>${rows.length ? `<div class="table-scroll"><table><thead><tr><th>财务指标</th><th>单位</th><th>本期金额</th><th>比较期金额</th><th>识别置信度</th><th>原文</th></tr></thead><tbody>${amounts}</tbody></table></div>` : '<p>未识别到期间、单位与金额列均清晰的主要指标表。</p>'}<button class="btn-text" data-action="${originalText[0]}" data-id="${originalText[1]}">在识别文字中搜索 ${icon("arrow")}</button></details>`;
 }
@@ -594,7 +602,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") closeSidebar();
   // "/" jumps to the most relevant search box, like many research tools.
   if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "") && !modal.open) {
-    const box = $("#cockpit-search") || $("#evidence-search") || $("#lib-search");
+    const box = $("#research-query") || $("#cockpit-search") || $("#evidence-search") || $("#lib-search");
     if (box) { e.preventDefault(); box.focus(); }
   }
 });
@@ -618,6 +626,7 @@ document.addEventListener("click", async event => {
   if (element.dataset.filter) { state.filter = element.dataset.filter; renderWorkspacePanel(); return; }
   const action = element.dataset.action;
   const id = element.dataset.id;
+  if (action?.startsWith('research-')) return researchAction(action, id);
   element.closest(".rn-more")?.removeAttribute("open");
   if (action === "upload") $("#file-input").click();
   else if (action === "catalog-mode") { state.libraryMode = id; render(); }
@@ -640,6 +649,7 @@ document.addEventListener("click", async event => {
   else if (action === "market-import") await marketImport(element);
   else if (action === "period-companion") await marketImport(element, state.report.id);
   else if (action === "report-search") openReportSearch(element.dataset.query);
+  else if (action === 'focus-search') document.getElementById(id)?.focus();
   else if (action === "period-jump") {
     const section = document.getElementById(id);
     if (section?.tagName === "DETAILS") section.open = true;
@@ -776,6 +786,10 @@ async function askHuoyan(text, intent, inClaim = false) {
 }
 
 document.addEventListener("submit", async event => {
+  if (event.target.dataset.form === 'research') {
+    event.preventDefault();
+    return researchSearch(event.target);
+  }
   if (event.target.dataset.form === 'tracking') {
     event.preventDefault();
     const form = event.target;

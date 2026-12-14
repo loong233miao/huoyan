@@ -24,11 +24,12 @@ class AgentArtsPreviewTest(unittest.TestCase):
                     (web / f'{name}.{ext}').write_text(f'/* {name} */', encoding='utf-8')
             original_index = '<head>\n  <script defer src="/static/assets/old.js"></script>\n</head>'
             (web / 'index.html').write_text(original_index, encoding='utf-8')
-            for name in ('favicon.svg', 'statistics-cloud.ply'):
+            for name in ('favicon.svg', 'research-landscape.svg', 'statistics-cloud.ply'):
                 (web / name).touch()
 
             target = runtime / 'agentarts-preview-8767'
             prepare(target, root=root)
+            self.assertTrue((target / 'web' / 'research-landscape.svg').is_file())
             self.assertEqual((web / 'index.html').read_text(encoding='utf-8'), original_index)
             self.assertRegex((target / 'web' / 'index.html').read_text(encoding='utf-8'), r'/static/assets/app\.[a-f0-9]+\.js')
             self.assertEqual(len(list((target / 'web' / 'assets').glob('app.*'))), 2)

@@ -1,0 +1,52 @@
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const report = {
+  id: 'current', name: '测试公司', disclosure: {code: '000001', year: 2025},
+  diagnosis: {facts: [{id: 'revenue', current: '120', previous: '100', unit: '万元', evidence_id: 'p2', page: 2},
+    {id: 'profit', current: '0', previous: '-10', unit: '元', evidence_id: 'p3', page: 3}]},
+  reading_summary: {cards: [{id: 'cash', title: '现金情况', detail: '正文<script>', sources: []}]},
+};
+const context = vm.createContext({state: {report, reports: [report]}, esc: value => String(value ?? '').replaceAll('<', '&lt;'),
+  icon: () => '', trackingButton: () => '', periodSources: () => '', locationLabel: () => '页',
+  periodLabel: item => `${item.year}年第${item.quarter}季度`, pretty: String});
+for (const name of ['insights', 'tracking', 'research']) vm.runInContext(fs.readFileSync(`web/${name}.js`, 'utf8'), context);
+const read = expression => vm.runInContext(expression, context);
+const metrics = read('researchMetrics(state.report)');
+assert.equal(metrics[0].value, 1200000);
+assert.equal(metrics[1].value, 0);
+assert.equal(metrics[1].change, null);
+assert.equal(metrics[2].value, null);
+assert.match(read('researchTrends(state.report, "revenue")'), /2024 年报<small> · 比较列/);
+assert.doesNotMatch(read('researchTrends(state.report, "cash")'), /比较列/);
+const summary = read('researchSummary(state.report)');
+assert.match(summary, /火眼观点/);
+assert.doesNotMatch(summary, /<script>|云天化|交互小样/);
+assert.match(summary, /正文&lt;script>/);
+report.reading_summary.overview = {title: '合并判断', detail: '以核对过的金额为准'};
+assert.match(read('researchSummary(state.report)'), /合并判断/);
+assert.equal(read('researchSummary(state.report)').match(/<details>/g).length, 1);
+const earlier = {...report, id: 'earlier', disclosure: {code: '000001', year: 2024}};
+context.state.reports.push(earlier, {...earlier, id: 'duplicate'}, {...earlier, id: 'other', disclosure: {code: '000002', year: 2023}},
+  {...earlier, id: 'future', disclosure: {code: '000001', year: 2026}}, {...earlier, id: 'quarter', interim: {year: 2024, quarter: 1}});
+assert.equal(read('researchHistory(state.report).length'), 2);
+assert.doesNotMatch(read('researchTrends(state.report, "revenue")'), /比较列/);
+const period = {year: 2026, quarter: 3, rows: [{key: 'revenue', current: '9', unit: '元', sources: []}],
+  cumulative: [{key: 'revenue', value: '30', unit: '元'}, {key: 'profit', value: '6', unit: '元'}]};
+context.state.report = {id: 'quarter', interim_view: period, interim: period};
+assert.equal(read('researchMetrics(state.report)[0].value'), 9);
+assert.equal(read('researchMetrics(state.report)[1].value'), null);
+assert.equal(read('researchMetrics(state.report,"total")[1].value'), 6);
+assert.equal(read('researchMetrics(state.report,"total")[0].scope'), '年初至期末');
+period.cumulative.push({key: 'cashflow', value: '4', previous: '2', unit: '元', sources: [{page: 5}]});
+assert.equal(read('researchMetrics(state.report)[2].value'), 4);
+assert.equal(read('researchMetrics(state.report,"single")[2].value'), null);
+assert.match(read('researchTrends(state.report,"cash")'), /2025年第3季度<small> · 比较列/);
+period.half_year = true;
+assert.equal(read('researchMetrics(state.report)[0].value'), 30);
+assert.equal(read('researchMetrics(state.report)[1].value'), 6);
+period.risky = true;
+assert.equal(read('researchMetrics(state.report)[0].change'), null);
+assert.doesNotMatch(read('researchTrends(state.report,"cash")'), /比较列/);
+assert.match(read('researchSummary(state.report)'), /暂不判断|暂不比较/);
+console.log('Research workspace: PASS');
