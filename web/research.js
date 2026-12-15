@@ -176,7 +176,7 @@ function researchAsk(desk) {
 function researchMast() {
   const page = state.view === 'workspace' && state.report ? 'library' : state.view;
   const active = name => page === name ? 'aria-current="page"' : '';
-  return `<header class="rs-mast"><div class="rs-wrap"><button class="rs-brand" data-action="back"><img src="/static/favicon.svg" alt="">火眼 <small>HUOYAN</small></button>
+  return `<header class="rs-mast"><div class="rs-wrap"><button class="rs-brand" data-intro-replay aria-label="重看火眼开场" title="重看开场"><img src="/static/favicon.svg" alt="">火眼 <small>HUOYAN</small></button>
     <nav aria-label="研究导航"><button data-action="back" ${active('workspace')}>首页</button>
     <button data-view="library" data-library="${state.reports.length ? 'saved' : 'market'}" ${active('library')}>公司研究</button>
     <button data-view="compare" ${active('compare')}>对比研究</button><button data-action="research-watch">我的跟踪</button></nav>
@@ -216,7 +216,7 @@ function researchAction(action, id) {
     if (id === 'library') state.libraryMode = 'market';
     setView(id);
   } else if (action === 'research-intro') {
-    modal.close(); $('.brand')?.click();
+    modal.close(); $('.rs-brand')?.click();
   } else if (['research-tab','research-chart','research-scope'].includes(action)) {
     if (action === 'research-chart') desk.key = id;
     else if (action === 'research-scope') desk.basis = id;

@@ -199,8 +199,9 @@ try {
   await shot('desktop-lens-cash');
   await send('Input.dispatchKeyEvent', {type:'keyDown',key:'a',code:'KeyA',windowsVirtualKeyCode:65});
   await until('!document.querySelector("#intro")');
-  await navigate('/'); assert.ok(await ev('!document.querySelector("#intro")'));
-  await click('.brand'); await until('!!document.querySelector("#intro")');
+  await navigate('/'); await until('!!document.querySelector("#intro")');
+  await click('.intro-cta'); await until('!document.querySelector("#intro")');
+  await click('.rs-brand'); await until('!!document.querySelector("#intro")');
   await sleep(4000); assert.ok(await ev('!!document.querySelector("#intro")'), 'replay stays for reading');
   await send('Input.dispatchMouseEvent', {type:'mouseWheel',x:1000,y:500,deltaX:0,deltaY:100});
   assert.ok(await ev('!!document.querySelector("#intro")'), 'original wheel behavior retained');

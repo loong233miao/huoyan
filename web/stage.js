@@ -8,13 +8,17 @@
   const root = document.documentElement;
   const finePointer = matchMedia("(hover: hover) and (pointer: fine)").matches;
   const introTemplate = intro?.cloneNode(true);
-  document.querySelector(".brand")?.addEventListener("click", event => {
-    event.preventDefault();
+  function replayIntro() {
     if (document.getElementById("intro") || !introTemplate) return;
     root.classList.remove("no-intro");
     const replay = introTemplate.cloneNode(true);
     document.body.append(replay);
-    startIntro(replay, true);
+    startIntro(replay);
+  }
+  document.addEventListener("click", event => {
+    if (!event.target.closest('.brand, [data-intro-replay]')) return;
+    event.preventDefault();
+    replayIntro();
   });
 
   const TRACKS = ["营业收入", "归母净利润", "扣非净利润", "经营现金流", "存货", "应收账款", "毛利率", "期间费用"];
@@ -34,7 +38,7 @@
   }
 
   /* ---------- Opening stage: one slogan, one screen ---------- */
-  function startIntro(intro = document.getElementById("intro"), replay = false) {
+  function startIntro(intro = document.getElementById("intro")) {
     if (!intro) return;
     if (root.classList.contains("no-intro")) { intro.remove(); return; }
     root.classList.add("intro-open");
@@ -179,7 +183,6 @@
 
     function enter(x = innerWidth / 2, y = innerHeight / 2) {
       if (intro.classList.contains("leaving")) return;
-      try { sessionStorage.setItem("hy-entered-original", "1"); } catch { /* storage may be blocked */ }
       intro.style.setProperty("--ox", `${x}px`); intro.style.setProperty("--oy", `${y}px`);
       intro.classList.add("leaving");
       root.classList.remove("intro-open");
@@ -249,7 +252,7 @@
       ["规则与方法", "页面", () => dispatch({ view: "rules" })],
       ["运行状态", "页面", () => dispatch({ view: "status" })],
       ["上传财报", "操作", () => dispatch({ action: "upload" })],
-      ["重看开场", "操作", () => document.querySelector(".brand")?.click()]
+      ["重看开场", "操作", replayIntro]
     ].map(([label, sub, go]) => ({ label, sub, key: label, go }));
     return [...reports, ...actions.filter(i => !q || i.key.includes(q))];
   }

@@ -6,10 +6,13 @@
   <meta name="theme-color" content="#14110e">
   <meta name="description" content="火眼：上传上市公司财报，复算收入、利润与现金，回查原文页码。支持年报、半年报和季报。">
   <title>火眼 HUOYAN — 财报经营诊断与核查</title>
-  <script>try{if(!/[?&]intro=1(?:&|$)/.test(location.search)&&(/^\/(?:compare|statistics)\/?$/.test(location.pathname)||/[?&]intro=0(?:&|$)/.test(location.search)||sessionStorage.getItem("hy-entered-original")))document.documentElement.classList.add("no-intro")}catch(e){}</script>
+  <script>
+    const introMode = new URLSearchParams(location.search).get('intro');
+    if (introMode === '0' || (location.pathname !== '/' && introMode !== '1')) document.documentElement.classList.add('no-intro');
+  </script>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/assets/app.f6ad2c9d07b1.css">
-  <script defer src="/static/assets/app.b37bf8e986ed.js"></script>
+  <script defer src="/static/assets/app.32b740a03c36.js"></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>

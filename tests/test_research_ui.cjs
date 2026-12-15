@@ -12,6 +12,18 @@ const context = vm.createContext({state: {report, reports: [report]}, esc: value
   periodLabel: item => `${item.year}年第${item.quarter}季度`, pretty: String});
 for (const name of ['insights', 'tracking', 'research']) vm.runInContext(fs.readFileSync(`web/${name}.js`, 'utf8'), context);
 const read = expression => vm.runInContext(expression, context);
+assert.match(read('researchMast()'), /class="rs-brand" data-intro-replay/);
+const introScript = fs.readFileSync('web/index.html', 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
+function showsIntro(path) {
+  const classes = new Set();
+  vm.runInNewContext(introScript, {location: new URL(path, 'http://localhost'), URLSearchParams,
+    document: {documentElement: {classList: classes}}, sessionStorage: {getItem: () => '1'}});
+  return !classes.has('no-intro');
+}
+assert.equal(showsIntro('/'), true);
+assert.equal(showsIntro('/?intro=0'), false);
+assert.equal(showsIntro('/library'), false);
+assert.equal(showsIntro('/library?intro=1'), true);
 const metrics = read('researchMetrics(state.report)');
 assert.equal(metrics[0].value, 1200000);
 assert.equal(metrics[1].value, 0);
