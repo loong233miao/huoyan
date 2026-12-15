@@ -208,15 +208,48 @@ function researchLead(report) {
   return cycle || report.reading_summary?.overview || working || cash || cards.find(card => card.id === 'growth') || cards[0];
 }
 
+function researchBasisList(report, lead = researchLead(report)) {
+  if (report.interim_view?.risky) return {cards: [], preview: ''};
+  const cards = [...researchCycleCards(report), ...(report.reading_summary?.cards || [])]
+    .filter(card => card.title && card.detail?.trim());
+  const match = researchBasisPreview(cards, lead);
+  if (!match) return {cards, preview: ''};
+  return {cards: [match.card, ...cards.filter(card => card !== match.card)], preview: match.sentence};
+}
+
+function researchBasisPreview(cards, lead) {
+  const topic = [/库存|存货|产量|销量|去库|缩产/, /应付/, /购建|投入/, /毛利|费用|四费/,
+    /占款|周转|应收/, /现金|回款/, /利润|净利率|归母|扣非|增利|转亏/, /收入|营收/]
+    .find(pattern => pattern.test(lead?.title));
+  if (!topic) return null;
+  const shown = [lead?.title, lead?.detail, lead?.watch].join(' ').replace(/\s/g, '');
+  for (const card of cards) {
+    if (card.id === 'outlook') continue;
+    const sentences = card.detail.match(/[^。！？]+[。！？]/g) || [];
+    for (const part of sentences) {
+      const sentence = part.trim().replace(/^其中，/, '');
+      if (!sentence.endsWith('。') || !topic.test(sentence) || !/\d/.test(sentence) || sentence.length > 68) continue;
+      if (/^(其中|这|该|上年|按此|两项|合计|其余)|若|假设|如果|情景/.test(sentence)) continue;
+      if (shown.includes(sentence.replace(/\s/g, ''))) continue;
+      return {card, sentence};
+    }
+  }
+  return null;
+}
+
 function researchOpinion(report, lead = researchLead(report)) {
   const cycle = report.cycle_reading;
+  const {cards, preview} = researchBasisList(report, lead);
   const track = cycle?.watch && /^\d{6}$/.test(reportTitle(report).code);
   const noFacts = report.interim_view?.risky ? '本期口径有变，暂不比较' : '可核对的数据不足，暂不判断';
   const message = report.interim_view?.risky ? '存在追溯调整或合并范围变化，先核对披露口径。' : '未提取的项目不等于零。打开原文查看报表，或在完整核查中检查扫描文字与识别结果。';
   return `<article class="rs-lead" id="report-opinion"><div class="rs-label">${icon('eye')} 火眼观点 <small>${cycle ? '经营周期 · ' : ''}${esc(lead?.scope || researchPeriod(report))}</small></div>
     <h2>${esc(lead?.title || noFacts)}</h2><p>${esc(lead?.detail || message)}</p>
+    ${preview ? `<p class="rs-proof"><b>关键依据</b>${esc(preview)}</p>` : ''}
     ${cycle?.watch ? `<p class="rs-watch"><b>下期看什么</b>${esc(cycle.watch)}</p>` : ''}
-    <div class="rs-lead-actions"><button class="rs-more" data-action="research-${lead ? 'basis' : 'tab'}" data-id="${lead ? '' : 'sources'}">${lead ? '查看判断依据' : '回到原文'} ${icon('arrow')}</button>
+    <div class="rs-lead-actions">${cards.length
+      ? `<button type="button" class="rs-more rs-basis-button" data-action="research-basis" aria-haspopup="dialog">${cards.length === 1 ? '查看判断依据' : `查看全部 ${cards.length} 条依据`} ${icon('arrow')}</button>`
+      : `<button type="button" class="rs-more" data-action="research-tab" data-id="sources">回到原文 ${icon('arrow')}</button>`}
     ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>`;
 }
 
@@ -343,8 +376,9 @@ function researchAction(action, id) {
     $(`button[data-action="${action}"][data-id="${id}"]`)?.focus({preventScroll: true});
     if (action === 'research-tab') window.scrollTo(0, 0);
   } else if (action === 'research-basis') {
-    const cards = [...researchCycleCards(report), ...(report.reading_summary?.cards || [])];
-    openModal('判断依据', `<div class="modal-body rs-basis">${cards.map(card => `<article><h3>${esc(card.title)}</h3>${researchBasis(card)}</article>`).join('')}</div>`);
+    const {cards} = researchBasisList(report);
+    if (!cards.length) return;
+    openModal(`判断依据 · ${cards.length} 条`, `<div class="modal-body rs-basis">${cards.map(card => `<article><h3>${esc(card.title)}</h3>${researchBasis(card)}</article>`).join('')}</div>`);
   } else if (action === 'research-watch') {
     const {code, name} = reportTitle(report);
     if (/^\d{6}$/.test(code) && report.cycle_reading?.watch) editTracking(code, name, report.cycle_reading.watch);
