@@ -84,6 +84,32 @@ for (const [id, query] of Object.entries(lenses)) {
   assert.match(read(`researchCycleAnswer(state.report, ${JSON.stringify(query)})`), new RegExp(`解释-${id}`));
 }
 assert.match(read('researchCycleAnswer(state.report, "应收账款收得快吗？")'), /解释-turnover/);
+assert.doesNotMatch(read('researchSummary(state.report)'), /research-market-check/);
+report.cycle_reading.market_reference = {profit_yuan: '80000000'};
+for (const id of ['pricing','outlook']) report.cycle_reading.questions.push({id, title: id, detail:`解释-${id}`, sources: []});
+assert.match(read('researchCycleAnswer(state.report, "增收不增利是议价能力下降吗？")'), /解释-pricing/);
+assert.match(read('researchCycleAnswer(state.report, "明年利润还能增长吗？")'), /解释-outlook/);
+assert.match(read('researchCycleAnswer(state.report, "股价预期差和成交量呢？")'), /research-market-check/);
+assert.match(read('researchSummary(state.report)'), /research-market-check/);
+context.$ = () => null;
+read('researchAction("research-market-check")');
+assert.match(modalBody, /归母净利润/);
+assert.match(modalBody, /0.8/);
+report.cycle_reading.questions.push({id:'profit_review', title:'复盘', detail:'核对上年判断', sources:[]});
+assert.match(read('researchCycleAnswer(state.report, "去年的判断兑现了吗？")'), /核对上年判断/);
+const reaction = values => read(`marketReaction(state.report, ${JSON.stringify(values)})`);
+assert.match(reaction({expected:'1'}), /低于预期.*2000.*万元/);
+assert.match(reaction({expected:'-1'}), /高于预期/);
+assert.doesNotMatch(reaction({expected:'0'}), /NaN|Infinity/);
+const move = {expected:'1', stock:'-6', index:'-2', volume:'1.6'};
+assert.match(reaction(move), /相对.*-4.08%.*放量.*一致/);
+assert.match(reaction({...move, stock:'2'}), /背离/);
+assert.match(reaction({...move, stock:'-1'}), /跑赢/);
+assert.match(reaction({...move, volume:'0.6'}), /缩量/);
+assert.match(reaction({...move, expected:''}), /没有.*预期/);
+for(const invalid of [{index:'-100'}, {stock:'nan'}, {volume:'0'}, {volume:''}, {stock:'Infinity'}]) {
+  assert.match(reaction({...move, ...invalid}), /请/);
+}
 assert.equal(read('researchSummary(state.report)').match(/<details>/g).length, 3);
 delete report.cycle_reading;
 const earlier = {...report, id: 'earlier', disclosure: {code: '000001', year: 2024}};
