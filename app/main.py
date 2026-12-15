@@ -47,6 +47,7 @@ from app.investment_context import later_focus, recent_disclosures
 from app.interim_claims import check_interim_claim
 from app.interim_diagnosis import interim_diagnosis
 from app.reading_summary import reading_summary
+from app.cycle_reading import cycle_reading
 from app.market import CHINA as market_timezone, Market, MarketUnavailable, YEARS, download_annual, report_signals
 from app.catalog import Catalog
 from app.company_search import company_initials
@@ -298,7 +299,7 @@ class Store:
         return [{"id": rid, "interim": json.loads(data) | {"code": item["code"]}, "evidence": json.loads(evidence) if evidence else []}
                 for rid, data, evidence in rows if data]
 
-    def company_context(self, code, since):
+    def company_context(self, code, since, *, annual_only=False):
         if not code:
             return []
         with self.connection() as db:
@@ -306,7 +307,8 @@ class Store:
                 coalesce(json_extract(body,'$.disclosure.code'),json_extract(body,'$.interim.code'),json_extract(body,'$.profile.code.value'))=?
                 AND (json_extract(body,'$.interim.half_year')=1 OR json_extract(body,'$.interim') IS NULL)
                 AND CAST(coalesce(json_extract(body,'$.interim.year'),json_extract(body,'$.profile.year.value'),json_extract(body,'$.disclosure.year')) AS INTEGER)>=?
-                AND json_extract(body,'$.synthetic') IS NOT 1 ORDER BY rowid DESC""", (self.owner, code, since)).fetchall()
+                AND (?=0 OR (json_extract(body,'$.interim') IS NULL AND CAST(json_extract(body,'$.profile.year.value') AS INTEGER)=?))
+                AND json_extract(body,'$.synthetic') IS NOT 1 ORDER BY rowid DESC""", (self.owner, code, since, annual_only, since)).fetchall()
         return [json.loads(body) for (body,) in rows]
 
     def delete(self, rid):
@@ -712,8 +714,10 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
                           'job': analysts.job('interim:' + report['id']), 'model_configured': analysis_configured}
             report["interim_view"] = view
             report['reading_summary'] = reading_summary(report)
+            report['cycle_reading'] = cycle_reading(report)
             view['ai']['can_refresh'] = refresh_available(report, view['ai']['result'])
             return report
+        products = []
         if report.get("diagnosis") and not report.get("synthetic"):
             facts = {f['id']: f for f in report['diagnosis']['facts']}
             gm = next((i for i in report['diagnosis']['indicators'] if i['id'] == 'gross_margin'), {})
@@ -729,6 +733,9 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             report['product_attribution'] = product_contributions(products, revenue, cost) if gm.get('change_pp') is not None else []
         report = enrich(report)
         report['reading_summary'] = reading_summary(report)
+        code, year, _ = identity(report)
+        previous = store.company_context(code, year - 1, annual_only=True) if code and year else ()
+        report['cycle_reading'] = cycle_reading(report, previous, products=products)
         analysis = report.get('analysis') or {}
         if analysis:
             report['analysis_job'] = analysts.job(report['id'])
