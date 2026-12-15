@@ -76,6 +76,15 @@ assert.match(modalBody, /下期回款&lt;script>/);
 assert.match(read('researchCycleAnswer(state.report, "这家公司处于什么周期？")'), /解释-cycle/);
 assert.match(read('researchCycleAnswer(state.report, "库存是不是积压？")'), /解释-volume/);
 assert.equal(read('researchCycleAnswer(state.report, "公司注册地址")'), '');
+const lenses = {settlement: '现金增长是靠拖欠供应商吗？', expenses: '销售费用下降，毛利还剩多少？',
+  turnover: '库存周转更快了吗？', returns: 'roe 靠利润率还是杠杆？', investment: '如果资本开支不增加，现金还够吗？'};
+for (const [id, query] of Object.entries(lenses)) {
+  assert.equal(read(`researchCycleAnswer(state.report, ${JSON.stringify(query)})`), '');
+  report.cycle_reading.questions.push({id, title: `问题-${id}`, detail: `解释-${id}`, limit: '测算限制', sources: []});
+  assert.match(read(`researchCycleAnswer(state.report, ${JSON.stringify(query)})`), new RegExp(`解释-${id}`));
+}
+assert.match(read('researchCycleAnswer(state.report, "应收账款收得快吗？")'), /解释-turnover/);
+assert.equal(read('researchSummary(state.report)').match(/<details>/g).length, 3);
 delete report.cycle_reading;
 const earlier = {...report, id: 'earlier', disclosure: {code: '000001', year: 2024}};
 context.state.reports.push(earlier, {...earlier, id: 'duplicate'}, {...earlier, id: 'other', disclosure: {code: '000002', year: 2023}},

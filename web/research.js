@@ -166,11 +166,16 @@ function researchCycleCards(report) {
 function researchCycleAnswer(report, query) {
   const cards = researchCycleCards(report);
   const topics = [
+    [/净资产收益率|股东回报|权益乘数|权益倍数|杜邦|roe/i, ['returns']],
+    [/应付|供应商|拖欠货款|延后付款|晚付/, ['settlement']],
+    [/四费|费用|获客成本|销售投入|研发投入|降费|省下来的/, ['expenses']],
+    [/周转|应收账款|应收款|收得快|收钱|回款速度|卖得慢/, ['turnover']],
+    [/资本开支|资本支出|购建|扩产|投入加大|增加投入/, ['investment']],
     [/库存|积压|备货|滞销|产销|去库/, ['volume','recheck']],
     [/单位成本|售价|量价|价差|降价/, ['unit_margin','economics']],
     [/毛利|成本优势|竞争力/, ['economics']],
     [/扣非|非经常/, ['recurring']],
-    [/现金|资本开支|购建|占款|回款/, ['recheck','cash_check']],
+    [/现金|占款|回款/, ['recheck','settlement','cash_check']],
     [/周期|景气|拐点|见底|见顶|复苏|反转/, ['cycle','finance']],
   ];
   const keys = topics.find(([pattern]) => pattern.test(query))?.[1] || [];

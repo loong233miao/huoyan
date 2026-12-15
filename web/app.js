@@ -506,7 +506,7 @@ function statusView() {
 
 function analysisConsent() {
   const target = state.status?.agentarts_configured ? "华为云 AgentArts 及其配置的模型" : "已配置的模型服务";
-  return `${target}将收到本期复算指标、少量原文和相关公开公告材料。出现值得验证的变化时，才补用后续财报中核实过的指标。整份 PDF 和跟踪笔记不发送。调用可能产生费用，是否继续？`;
+  return `${target}将收到本期复算指标、经营判断、少量原文和相关公开公告材料。跨年对照还会发送同公司上年年报的复算摘要和页码。出现值得验证的变化时，才补用后续财报中核实过的指标。整份 PDF 和跟踪笔记不发送。调用可能产生费用，是否继续？`;
 }
 
 function openModal(title, body, actions = "") {
