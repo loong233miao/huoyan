@@ -47,4 +47,26 @@ assert.match(overview, /AgentArts · gpt-6\.2-sol/);
 assert.match(overview, /data-action="evidence"/);
 assert.doesNotMatch(vm.runInContext('askResult({status:"model_failed", question:"问题"})', ctx), /AgentArts/);
 assert.doesNotMatch(vm.runInContext('askResult({status:"no_evidence", findings:[], provider:"agentarts", model:"gpt-6.2-sol"})', ctx), /AgentArts/);
-console.log('Filing question UI: PASS');
+async function checkDock() {
+  vm.runInContext(fs.readFileSync('web/research.js', 'utf8'), ctx);
+  const calls = [];
+  const desk = {id:'sample', tab:'deep', query:''};
+  Object.assign(ctx.state, {view:'workspace', research:desk, claimDraft:'独立草稿'});
+  ctx.state.report.question_model_configured = true;
+  ctx.$ = () => null;
+  ctx.confirm = () => false;
+  ctx.api = async (path, options) => { calls.push([path, JSON.parse(options.body)]); return ctx.q; };
+  const form = {elements: {query: {value:'为什么？'}}};
+  await ctx.researchSearch(form, true);
+  assert.equal(calls.length, 0);
+  ctx.confirm = () => true;
+  await ctx.researchSearch(form, true);
+  assert.deepEqual(calls, [['/api/reports/sample/question',{text:'为什么？',consent:true}]]);
+  assert.match(desk.results, /AI 大模型分析/);
+  assert.equal(ctx.state.claimDraft, '独立草稿');
+  ctx.api = async () => { ctx.state.report = {id:'another'};ctx.state.research = {id:'another',tab:'deep'};return ctx.q; };
+  await ctx.researchSearch(form, true);
+  assert.equal(ctx.state.research.results, undefined);
+  console.log('Filing question UI: PASS');
+}
+checkDock().catch(error => { console.error(error); process.exitCode = 1; });

@@ -113,6 +113,11 @@ function filingQuestionResult(result) {
 }
 
 const activeFilingQuestions = new WeakSet();
+function confirmFilingQuestion(report) {
+  const target = report.question_model_provider === 'agentarts' ? '华为云 AgentArts 及其配置的模型' : '已配置的模型服务';
+  return confirm(`将发送这句话、相关财报指标和少量原文摘录给${target}，可能产生 API 费用。不发送整份文件。是否继续？`);
+}
+
 async function submitFilingQuestion(form, text, model) {
   const report = state.report;
   const output = form.closest('.lens-wrap')?.querySelector('[data-claim-output]');
@@ -122,8 +127,7 @@ async function submitFilingQuestion(form, text, model) {
     output.innerHTML = claimResult(state.claim);
     return;
   }
-  const target = report.question_model_provider === 'agentarts' ? '华为云 AgentArts 及其配置的模型' : '已配置的模型服务';
-  if (model && !confirm(`将发送这句话、相关财报指标和少量原文摘录给${target}，可能产生 API 费用。不发送整份文件。是否继续？`)) return;
+  if (model && !confirmFilingQuestion(report)) return;
   const buttons = form.querySelectorAll('[type="submit"]');
   const active = () => state.view === 'workspace' && state.report === report && form.isConnected && output.isConnected;
   activeFilingQuestions.add(report);

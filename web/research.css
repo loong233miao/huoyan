@@ -147,6 +147,27 @@
 .rs-ask label{gap:7px;color:var(--rs-red);font-weight:600;white-space:nowrap}.rs-ask input{min-width:0;flex:1;background:none;box-shadow:none;color:var(--rs-ink);font:inherit;padding:8px 2px;border:0}
 .rs-ask form button{background:#292722;color:white;padding:9px 16px;border-radius:9px;font-size:14px;white-space:nowrap}.rs-ask form button:hover{background:#9b3a21}
 .rs-answers:not(:empty){margin:24px 0}.rs-answers summary{font-weight:400;gap:6px;font-size:14px}.rs-answers details[open]{padding-bottom:15px}.rs-answers details p{white-space:pre-wrap;max-height:260px;overflow:auto}
+.rs-with-dock{padding-bottom:calc(130px + env(safe-area-inset-bottom))}
+html:has(.rs-ask-dock){scroll-padding-bottom:135px}
+.rs-ask-dock{position:fixed;z-index:22;inset:auto 0 max(18px,env(safe-area-inset-bottom));width:min(820px,calc(100% - 2 * var(--rs-gutter)));margin:0 auto;font:15px/1.65 'Microsoft YaHei UI','PingFang SC',sans-serif;overflow-wrap:anywhere}
+.rs-ask-dock form,.rs-ask-dock .rs-answer-host:has(.rs-answers:not([hidden])){background:#fffdf8;border:1px solid #d9cdbb;border-radius:17px;box-shadow:0 6px 28px #30251620,0 1px 4px #3025160d}
+.rs-ask-dock form{padding:9px 10px 9px 20px;gap:12px}
+.rs-ask-dock form:focus-within{border-color:#b66848;box-shadow:0 4px 24px #55361926,0 0 0 2px #b668481c}
+.rs-ask-dock input{outline:0;border-inline-start:1px solid var(--rs-line);border-radius:0;padding-inline-start:14px}
+.rs-ask-dock form button[value="local"]:not(:last-child){color:var(--rs-ink);padding-inline:8px;background:none}
+.rs-ask-dock form button[value="local"]:not(:last-child):hover{color:var(--rs-red);background:#f7f1e7}
+.rs-ask-dock form button[value="model"]{background:var(--rs-red)}
+.rs-ask-dock form button[value="model"]:hover{background:#8e3319}
+.rs-ask-dock .rs-answer-host:not(:empty){width:fit-content;max-width:100%;margin:0 0 8px auto}
+.rs-ask-dock .rs-answer-host:has(.rs-answers:not([hidden])){width:100%;padding:10px 18px 14px}
+.rs-ask-dock .rs-answer-toggle{display:block;margin-left:auto;background:#fffdf8;border:1px solid var(--rs-line);border-radius:18px;color:var(--rs-red);padding:5px 12px;font-size:13px}
+.rs-ask-dock .rs-answer-toggle[aria-expanded="true"]{border-color:transparent}
+.rs-ask-dock .rs-answers{max-height:min(48dvh,460px);overflow:auto;overscroll-behavior:contain;margin:0;padding-inline:3px;scrollbar-gutter:stable}
+.rs-ask-dock .rs-answers .rs-line{flex-wrap:wrap;gap:6px}
+.rs-ask-dock .rs-more{display:inline-flex;align-items:center;gap:5px;border:0;background:none;color:var(--rs-red)}
+.rs-ask-dock .filing-answer{margin:0;border:none;background:none;padding:0;gap:6px}
+.rs-ask-dock .rs-local{margin-top:0}
+.research-mode:has(.rs-ask-dock) .toast{bottom:110px}
 .rs-warning{margin:16px 0 0;color:#923a20}.rs-body>.period-report,.rs-body>#report-top{margin-top:20px}
 @media(max-width:900px){
   .rs-mast .rs-wrap{gap:32px}.rs-mast nav,.rs-tabs{gap:23px}.rs-actions{gap:10px}
@@ -168,7 +189,11 @@
   .rs-metrics button{padding:0 0 0 11px}.rs-metrics strong{font-size:clamp(17px,4.9vw,22px)}.rs-metrics button>span{font-size:13px}.rs-metrics small{font-size:11px}
   .rs-line h2,.rs-panel>h2{font-size:19px}.rs-questions summary{gap:10px;font-size:14px}.rs-questions details>div{padding-left:0}
   .rs-ask form{gap:8px;padding:7px 8px 7px 12px}.rs-ask label,.rs-ask input,.rs-ask form button{font-size:13px}.rs-ask form button{padding:9px}.rs-ask form svg{display:none}
+  .rs-ask-dock{width:calc(100% - 20px);bottom:max(10px,env(safe-area-inset-bottom))}
+  .rs-ask-dock form{gap:5px;padding:6px 7px 6px 10px}.rs-ask-dock input{padding-inline-start:8px;font-size:16px}
+  .rs-ask-dock form button,.rs-ask-dock form button[value="local"]:not(:last-child){padding:9px 6px}
+  .rs-ask-dock .rs-answer-host:has(.rs-answers:not([hidden])){padding:6px 10px 10px}
   .rs-bar{grid-template-columns:1fr 1fr;gap:6px;font-size:13px}.rs-track{grid-row:2;grid-column:1/-1}.rs-choice{gap:8px 15px}.rs-panel .rs-line{flex-wrap:wrap}
 }
 @media(prefers-reduced-motion:reduce){.rs-more svg{transition:none}}
-@media print{.rs-mast,.rs-actions,.rs-tabs,.rs-ask{display:none}.rs-page{width:100%}}
+@media print{.rs-mast,.rs-actions,.rs-tabs,.rs-ask{display:none}.rs-page{width:100%;padding-bottom:0}}

@@ -558,6 +558,7 @@ $("#menu-button").addEventListener("click", () => { const open = $("#sidebar").c
 $("#sidebar-shade").addEventListener("click", closeSidebar);
 $("#file-input").addEventListener("change", e => uploadFile(e.target.files[0]));
 document.addEventListener("input", e => {
+  if (e.target.id === 'research-query' && state.research) state.research.query = e.target.value;
   if (e.target.name === "text" && e.target.form?.dataset.form === "claim") state.claimDraft = e.target.value;
   if (e.target.id === "evidence-search") { state.search = e.target.value; $("#evidence-list").innerHTML = evidenceRows(); }
   if (e.target.id === "lib-search") { state.libQuery = e.target.value; $("#lib-results").innerHTML = libraryGrid(); }
@@ -579,7 +580,13 @@ document.addEventListener("change", e => {
   if (e.target.matches('select') && e.target.form?.dataset.form === "catalog") applyCatalogForm(e.target.form);
 });
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape") closeSidebar();
+  if (e.key === "Escape") {
+    closeSidebar();
+    if (!modal.open && $('.rs-answer-toggle[aria-expanded="true"]')) {
+      researchAction('research-toggle');
+      $('#research-query')?.focus({preventScroll: true});
+    }
+  }
   // "/" jumps to the most relevant search box, like many research tools.
   if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "") && !modal.open) {
     const box = $("#research-query") || $("#cockpit-search") || $("#evidence-search") || $("#lib-search");
@@ -793,7 +800,7 @@ async function askHuoyan(text, intent, inClaim = false) {
 document.addEventListener("submit", async event => {
   if (event.target.dataset.form === 'research') {
     event.preventDefault();
-    return researchSearch(event.target);
+    return researchSearch(event.target, event.submitter?.value === 'model');
   }
   if (event.target.dataset.form === 'tracking') {
     event.preventDefault();

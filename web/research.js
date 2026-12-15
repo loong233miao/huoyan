@@ -310,11 +310,21 @@ function researchSources(report) {
     ${scanPanel(report)}${evidencePanel()}${companyOverview(report)}${listingRiskPanel(report)}</section>`;
 }
 
+function researchAnswers(desk) {
+  const dock = desk.tab === 'deep';
+  if (!desk.results) return '';
+  const toggle = dock ? `<button type="button" class="rs-answer-toggle" data-action="research-toggle" aria-controls="research-results" aria-expanded="${!desk.collapsed}">${desk.collapsed ? '查看回答 ↑' : '收起 ↓'}</button>` : '';
+  return `${toggle}<div class="rs-answers" id="research-results" ${dock && desk.collapsed ? 'hidden' : ''}>${desk.results}</div>`;
+}
+
 function researchAsk(desk) {
-  return `<div class="rs-ask"><form data-form="research"><label for="research-query">${icon('eye')} 问火眼</label>
-    <input id="research-query" name="query" maxlength="300" minlength="2" required autocomplete="off" value="${esc(desk.query)}" placeholder="客户欠的钱拖了多久？">
-    <button type="submit" aria-label="在本报告里查原文">查原文 ${icon('arrow')}</button></form>
-    <div class="rs-answers" aria-live="polite">${desk.results || ''}</div></div>`;
+  const dock = desk.tab === 'deep';
+  const model = dock && state.report.question_model_configured;
+  const answers = `<div class="rs-answer-host" aria-live="polite">${researchAnswers(desk)}</div>`;
+  return `<div class="rs-ask${dock ? ' rs-ask-dock' : ''}">${dock ? answers : ''}<form data-form="research"><label for="research-query">${icon('eye')} 问火眼</label>
+    <input id="research-query" name="query" maxlength="300" minlength="2" required autocomplete="off" value="${esc(desk.query)}" placeholder="${dock ? '想了解什么？' : '客户欠的钱拖了多久？'}">
+    <button type="submit" value="local" aria-label="在本报告里查原文">查原文${model ? '' : ' ' + icon('arrow')}</button>
+    ${model ? `<button type="submit" value="model" ${desk.asking ? 'disabled' : ''}>AI 分析 ${icon('arrow')}</button>` : ''}</form>${dock ? '' : answers}</div>`;
 }
 
 function researchMast(page = state.view === 'workspace' && state.report ? 'library' : state.view) {
@@ -345,12 +355,12 @@ function researchWorkspace() {
   }
   const fullCheck = desk.tab === 'deep' || desk.tab === 'analyst';
   const exportButton = report.interim_view ? `<a download href="/api/reports/${encodeURIComponent(report.id)}/export?format=json">导出</a>` : '<button data-action="export">导出</button>';
-  return `<div class="rs-wrap rs-page"><header class="rs-line rs-identity"><div><h1>${esc(name)}</h1><span>${esc(code)}</span>${industry ? `<small>${esc(industry)}</small>` : ''}</div>
+  return `<div class="rs-wrap rs-page${desk.tab === 'deep' ? ' rs-with-dock' : ''}"><header class="rs-line rs-identity"><div><h1>${esc(name)}</h1><span>${esc(code)}</span>${industry ? `<small>${esc(industry)}</small>` : ''}</div>
     <div class="rs-actions"><button data-action="research-period">${esc(researchPeriod(report))} ▾</button>${trackingButton(code, name, '跟踪')}${exportButton}</div></header>
     <nav class="rs-tabs" aria-label="研究内容">${Object.entries(researchTabs).map(([key, title]) => `<button data-action="research-tab" data-id="${key}" aria-pressed="${desk.tab === key}">${title}</button>`).join('')}
     <button data-action="research-tab" data-id="deep" aria-pressed="${fullCheck}">完整核查</button></nav>
     ${report.synthetic && desk.tab !== 'deep' ? '<p class="rs-warning">合成演示 · 数字、公司和页码均为虚构。</p>' : ''}
-    <div class="rs-body">${panels[desk.tab](report)}</div>${fullCheck ? '' : researchAsk(desk)}</div>`;
+    <div class="rs-body">${panels[desk.tab](report)}</div>${fullCheck ? '' : researchAsk(desk)}</div>${desk.tab === 'deep' ? researchAsk(desk) : ''}`;
 }
 
 function researchAction(action, id) {
@@ -397,27 +407,63 @@ function researchAction(action, id) {
       <button data-action="research-upload">补传财报 ${icon('plus')}</button></div>`);
   } else if (action === 'research-upload') {
     modal.close(); $('#file-input').click();
+  } else if (action === 'research-toggle') {
+    desk.collapsed = !desk.collapsed;
+    const toggle = $('.rs-answer-toggle');
+    toggle.setAttribute('aria-expanded', String(!desk.collapsed));
+    toggle.textContent = desk.collapsed ? '查看回答 ↑' : '收起 ↓';
+    $('#research-results').hidden = desk.collapsed;
   } else if (action === 'research-ask') {
     state.claimDraft = desk.searched;
     state.claim = null;
+    desk.collapsed = true;
     desk.tab = 'deep'; state.tab = 'claim';
     render();
     $('.claim-form textarea')?.focus();
   }
 }
 
-async function researchSearch(form) {
+function updateResearchAnswers(desk) {
+  if (state.research !== desk || state.view !== 'workspace') return;
+  const host = $('.rs-answer-host');
+  if (!host) return;
+  host.innerHTML = researchAnswers(desk);
+  const button = $('.rs-ask button[value="model"]');
+  if (button) button.disabled = Boolean(desk.asking);
+  if (desk.tab !== 'deep') host.scrollIntoView({block: 'nearest'});
+}
+
+async function researchSearch(form, model = false) {
   const report = state.report, desk = state.research;
   const query = form.elements.query.value.trim();
   if (query.length < 2) return toast('请至少输入两个字。', true);
+  if (desk.asking || activeFilingQuestions.has(report)) return toast('正在分析这份财报，请稍候。');
+  if (model && (!report.question_model_configured || !confirmFilingQuestion(report))) return;
   const request = Symbol();
   desk.request = request;
   desk.query = query;
   desk.searched = query;
-  const output = $('.rs-answers');
+  desk.collapsed = false;
+  if (model) {
+    activeFilingQuestions.add(report);
+    desk.asking = true;
+    desk.results = '<p role="status">正在结合本期财报和原文分析…</p>';
+    updateResearchAnswers(desk);
+    try {
+      const result = await api(`/api/reports/${encodeURIComponent(report.id)}/question`, {method: 'POST', body: JSON.stringify({text: query, consent: true})});
+      desk.results = filingQuestionResult(result);
+    } catch {
+      desk.results = filingQuestionResult({status: 'model_failed'});
+    } finally {
+      activeFilingQuestions.delete(report);
+      desk.asking = false;
+      updateResearchAnswers(desk);
+    }
+    return;
+  }
   const related = researchCycleAnswer(report, query);
   desk.results = '正在本期报告中找原文…';
-  output.textContent = desk.results;
+  updateResearchAnswers(desk);
   try {
     const result = await api(`/api/reports/${encodeURIComponent(report.id)}/passages`, {method: 'POST', body: JSON.stringify({text: query})});
     if (state.report !== report || desk.request !== request) return;
@@ -429,7 +475,5 @@ async function researchSearch(form) {
     if (state.report !== report || desk.request !== request) return;
     desk.results = related + '<p role="alert">暂时无法查询原文，请稍后重试。</p>';
   }
-  if (state.research !== desk || state.view !== 'workspace') return;
-  const target = $('.rs-answers');
-  if (target) { target.innerHTML = desk.results; target.scrollIntoView({block: 'nearest'}); }
+  updateResearchAnswers(desk);
 }

@@ -52,6 +52,12 @@ Object.assign(ctx, {scanPanel: () => '', analystDesk: () => '<section id="analys
   readingGuide: () => '年报速读', evidencePanel: () => '原文', workspacePanelContent: ctx.diagnosisPanel, tabButton: () => ''});
 vm.runInContext(fs.readFileSync('web/app.js', 'utf8').match(/function reportView\(\) \{[\s\S]*?\n\}/)[0], ctx);
 const home = vm.runInContext('researchWorkspace()', ctx);
+assert.equal(home.match(/id="research-query"/g).length, 1);
+assert.match(home, /rs-ask-dock[\s\S]*问火眼[\s\S]*查原文/);
+ctx.state.report.question_model_configured = true;
+assert.match(vm.runInContext('researchWorkspace()', ctx), /value="model"[^>]*>AI 分析/);
+ctx.state.report.question_model_configured = false;
+assert.doesNotMatch(vm.runInContext('researchWorkspace()', ctx), /value="model"/);
 assert.match(home, /class="cockpit [\s\S]*kpi-grid[\s\S]*report-coordinates[\s\S]*lens-strip[\s\S]*cockpit-lower[\s\S]*cockpit-note[\s\S]*id="workspace-panel"[\s\S]*mt-grid[\s\S]*id="report-opinion"/);
 assert.equal(home.match(/id="report-opinion"/g).length, 1);
 assert.doesNotMatch(home, /六个问题，读懂经营变化|diagnosis-card|自动核查|review-desk/);
@@ -75,7 +81,10 @@ assert.match(separate, /data-action="research-tab" data-id="deep"[^>]*>返回完
 assert.match(separate, /id="analyst-desk"/);
 assert.doesNotMatch(separate, /kpi-grid|report-opinion|rs-ask/);
 ctx.state.research.tab = 'sources';
-assert.match(vm.runInContext('researchWorkspace()', ctx), /原文.*公司简介.*退市风险核查/s);
+const sources = vm.runInContext('researchWorkspace()', ctx);
+assert.match(sources, /原文.*公司简介.*退市风险核查/s);
+assert.doesNotMatch(sources, /rs-ask-dock/);
+assert.equal(sources.match(/id="research-query"/g).length, 1);
 ctx.state.report = {...detailed, id: 'q3', interim_view: {year: 2025, quarter: 3, rows: [], cumulative: []}};
 ctx.periodLabel = () => '三季报';
 assert.match(vm.runInContext('researchWorkspace()', ctx), /class="rs-metrics"/);
