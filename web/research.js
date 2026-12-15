@@ -35,6 +35,8 @@ function researchMetrics(report, basis = state.research?.basis) {
     if (interim) {
       const row = records.find(item => item.key === field);
       return {...base, scope: single ? '单季' : interim.half_year ? '半年累计' : '年初至期末',
+        prior: single && !interim.risky && !row?.note ? researchNumber(row?.prior) : null,
+        priorSources: single ? row?.prior_sources : [],
         value: researchNumber(single ? row?.current : row?.value),
         previous: interim.risky || row?.yoy_na ? null : researchNumber(single ? row?.yoy_previous : row?.previous),
         change: interim.risky || row?.yoy_na ? null : researchNumber(row?.yoy),
@@ -104,6 +106,58 @@ function researchBasis(card) {
     <div class="rs-links">${periodSources(card.sources, '原文')}</div>`;
 }
 
+function researchThirdYear(report, row) {
+  const fact = factMap(report)[row.key === 'cash' ? 'cashflow' : row.key];
+  if (!fact || fact.baseline !== '表内比较期' || fact.period !== `${reportTitle(report).year}年度`) return null;
+  const cells = fact.quote?.replaceAll(',', '').replaceAll('−', '-').match(/[-+]?\d+(?:\.\d+)?[%％]?/g);
+  if (cells?.length !== 4 || !/[%％]$/.test(cells[2]) || cells[3].match(/[%％]/) || Number(cells[0]) !== Number(fact.current) ||
+      Number(cells[1]) !== Number(fact.previous) || row.change == null ||
+      Math.abs(parseFloat(cells[2]) - row.change) > .06) return null;
+  return researchNumber(Number(cells[3]) * UNIT_FACTOR[fact.unit]);
+}
+
+function researchPoints(report, row) {
+  const interim = report.interim_view;
+  if (row.value == null || interim?.risky || report.synthetic) return [];
+  const fact = factMap(report)[row.key === 'cash' ? 'cashflow' : row.key];
+  if (!interim && ['mismatch', 'not_comparable'].includes(fact?.status)) return [];
+  const points = [{label: '本期', value: row.value}];
+  if (row.previous != null && row.sources.length) points.unshift({label: '上年同期', value: row.previous});
+  if (row.scope === '单季' && points.length === 1 && row.prior != null) return [{label: '上季', value: row.prior}, ...points];
+  if (row.scope === '单季') return points;
+  const year = Number(reportTitle(report).year);
+  if (!year) return points;
+  const third = !interim && points.length === 2 ? researchThirdYear(report, row) : null;
+  if (third != null) points.unshift({label: `${year - 2} 年`, value: third});
+  const history = researchHistory(report).slice(0, -1).reverse();
+  const peers = researchPeers(report).filter(item => interim ? item.interim?.quarter === interim.quarter : !item.interim);
+  for (const item of history) {
+    if (peers.filter(peer => reportTitle(peer).year === reportTitle(item).year).length !== 1) break;
+    const distance = year - Number(reportTitle(item).year);
+    const value = researchNumber(trackedMetrics(item, [row.key])[0]?.value);
+    if (value == null || distance > points.length || points.length >= 5) break;
+    if (distance < points.length) {
+      if (Math.abs(value - points.at(-1 - distance).value) > .005) break;
+    } else points.unshift({label: `${year - distance} 年同期`, value, report: item.id});
+  }
+  return points;
+}
+
+function researchSpark(points, row) {
+  if (points.length < 2) return '';
+  const values = points.map(point => point.value);
+  const low = Math.min(...values), high = Math.max(...values);
+  const tone = values.at(-1) === values.at(-2) ? 'level' : values.at(-1) > values.at(-2) ? 'up' : 'down';
+  const coords = values.map((value, index) => [4 + 96 * index / (values.length - 1),
+    low === high ? 22 : Math.round(36 - 28 * (value - low) / (high - low))]);
+  const path = coords.join(' '), gradient = `rs-wash-${row.key}`;
+  const label = points.map(point => `${point.label} ${researchAmount(row, point.value)}`).join(' → ');
+  return `<svg class="rs-spark rs-${tone}" viewBox="0 0 104 44" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title>
+    <defs><linearGradient id="${gradient}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".24"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+    <polygon points="4,44 ${path} 100,44" stroke="none" fill="url(#${gradient})"/><polyline points="${path}"/>
+    ${coords.map(([left, top], index) => `<circle cx="${left}" cy="${top}" r="${index === coords.length - 1 ? 3.1 : 2}" fill="currentColor" stroke="none"/>`).join('')}</svg>`;
+}
+
 function researchSummary(report) {
   const cards = report.reading_summary?.cards || [];
   const cash = cards.find(card => card.id === 'cash');
@@ -118,7 +172,8 @@ function researchSummary(report) {
     <h2>${esc(lead?.title || noFacts)}</h2><p>${esc(lead?.detail || message)}</p>
     <button class="rs-more" data-action="research-${lead ? 'basis' : 'tab'}" data-id="${lead ? '' : 'sources'}">${lead ? '查看判断依据' : '回到原文'} ${icon('arrow')}</button></article>
     ${researchSwitch(report, metrics)}<div class="rs-metrics">${metrics.map(row => `<button data-action="research-metric" data-id="${row.key}">
-      <span>${row.label} ${icon('arrow')}</span><strong>${researchAmount(row)}</strong><small>${row.scope} · ${researchDelta(row)}</small></button>`).join('')}</div>
+      <span>${row.label} ${icon('arrow')}</span><strong>${researchAmount(row)}</strong><small>${row.scope} · ${researchDelta(row)}</small>
+      ${researchSpark(researchPoints(report, row), row)}</button>`).join('')}</div>
     <section class="rs-questions"><div class="rs-line"><h2>${questions.length === 3 ? '三个关键问题' : '本期关键问题'}</h2></div>
     ${questions.map((card, index) => `<details><summary><em>0${index + 1}</em>${esc(researchQuestions[card.id] || card.title)}</summary>
       <div>${researchBasis(card)}</div></details>`).join('') || '<p>暂无带原文页码的判断，可以在下方查找相关披露。</p>'}</section>`;
@@ -226,9 +281,14 @@ function researchAction(action, id) {
     openModal('判断依据', `<div class="modal-body rs-basis">${report.reading_summary.cards.map(card => `<article><h3>${esc(card.title)}</h3>${researchBasis(card)}</article>`).join('')}</div>`);
   } else if (action === 'research-metric' || action === 'research-prior') {
     const row = researchMetrics(report, action === 'research-prior' ? 'total' : desk.basis).find(item => item.key === id);
+    const points = researchPoints(report, row);
     openModal(row.label, `<div class="modal-body rs-basis"><h3>${row.scope} · ${researchAmount(row)}</h3><p>上年同期 ${researchAmount(row, row.previous)} · ${researchDelta(row)}</p>
+      <p>${points.length >= 2 ? '趋势：' + points.map(point => {
+        const label = esc(`${point.label} ${researchAmount(row, point.value)}`);
+        return point.report ? `<button data-action="market-open" class="btn-text" data-id="${esc(point.report)}">${label} ↗</button>` : label;
+      }).join(' → ') : '同口径数值不足两期，不绘制趋势。'}</p>
       ${id === 'margin' ? '<p>毛利率 =（营业收入 − 营业成本）÷ 营业收入。两期毛利率相减得到百分点变化。</p>' : ''}
-      ${periodSources(row.sources, '核对原文') || '<p>暂无可定位的原文，不能把缺失值当作零。</p>'}</div>`);
+      ${periodSources([...row.sources, ...(row.priorSources || [])], '核对原文') || '<p>暂无可定位的原文，不能把缺失值当作零。</p>'}</div>`);
   } else if (action === 'research-period') {
     const peers = researchPeers(report);
     openModal('切换报告期', `<div class="modal-body rs-periods"><p>当前 · ${esc(researchPeriod(report))}</p>${peers.map(item => `<button data-action="market-open" data-id="${esc(item.id)}"><strong>${esc(researchPeriod(item))}</strong> ${esc(item.name)}</button>`).join('') || '<p>还没有其他同公司报告。</p>'}

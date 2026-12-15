@@ -78,6 +78,14 @@
 .rs-metrics button:hover>span,.rs-metrics button:focus-visible>span{color:var(--rs-red)}.rs-metrics svg{width:14px;height:14px}
 .rs-metrics strong{font:600 clamp(19px,1.9vw,28px)/1.5 Arial,'Microsoft YaHei UI',sans-serif;display:block;margin:4px 0;font-variant-numeric:tabular-nums}
 .rs-metrics small,.rs-panel small{font-size:13px;color:var(--rs-muted)}.rs-negative{color:#267155}.rs-positive{color:var(--rs-red)}
+.rs-metrics button{container-type:inline-size;display:grid;align-content:center;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.rs-metrics button>:is(span,strong,small){grid-column:1/-1}
+.rs-metrics button>strong{grid-row:2;width:fit-content;max-width:100%}
+.rs-metrics button>small{grid-row:3}
+.rs-metrics .rs-spark{grid-column:2;grid-row:2;width:clamp(64px,32cqi,126px);height:auto;stroke-width:2.2;color:var(--rs-muted)}
+.rs-metrics .rs-up{color:#b34d30}.rs-metrics .rs-down{color:#32725d}
+@container (min-width:245px){.rs-metrics button>strong{grid-column:1;font-size:clamp(19px,7.7cqi,28px)}}
+@container (max-width:244.99px){.rs-metrics .rs-spark{grid-column:1/-1;grid-row:4;width:88px;max-width:100%;margin-top:5px}}
 .rs-questions .rs-line{margin-bottom:12px}.rs-questions details,.rs-answers details{border-bottom:1px solid var(--rs-line)}
 .rs-questions summary,.rs-answers summary{display:flex;align-items:center;gap:18px;padding:17px 0;cursor:pointer;font-weight:600;font-size:16px;list-style:none}
 .rs-questions summary:after,.rs-answers summary:after{content:'+';margin-left:auto;color:var(--rs-muted);font:24px/1 Arial}
