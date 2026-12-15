@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app import operating_lenses
+from app import operating_lenses, profit_outlook
 from app.core import UNITS
 from app.filing_verification import identity
 from app.narrative import money
@@ -288,7 +288,9 @@ def _unit_margin(report, volumes, products, revenue):
         detail = (f'{item.name}销量同比 {item.sales:+.2f}%，用同名产品收入和成本分别除以销量，平均售价约{direction(price_change)}，'
                   f'单位成本约{direction(cost_change)}。每{item.unit}的单位毛利约变化 {money(unit_change)}。')
         limit = '上期收入和成本按披露增幅反推，含舍入误差。规格和客户结构变化也会改变均价，不能单凭均价判断涨价或降本。'
-        return _question('unit_margin', f'{item.name}每卖一{item.unit}，赚得更多了吗？', detail, limit, [item.source, row])
+        question = _question('unit_margin', f'{item.name}每卖一{item.unit}，赚得更多了吗？', detail, limit, [item.source, row])
+        question['comparison'] = (item.name, item.sales, price_change, cost_change, unit_change)
+        return question
 
 
 def _recheck(facts, previous):
@@ -510,7 +512,8 @@ def cycle_reading(report, prior_reports=(), *, products=()):
         detail += f'毛利合计约{"增加" if scale+efficiency >= 0 else "减少"} {money(abs(scale+efficiency))}，其中毛利率变化贡献 {money(efficiency)}。'
     elif cash:
         detail += cash['detail'].split('。')[0] + '。'
-    if not prior and not economics and not cash and not volumes and not gap:
+    selected = profit_outlook.target(facts)
+    if not prior and not economics and not cash and not volumes and not gap and not selected:
         return None
     boundary = '公司收入不是行业景气指数。缺少可比的行业供需和价格序列，不能据此确定周期高低点。'
     signal = _question('cycle', '收入变化能证明行业反转吗？', growth, boundary + watch,
@@ -526,6 +529,7 @@ def cycle_reading(report, prior_reports=(), *, products=()):
         detail = growth + cash_detail
         if facts.get('profit'):
             cash['sources'].extend(facts['profit'].sources)
+    unit_margin = None
     if volumes:
         earlier = _volumes(previous_report, year - 1) if previous_report else []
         title, volume_summary, watch, volume = _volume_signal(volumes, earlier, sector, facts)
@@ -573,8 +577,24 @@ def cycle_reading(report, prior_reports=(), *, products=()):
         title, watch, recurring = gap
         detail = recurring['detail']
         questions.insert(0, recurring)
+    if selected:
+        pricing, outlook = profit_outlook.read(selected, scope, facts, previous, economics, unit_margin, expenses)
+        highlight = selected[2] != '落后' or not (lead or pressure or volumes or recheck or gap)
+        if highlight:
+            title, detail, watch = pricing.headline, pricing.summary, pricing.watch
+        start = 0 if highlight else 1
+        questions[start:start] = [_question(item.key, item.title, item.detail, item.limit, item.sources)
+                                  for item in (pricing, outlook)]
+    if unit_margin:
+        unit_margin.pop('comparison')
+    review = profit_outlook.review(facts, previous)
+    if review:
+        questions.insert(min(2, len(questions)), _question(review.key, review.title, review.detail, review.limit, review.sources))
     if economics:
         questions.append(economics[2])
     if cash:
         questions.append(cash)
-    return dict(scope=scope, title=title, detail=detail, questions=questions, watch=watch)
+    reading = dict(scope=scope, title=title, detail=detail, questions=questions, watch=watch)
+    if facts.get('profit'):
+        reading['market_reference'] = {'profit_yuan': format(facts['profit'].now, 'f')}
+    return reading

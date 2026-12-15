@@ -22,7 +22,7 @@ from app.narrative import _growth, _pct, cash_ratio, explanations, line, money
 from app.review import local_review
 from app.semantic import retrieve, validate_disclosures
 
-VERSION = 'analyst-v8-operating-lenses'
+VERSION = 'analyst-v9-profit-outlook'
 TOPICS = (('growth', '增长质量'), ('cash', '利润含金量'), ('receivables', '应收与回款'),
           ('inventory', '存货与备货'), ('margin', '盈利结构'), ('nonrecurring', '利润成色'))
 TITLES = dict(TOPICS)
