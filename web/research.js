@@ -179,7 +179,7 @@ function researchMast() {
   return `<header class="rs-mast"><div class="rs-wrap"><button class="rs-brand" data-intro-replay aria-label="重看火眼开场" title="重看开场"><img src="/static/favicon.svg" alt="">火眼 <small>HUOYAN</small></button>
     <nav aria-label="研究导航"><button data-action="back" ${active('workspace')}>首页</button>
     <button data-view="library" data-library="${state.reports.length ? 'saved' : 'market'}" ${active('library')}>公司研究</button>
-    <button data-view="compare" ${active('compare')}>对比研究</button><button data-action="research-watch">我的跟踪</button></nav>
+    <button data-view="compare" ${active('compare')}>对比研究</button><button data-view="tracking" ${active('tracking')}>我的跟踪</button></nav>
     <div class="rs-tools"><button data-palette aria-label="查找报告和功能">${icon('search')}<small>查找</small></button>
     <button data-action="research-tools" aria-label="更多工具">${icon('menu')}</button></div></div></header>`;
 }
@@ -203,10 +203,7 @@ function researchWorkspace() {
 
 function researchAction(action, id) {
   const desk = state.research, report = state.report;
-  if (action === 'research-watch') {
-    if (report || state.view !== 'workspace') { state.report = null; resetLens(); setView('workspace'); }
-    $('#tracking-panel')?.scrollIntoView({block: 'start'});
-  } else if (action === 'research-tools') {
+  if (action === 'research-tools') {
     openModal('更多工具', `<div class="modal-body rs-periods"><button data-action="research-upload">上传财报</button>
       <button data-action="research-go" data-id="library">全市场财报</button><button data-action="research-go" data-id="statistics">年报经营坐标</button>
       <button data-action="research-go" data-id="rules">规则与方法</button><button data-action="research-go" data-id="status">运行状态</button>

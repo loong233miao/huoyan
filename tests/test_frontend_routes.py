@@ -24,7 +24,7 @@ class FrontendRoutesTest(unittest.TestCase):
     def test_browser_routes_fallback_but_resources_do_not(self):
         with tempfile.TemporaryDirectory() as directory:
             with TestClient(create_app(Path(directory) / "reports.db")) as client:
-                for path in ["/", "/library", "/compare", "/statistics", "/reports/demo", "/rules", "/status"]:
+                for path in ["/", "/library", "/compare", "/tracking", "/statistics", "/reports/demo", "/rules", "/status"]:
                     response = client.get(path)
                     self.assertEqual(response.status_code, 200, path)
                     self.assertIn('<main id="main-content"', response.text)

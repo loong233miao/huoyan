@@ -5,7 +5,7 @@ const main = $("#main-content");
 const modal = $("#modal");
 const state = { view: "workspace", report: null, reports: [], tab: "diagnosis", filter: "all", search: "", busy: false, selected: new Set(), libQuery: "", libSort: "recent", libFilter: "all", compare: null };
 const labels = { mismatch: "待复核差异", consistent: "规则内一致", insufficient: "证据不足", not_comparable: "口径不可比" };
-const views = { workspace: "核查工作台", library: "报告资料库", compare: "并排对比", statistics: "年报经营坐标", rules: "规则与方法", status: "运行状态" };
+const views = { workspace: "核查工作台", library: "报告资料库", compare: "并排对比", tracking: "我的跟踪", statistics: "年报经营坐标", rules: "规则与方法", status: "运行状态" };
 const kinds = { growth: "同比增幅", direction: "变化方向", amount: "披露金额" };
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const icon = name => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
@@ -214,6 +214,7 @@ function render() {
   if (state.view === "workspace") main.innerHTML = researchWorkspace();
   else if (state.view === "library") { main.innerHTML = libraryView(); if (state.libraryMode !== "saved") loadCatalog(); }
   else if (state.view === "compare") main.innerHTML = compareView();
+  else if (state.view === "tracking") main.innerHTML = trackingPanel();
   else if (state.view === "statistics") {
     if (new URLSearchParams(location.search).get("mode") === "demo") {
       main.innerHTML = statisticsDemoView();
@@ -245,7 +246,7 @@ function render() {
   if (state.view === "workspace" && state.report && typeof loadCompanyOverview === "function") loadCompanyOverview();
   if (state.view === 'workspace' && state.analystJob?.status === 'running' && state.report?.analysis) pollAnalyst(state.report.id);
   if (state.view === 'workspace' && state.report?.interim_view?.ai?.job?.status === 'running') updatePeriodAnalysis(state.report.id);
-  if (state.view === 'workspace' && $('#tracking-panel')) refreshTracking();
+  if (state.view === 'tracking') refreshTracking();
 }
 
 function renderTray() {
@@ -261,7 +262,7 @@ function intake() {
 
 function homeView() {
   const n = state.reports.length;
-  return `<div class="home"><section class="home-head"><div><p class="home-kicker">核查工作台${n ? ` · ${n} 份报告` : ""}</p><h1>从一份财报开始。</h1><p class="home-lede home-hook"><span class="home-hook-accessible">利润涨了，现金跟上没有？上传即出结果，不用填指标。每一条判断，都能回到原文页码。</span><span class="home-hook-lines" aria-hidden="true"><span>利润涨了，现金跟上没有？</span><span>上传即出结果，不用填指标。</span><span>每一条判断，都能回到原文页码。</span></span></p></div><button class="palette-trigger" data-palette type="button">${icon("search")}<span>查找报告或功能</span><kbd>Ctrl K</kbd></button></section>${intake()}<ol class="home-steps"><li><b>上传</b>PDF / TXT</li><li><b>复算</b>收入 · 利润 · 现金</li><li><b>回看</b>数字一点即回原页</li></ol>${typeof trackingPanel === 'function' ? trackingPanel() : ''}<section class="home-recent"><div class="section-header"><h2>最近的报告</h2><button class="btn-text" data-view="library">全部报告 ${icon("arrow")}</button></div>${reportList(state.reports.slice(0, 3))}</section></div>`;
+  return `<div class="home"><section class="home-head"><div><p class="home-kicker">核查工作台${n ? ` · ${n} 份报告` : ""}</p><h1>从一份财报开始。</h1><p class="home-lede home-hook"><span class="home-hook-accessible">利润涨了，现金跟上没有？上传即出结果，不用填指标。每一条判断，都能回到原文页码。</span><span class="home-hook-lines" aria-hidden="true"><span>利润涨了，现金跟上没有？</span><span>上传即出结果，不用填指标。</span><span>每一条判断，都能回到原文页码。</span></span></p></div><button class="palette-trigger" data-palette type="button">${icon("search")}<span>查找报告或功能</span><kbd>Ctrl K</kbd></button></section>${intake()}<ol class="home-steps"><li><b>上传</b>PDF / TXT</li><li><b>复算</b>收入 · 利润 · 现金</li><li><b>回看</b>数字一点即回原页</li></ol><section class="home-recent"><div class="section-header"><h2>最近的报告</h2><button class="btn-text" data-view="library" data-library="saved">全部报告 ${icon("arrow")}</button></div>${reportList(state.reports.slice(0, 3))}</section></div>`;
 }
 
 function reportList(reports) {
@@ -795,7 +796,7 @@ document.addEventListener("submit", async event => {
     const form = event.target;
     try {
       saveTracking(form.dataset.code, form.dataset.company, [...form.querySelectorAll('input[name="metric"]:checked')].map(x => x.value), form.elements.question.value);
-      modal.close(); render(); toast('已保存到工作台的「我的跟踪台」。');
+      modal.close(); render(); toast('已保存到「我的跟踪」。');
     } catch (error) { toast(error.name === 'Error' ? error.message : '当前浏览器无法保存关注设置。', true); }
     return;
   }

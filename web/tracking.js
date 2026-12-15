@@ -74,11 +74,25 @@ function trackingButton(code, name, text = '关注公司') {
   return /^\d{6}$/.test(code || '') ? `<button type="button" class="btn" data-action="tracking-edit" data-id="${esc(code)}" data-company="${esc(name)}">${esc(getTracking().some(x => x.code === code) ? '编辑关注' : text)}</button>` : '';
 }
 
+function trackingEmpty() {
+  const recent = new Map();
+  for (const report of state.reports) {
+    if (report.synthetic) continue;
+    const {code, name} = reportTitle(report);
+    if (/^\d{6}$/.test(code) && name && !recent.has(code)) recent.set(code, name);
+    if (recent.size === 6) break;
+  }
+  return `<div class="tracking-empty"><h2>还没有关注公司</h2>
+    <p>${recent.size ? '从最近入库的公司中选一家，勾选要跟踪的指标，写下想在下一期核查的问题。' : '去全市场财报搜索公司，点击「关注公司」，选择你想跟踪的指标。'}</p>
+    ${[...recent].map(([code, name]) => `<div class="track-suggestion"><strong>${esc(name)} <small>${esc(code)}</small></strong>${trackingButton(code, name, '关注')}</div>`).join('')}</div>`;
+}
+
 function trackingPanel() {
   const list = getTracking();
   const kinds = {annual: '年报', q1: '一季报', h1: '半年报', q3: '三季报'};
   const period = row => `${row.year} 年${kinds[row.kind]}`;
-  return `<section class="period-section tracking-panel" id="tracking-panel"><div class="mini-head"><h2>我的跟踪台</h2><button class="btn" data-view="library" data-library="market">去资料库关注公司</button></div><p class="subtle">选择想看的公司和指标，留下问题，下期接着看。关注与笔记仅保存在当前浏览器，不跨设备同步。</p>${list.length ? `<div class="period-drivers">${list.map(x => {
+  return `<section class="tracking-panel" id="tracking-panel"><div class="rs-line"><h1>我的跟踪</h1><button class="btn btn-primary" data-view="library" data-library="market">去全市场找公司</button></div>
+    <p class="subtle">${list.length ? `已关注 ${list.length} 家公司 · ` : ''}关注与笔记仅保存在当前浏览器。</p>${list.length ? `<div class="period-drivers">${list.map(x => {
     const latest = trackingCatalog.get(x.code), saved = trackingReport(x);
     const candidate = latest && latest !== 'error' && !latest.report_id;
     const newer = candidate && (!saved || trackingPeriod(latest) > trackingPeriod(saved));
@@ -87,7 +101,7 @@ function trackingPanel() {
       && latest.date >= saved.report.disclosure.date;
     const facts = trackedMetrics(saved?.report, x.metrics);
     return `<article class="period-driver track-card"><div class="mini-head"><h3>${esc(x.name)} <small>${esc(x.code)}</small></h3>${trackingButton(x.code,x.name)}</div><p class="track-latest">${latest === 'error' ? '公告查询暂不可用' : latest ? `目录最新：${esc(period(latest))} · ${esc(latest.date)}` : latest === null ? '目录暂未找到公告' : '正在检查最新公告…'}${revision ? ' · 新版尚未入库' : newer ? ' · 尚未入库' : ''}</p>${latest && latest !== 'error' && typeof marketLink === 'function' ? marketLink(latest.url, '最新官方原文') : ''}${saved ? `<p><b>已入库：${esc(period(saved))}</b></p>${facts.map(f => `<div class="period-driver-fact"><span>${esc(f.label)} · ${esc(f.scope)}</span><div><strong>${f.value == null ? '未识别' : esc(periodShortValue(f.value, f.unit))}</strong>${f.change == null ? '' : ` · 同比 ${periodDelta(f.change, f.unit === '%' ? ' 个百分点' : '%')}`}</div></div>`).join('')}<p><a class="btn" data-action="open-report" data-id="${esc(saved.report.id)}" href="/reports/${encodeURIComponent(saved.report.id)}">查看报告与依据 ↗</a></p>` : '<p>导入该公司的财报后，这里会列出所选指标及可比变化。</p>'}${x.question ? `<p class="track-question"><b>下期要核查：</b>${esc(x.question)}</p>` : ''}<button class="btn" data-action="tracking-catalog" data-id="${esc(x.code)}">查该公司财报</button></article>`;
-  }).join('')}</div>` : '<p class="tracking-empty">还没有关注公司。去全市场财报，点击任意公司的「关注公司」。</p>'}</section>`;
+  }).join('')}</div>` : trackingEmpty()}</section>`;
 }
 
 function editTracking(code, name) {

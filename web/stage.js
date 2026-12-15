@@ -248,6 +248,7 @@
     const actions = [
       ["报告资料库", "页面", () => dispatch({ view: "library" })],
       ["并排对比", "页面", () => dispatch({ view: "compare" })],
+      ["我的跟踪", "页面", () => dispatch({ view: "tracking" })],
       ["年报经营坐标", "页面", () => dispatch({ view: "statistics" })],
       ["规则与方法", "页面", () => dispatch({ view: "rules" })],
       ["运行状态", "页面", () => dispatch({ view: "status" })],

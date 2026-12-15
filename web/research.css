@@ -22,6 +22,16 @@
 .rs-mast svg,.rs-page .rs-more svg,.rs-metrics svg,.rs-ask svg,.rs-label svg,.rs-periods svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.75;flex:none;stroke-linecap:round;stroke-linejoin:round}
 .rs-mast button:focus-visible,.rs-page :is(button,summary,input,a):focus-visible{outline:2px solid #c96541;outline-offset:3px}
 .rs-home{padding:42px 0}.rs-home .home{max-width:none;margin:0}.rs-home .home-steps{display:none}
+.tracking-panel>.rs-line{flex-wrap:wrap;gap:12px}
+.tracking-panel h1{margin:0;font:600 clamp(28px,3vw,42px)/1.3 var(--rs-serif)}
+.tracking-panel>.period-drivers{grid-template-columns:repeat(auto-fill,minmax(min(100%,365px),1fr));gap:20px;margin-top:26px}
+.tracking-panel .track-card{padding:20px;border-radius:12px;overflow-wrap:anywhere}
+.tracking-panel .period-driver-fact,.track-suggestion{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px}
+.tracking-empty{margin:clamp(28px,6vh,68px) auto 0;max-width:720px}
+.tracking-empty h2{margin:0;font:600 24px var(--rs-serif);color:var(--rs-ink)}
+.track-suggestion{padding:16px 0;border-bottom:1px solid var(--rs-line);align-items:center}
+.track-suggestion strong{color:var(--rs-ink);font-size:17px;overflow-wrap:anywhere}
+.track-suggestion small{color:var(--rs-muted);font:14px Consolas,monospace;margin-left:8px}
 .research-mode .lib-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:20px}
 .rs-home .lib-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}
 .research-mode .lib-card{container-type:inline-size}
