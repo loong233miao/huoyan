@@ -15,7 +15,8 @@ ctx.state.report = {name: '新易盛_300502_2024年年度报告', profile: {shor
   analysis, narrative: {brief: {}}, findings: [], claims: [], automatic: {}};
 
 let html = vm.runInContext('reportNav()', ctx);
-for (const label of ['概览', '研判结论', '原文研读', '关键事实与问答', '深入核查']) assert.match(html, new RegExp(label));
+for (const label of ['概览', '火眼观点', '研判结论', '原文研读', '深入核查']) assert.match(html, new RegExp(label));
+assert.doesNotMatch(html, /report-guide|brief-desk|关键事实与问答|速读顺序/);
 assert.match(html, /data-nav="report-reading"/);
 assert.match(html, /data-action="copy-digest"/);
 assert.match(html, /data-action="export"/);

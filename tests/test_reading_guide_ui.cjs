@@ -6,7 +6,7 @@ const context = vm.createContext({
   esc: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
   officialPdf: value => /^https:\/\/static\.cninfo\.com\.cn\/finalpage\/2026-03-10\/123\.PDF$/.test(value) ? value : '',
   state: {tab: 'diagnosis', search: '', report: null}, pretty: String,
-  locationLabel: () => '页', icon: () => '', scanPanel: () => '', reportCockpit: () => '', companyOverview: () => '',
+  locationLabel: () => '页', icon: () => '', scanPanel: () => '', reportCockpit: () => '', researchOpinion: () => '', companyOverview: () => '',
   listingRiskPanel: () => '', briefDesk: () => '', workspacePanelContent: () => '', tabButton: () => '',
   claimPanel: () => '',
 });
@@ -27,7 +27,8 @@ const annual = {id: 'local-report', source_type: 'pdf', name: '某公司年度�
 };
 context.state.report = annual;
 vm.runInContext(fs.readFileSync('web/reading-guide.js', 'utf8'), context);
-const render = () => vm.runInContext('reportView()', context);
+assert.doesNotMatch(vm.runInContext('reportView()', context), /年报速读|report-guide|brief-desk/);
+const render = () => vm.runInContext('state.report.interim_view ? reportView() : readingGuide(state.report)', context);
 let html = render();
 assert.match(html, /年报速读.*关键审计事项.*合并现金流量表/s);
 assert.match(html, /id="report-guide"/);

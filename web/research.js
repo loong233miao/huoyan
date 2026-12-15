@@ -2,6 +2,7 @@
 
 const researchTabs = {summary: '综合解读', numbers: '财务数据', history: '历史趋势', sources: '原文与公告'};
 const researchKeys = ['revenue', 'profit', 'cash', 'margin'];
+const annualOverviewKeys = ['revenue', 'profit', 'deducted_profit', 'cash'];
 const researchQuestions = {
   cash: '账上的利润，有多少变成了经营现金？', working_capital: '备货、回款和付款，哪一项占用了现金？',
   growth: '收入和利润，谁跑得更快？', margin: '每卖出一元钱，能留下多少毛利？',
@@ -19,7 +20,7 @@ function researchPeriod(report) {
   return interim ? periodLabel(interim) : year ? `${year} 年报` : '报告期未确认';
 }
 
-function researchMetrics(report, basis = state.research?.basis) {
+function researchMetrics(report, basis = state.research?.basis, keys = researchKeys) {
   const interim = report.interim_view;
   const annual = factMap(report);
   const hasQuarter = key => interim.rows.some(row => row.key === key && row.current != null);
@@ -28,10 +29,10 @@ function researchMetrics(report, basis = state.research?.basis) {
     (interim.quarter === 1 || hasQuarter('cashflow') || !cumulativeCash));
   const records = interim && (single ? interim.rows : interim.cumulative);
   const gross = report.diagnosis?.indicators?.find(row => row.id === 'gross_margin');
-  return researchKeys.map(key => {
+  return keys.map(key => {
     const field = {cash: 'cashflow', margin: 'gross_margin'}[key] || key;
     const fact = annual[field];
-    const base = {key, label: trackingNames[key], unit: key === 'margin' ? '%' : '元'};
+    const base = {key, label: key === 'deducted_profit' ? '扣非归母净利润' : trackingNames[key], unit: key === 'margin' ? '%' : '元'};
     if (interim) {
       const row = records.find(item => item.key === field);
       return {...base, scope: single ? '单季' : interim.half_year ? '半年累计' : '年初至期末',
@@ -120,7 +121,7 @@ function researchPoints(report, row) {
   const interim = report.interim_view;
   if (row.value == null || interim?.risky || report.synthetic) return [];
   const fact = factMap(report)[row.key === 'cash' ? 'cashflow' : row.key];
-  if (!interim && ['mismatch', 'not_comparable'].includes(fact?.status)) return [];
+  if (!interim && (fact?.disclosed_not_applicable || ['mismatch', 'not_comparable', 'insufficient'].includes(fact?.status))) return [];
   const points = [{label: '本期', value: row.value}];
   if (row.previous != null && row.sources.length) points.unshift({label: '上年同期', value: row.previous});
   if (row.scope === '单季' && points.length === 1 && row.prior != null) return [{label: '上季', value: row.prior}, ...points];
@@ -134,7 +135,7 @@ function researchPoints(report, row) {
   for (const item of history) {
     if (peers.filter(peer => reportTitle(peer).year === reportTitle(item).year).length !== 1) break;
     const distance = year - Number(reportTitle(item).year);
-    const value = researchNumber(trackedMetrics(item, [row.key])[0]?.value);
+    const value = row.key === 'deducted_profit' ? factValue(factMap(item).deducted_profit) : researchNumber(trackedMetrics(item, [row.key])[0]?.value);
     if (value == null || distance > points.length || points.length >= 5) break;
     if (distance < points.length) {
       if (Math.abs(value - points.at(-1 - distance).value) > .005) break;
@@ -250,25 +251,35 @@ function researchMetricButton(report, row) {
     ${researchSpark(points, row)}</button>`;
 }
 
-function researchSummary(report) {
+function researchLead(report) {
   const cards = report.reading_summary?.cards || [];
   const cash = cards.find(card => card.id === 'cash');
   const working = cards.find(card => card.id === 'working_capital');
   const cycle = report.cycle_reading;
-  const lead = cycle || report.reading_summary?.overview || working || cash || cards.find(card => card.id === 'growth') || cards[0];
-  const metrics = researchMetrics(report);
-  const candidates = researchCycleCards(report);
-  const primary = candidates.filter(card => card.id !== 'cycle');
-  const questions = cycle ? [...primary, ...candidates.filter(card => card.id === 'cycle')].slice(0, 3) : cards.filter(card => card !== lead).slice(0, 3);
-  if (questions.length < 3 && cards.includes(lead)) questions.push(lead);
+  return cycle || report.reading_summary?.overview || working || cash || cards.find(card => card.id === 'growth') || cards[0];
+}
+
+function researchOpinion(report, lead = researchLead(report)) {
+  const cycle = report.cycle_reading;
   const track = cycle?.watch && /^\d{6}$/.test(reportTitle(report).code);
   const noFacts = report.interim_view?.risky ? '本期口径有变，暂不比较' : '可核对的数据不足，暂不判断';
   const message = report.interim_view?.risky ? '存在追溯调整或合并范围变化，先核对披露口径。' : '未提取的项目不等于零。打开原文查看报表，或在完整核查中检查扫描文字与识别结果。';
-  return `<article class="rs-lead"><div class="rs-label">${icon('eye')} 火眼观点 <small>${cycle ? '经营周期 · ' : ''}${esc(lead?.scope || researchPeriod(report))}</small></div>
+  return `<article class="rs-lead" id="report-opinion"><div class="rs-label">${icon('eye')} 火眼观点 <small>${cycle ? '经营周期 · ' : ''}${esc(lead?.scope || researchPeriod(report))}</small></div>
     <h2>${esc(lead?.title || noFacts)}</h2><p>${esc(lead?.detail || message)}</p>
     ${cycle?.watch ? `<p class="rs-watch"><b>下期看什么</b>${esc(cycle.watch)}</p>` : ''}
     <div class="rs-lead-actions"><button class="rs-more" data-action="research-${lead ? 'basis' : 'tab'}" data-id="${lead ? '' : 'sources'}">${lead ? '查看判断依据' : '回到原文'} ${icon('arrow')}</button>
-    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}${marketCheckButton(report)}</div></article>
+    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}${marketCheckButton(report)}</div></article>`;
+}
+
+function researchSummary(report) {
+  const cards = report.reading_summary?.cards || [];
+  const lead = researchLead(report);
+  const metrics = researchMetrics(report);
+  const candidates = researchCycleCards(report);
+  const primary = candidates.filter(card => card.id !== 'cycle');
+  const questions = report.cycle_reading ? [...primary, ...candidates.filter(card => card.id === 'cycle')].slice(0, 3) : cards.filter(card => card !== lead).slice(0, 3);
+  if (questions.length < 3 && cards.includes(lead)) questions.push(lead);
+  return `${researchOpinion(report, lead)}
     ${researchSwitch(report, metrics)}<div class="rs-metrics">${metrics.map(row => researchMetricButton(report, row)).join('')}</div>
     <section class="rs-questions"><div class="rs-line"><h2>${questions.length === 3 ? '三个关键问题' : '本期关键问题'}</h2></div>
     ${questions.map((card, index) => `<details><summary><em>0${index + 1}</em>${esc(researchQuestions[card.id] || card.title)}</summary>
@@ -337,7 +348,10 @@ function researchMast() {
 
 function researchWorkspace() {
   const report = state.report;
-  if (state.research?.id !== (report?.id || '')) state.research = {id: report?.id || '', tab: 'summary', key: 'revenue', query: ''};
+  if (state.research?.id !== (report?.id || '')) {
+    const initial = report && !report.interim_view ? 'deep' : 'summary';
+    state.research = {id: report?.id || '', tab: initial, key: 'revenue', query: ''};
+  }
   const desk = state.research;
   if (!report) return `<div class="rs-wrap rs-home">${homeView()}</div>`;
   const {name, code} = reportTitle(report);
@@ -388,7 +402,7 @@ function researchAction(action, id) {
     const {code, name} = reportTitle(report);
     if (/^\d{6}$/.test(code) && report.cycle_reading?.watch) editTracking(code, name, report.cycle_reading.watch);
   } else if (action === 'research-metric' || action === 'research-prior') {
-    const row = researchMetrics(report, action === 'research-prior' ? 'total' : desk.basis).find(item => item.key === id);
+    const [row] = researchMetrics(report, action === 'research-prior' ? 'total' : desk.basis, [id]);
     const points = researchPoints(report, row);
     openModal(row.label, `<div class="modal-body rs-basis"><h3>${row.scope} · ${researchAmount(row)}</h3><p>上年同期 ${researchAmount(row, row.previous)} · ${researchDelta(row)}</p>
       <p>${points.length >= 2 ? '趋势：' + points.map(point => {

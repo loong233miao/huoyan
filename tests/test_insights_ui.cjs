@@ -6,6 +6,7 @@ const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;'
 const ctx = vm.createContext({esc, icon: () => '', formatDate: () => '11/13', locationLabel: () => '页', console,
   state: {reports: [], report: null, selected: new Set(), libQuery: '', libSort: 'recent', libFilter: 'all', compare: null}});
 vm.runInContext(fs.readFileSync('web/insights.js', 'utf8'), ctx);
+for (const name of ['tracking', 'research', 'navigator']) vm.runInContext(fs.readFileSync(`web/${name}.js`, 'utf8'), ctx);
 
 const fact = (id, label, current, previous) => ({id, label, current, previous, unit: '元', page: 7, evidence_id: 'p7', period: '2025年度'});
 const report = {
@@ -34,6 +35,42 @@ assert.match(cockpit, /data-action="page" data-page="11"/);
 assert.match(cockpit, /75\.98/);
 assert.match(cockpit, /不构成投资建议|非投资建议/);
 assert.ok(!/买入|卖出|目标价/.test(cockpit));
+assert.equal(cockpit.match(/class="rs-spark /g).length, 2);
+assert.match(cockpit, /rs-spark rs-down/);
+assert.equal(cockpit.match(/class="kpi-bars"/g).length, 2);
+assert.doesNotMatch(cockpit, /report-opinion/);
+
+const detailed = {...report, cycle_reading: {scope: '全年', title: '收入和利润', detail: '核对毛利', watch: '关注收现',
+  questions: [], market_reference: {profit_yuan: '100'}}, diagnosis: {...report.diagnosis, facts: [
+    fact('revenue', '营业收入', '38000000000', '23700000000'), fact('profit', '归母净利润', '11000000000', '6000000000'),
+    {...fact('deducted_profit', '扣非归母净利润', '10700000000', '5000000000'), baseline: '表内比较期',
+      quote: '扣非归母净利润 10700000000 5000000000 114.00% 3000000000'},
+    fact('cashflow', '经营现金流净额', '10900000000', '3200000000')]}};
+ctx.state.report = detailed;
+Object.assign(ctx, {scanPanel: () => '', analystDesk: () => '<section id="analyst-desk"></section>',
+  briefDesk: () => '旧版问答', companyOverview: () => '公司简介', listingRiskPanel: () => '退市风险核查',
+  readingGuide: () => '年报速读', evidencePanel: () => '原文', workspacePanelContent: () => '', tabButton: () => ''});
+vm.runInContext(fs.readFileSync('web/app.js', 'utf8').match(/function reportView\(\) \{[\s\S]*?\n\}/)[0], ctx);
+const home = vm.runInContext('researchWorkspace()', ctx);
+assert.match(home, /class="cockpit [\s\S]*kpi-grid[\s\S]*report-coordinates[\s\S]*lens-strip[\s\S]*cockpit-lower[\s\S]*cockpit-note[\s\S]*id="report-opinion"[\s\S]*id="analyst-desk"/);
+assert.match(home, /data-nav="report-opinion"/);
+assert.doesNotMatch(home, /年报速读|公司简介|退市风险核查|旧版问答|关键事实与问答|速读顺序|rs-metrics/);
+assert.equal(home.match(/class="rs-spark /g).length, 4);
+assert.equal(home.match(/class="kpi-bars" aria-hidden="true"><i class="prev"[^>]*><\/i><i class="curr"/g).length, 4);
+assert.equal(home.match(/class="kpi" data-pair="pc"><span class="kpi-label">[^<]+<\/span><strong>/g).length, 2);
+assert.equal(home.match(/class="kpi-source"/g).length, 4);
+assert.match(home, /data-action="research-metric" data-id="deducted_profit"[\s\S]*2023 年 30.00 亿元 → 上年同期 50.00 亿元 → 本期 107.00 亿元/);
+assert.match(home, /核对毛利[\s\S]*关注收现[\s\S]*research-basis[\s\S]*research-watch[\s\S]*research-market-check/);
+ctx.openModal = (title, body) => { ctx.detail = title + body; };
+ctx.periodSources = () => '原文';
+vm.runInContext('researchAction("research-metric", "deducted_profit")', ctx);
+assert.match(ctx.detail, /扣非归母净利润.*107.00 亿元/);
+ctx.state.research.tab = 'sources';
+assert.match(vm.runInContext('researchWorkspace()', ctx), /原文.*公司简介.*退市风险核查/s);
+ctx.state.report = {...detailed, id: 'q3', interim_view: {year: 2025, quarter: 3, rows: [], cumulative: []}};
+ctx.periodLabel = () => '三季报';
+assert.match(vm.runInContext('researchWorkspace()', ctx), /class="rs-metrics"/);
+ctx.state.report = report;
 
 ctx.state.reports = [
   {...report, diagnosis: {...report.diagnosis, signals: report.diagnosis.cards}},

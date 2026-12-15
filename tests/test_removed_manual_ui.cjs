@@ -8,7 +8,7 @@ const getFunction = name => {
   return match[0];
 };
 const context = vm.createContext({state:{tab:'diagnosis',status:{},report:{findings:[],metrics:[],claims:[],synthetic:false,diagnosis:{},narrative:{explanations:[]}}},
-  icon:()=>'',esc:String,reportCockpit:()=>'',analystDesk:()=>'',briefDesk:()=>'',companyOverview:()=>'',listingRiskPanel:()=>'',
+  icon:()=>'',esc:String,reportCockpit:()=>'',researchOpinion:()=>'',analystDesk:()=>'',briefDesk:()=>'',companyOverview:()=>'',listingRiskPanel:()=>'',
   bridgePanel:()=>'',claimPanel:()=>'',explainPanel:()=>'',changesPanel:()=>'',evidencePanel:()=>'',
   diagnosisPanel:()=>'<p>经营诊断</p>',automaticPanel:()=>'<p>三项初筛</p>',
   tabButton:(id,label)=>`<button data-tab="${id}">${label}</button>`});

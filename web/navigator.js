@@ -20,9 +20,9 @@ function reportNav() {
   if (!report) return "";
   const a = report.analysis;
   const rerun = rerunAction(report);
-  const links = [["report-top", "概览"], ["report-guide", "速读顺序"], a ? ["analyst-desk", "研判结论"] : null,
+  const links = [["report-top", "概览"], ["report-opinion", "火眼观点"], a ? ["analyst-desk", "研判结论"] : null,
     readingCount(a) ? ["report-reading", "原文研读"] : null,
-    report.narrative ? ["brief-desk", "关键事实与问答"] : null, ["workspace-panel", "深入核查"]].filter(Boolean);
+    ["workspace-panel", "深入核查"]].filter(Boolean);
   return `<nav class="report-nav" aria-label="报告内导航">
     <div class="rn-id"><span class="rn-dot"></span><strong>${esc(navTitle(report))}</strong>${a ? `<em>${esc(a.pattern)}</em>` : ""}</div>
     <div class="rn-links">${links.map(([id, label]) => `<button type="button" data-nav="${id}">${label}</button>`).join("")}</div>
