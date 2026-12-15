@@ -99,7 +99,7 @@ try {
     assert.ok(await ev('!!document.querySelector(".cockpit")'));
     assert.ok(await ev('!document.querySelector("[data-tab=ledger],[data-tab=findings],[data-tab=inputs],.advanced-help,.tab-group-label")'), 'retired workflow entries removed');
     await ev('window.keptUpper=[document.querySelector(".cockpit"),document.querySelector(".analyst-desk"),document.querySelector(".brief-desk")]; document.querySelector(".an-reasoning")?.setAttribute("open","")');
-    for (const tab of ['explain', 'bridge', 'claim', 'changes', 'automatic', 'evidence', 'diagnosis']) {
+    for (const tab of ['explain', 'bridge', 'claim', 'changes', 'evidence', 'diagnosis']) {
       await ev(`document.querySelector('[data-tab="${tab}"]').click()`);
       await sleep(200);
       assert.ok(await ev('keptUpper.every(e=>e && e.isConnected)'), `${name} ${tab} preserves upper DOM`);

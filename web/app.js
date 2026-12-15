@@ -4,7 +4,6 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const main = $("#main-content");
 const modal = $("#modal");
 const state = { view: "workspace", report: null, reports: [], tab: "diagnosis", filter: "all", search: "", busy: false, selected: new Set(), libQuery: "", libSort: "recent", libFilter: "all", compare: null };
-const labels = { mismatch: "待复核差异", consistent: "规则内一致", insufficient: "证据不足", not_comparable: "口径不可比" };
 const views = { workspace: "核查工作台", library: "报告资料库", compare: "并排对比", tracking: "我的跟踪", statistics: "年报经营坐标", rules: "规则与方法", status: "运行状态" };
 const kinds = { growth: "同比增幅", direction: "变化方向", amount: "披露金额" };
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -77,7 +76,7 @@ async function loadChanges() {
   if (state.tab === "changes" && state.view === "workspace") renderWorkspacePanel();
 }
 
-function resetLens() { state.research = null; state.claim = null; state.claimDraft = ""; state.changes = null; state.bridgeSide = "current"; state.ask = null; state.askDraft = ""; state.analystJob = state.report?.analysis_job || null; }
+function resetLens() { state.tab = "diagnosis"; state.research = null; state.claim = null; state.claimDraft = ""; state.changes = null; state.bridgeSide = "current"; state.ask = null; state.askDraft = ""; state.analystJob = state.report?.analysis_job || null; }
 
 // The model analysis runs server-side in the background; update just its panel.
 const periodAnalysisPolls = new Map();
@@ -168,7 +167,6 @@ async function restoreRoute() {
       const report = await api(`/api/reports/${encodeURIComponent(decodeURIComponent(parts[1]))}`);
       if (version !== routeVersion) return;
       state.report = report; resetLens();
-      state.tab = report.diagnosis ? "diagnosis" : "automatic";
       setView("workspace", false);
       const evidenceId = new URLSearchParams(location.search).get("evidence");
       if (evidenceId) showEvidence(evidenceId);
@@ -278,10 +276,11 @@ function confirmDeleteReport(id) {
 function reportView() {
   const report = state.report;
   if (report.interim_view) return interimReportView();
-  const legacy = !report.diagnosis ? `<div class="report-banner real">${icon("file")}<span>${esc(report.description)}</span></div>${report.automatic ? automaticSummary() : ""}` : "";
+  const legacy = !report.diagnosis ? `<div class="report-banner real">${icon("file")}<span>${esc(report.description)}</span></div>` : "";
+  const content = workspacePanelContent();
   return `<div id="report-top">${scanPanel(report)}${typeof reportNav === "function" ? reportNav() : ""}${report.synthetic ? `<div class="report-banner">${icon("alert")}<span>当前为合成演示：公司、数字、陈述和页码均为自拟，不代表真实企业。</span></div>` : ""}
     ${reportCockpit()}${researchOpinion(report)}${legacy}
-    <section class="workspace-panel" id="workspace-panel"><div class="tabs" role="tablist" aria-label="核查内容">${tabButton("diagnosis", "经营诊断", report.diagnosis?.attention_count ?? "")}${tabButton("explain", "管理层解释", report.narrative?.explanations.length || "")}${tabButton("bridge", "利润→现金", report.bridge?.status === "balanced" ? "✓" : "")}${tabButton("claim", "观点验真", "")}${tabButton("changes", "变化账本", "")}${tabButton("evidence", "全文检索", "")}${tabButton("automatic", "三项初筛", report.automatic?.items.length || "")}</div><div role="tabpanel">${workspacePanelContent()}</div><div class="panel-note">${icon("eye")}自动初筛与经营诊断由规则复算和财报原文支撑，可调用 AI 分析师深化解读。不预测股价，不构成投资建议。</div></section></div>`;
+    <section class="workspace-panel" id="workspace-panel"><div class="tabs" role="tablist" aria-label="核查内容">${tabButton("diagnosis", "经营诊断", report.diagnosis?.attention_count ?? "")}${tabButton("explain", "管理层解释", report.narrative?.explanations.length || "")}${tabButton("bridge", "利润→现金", report.bridge?.status === "balanced" ? "✓" : "")}${tabButton("claim", "观点验真", "")}${tabButton("changes", "变化账本", "")}${tabButton("evidence", "全文检索", "")}</div><div role="tabpanel">${content}</div><div class="panel-note">${icon("eye")}经营诊断由规则复算和财报原文支撑，可调用 AI 分析师深化解读。不预测股价，不构成投资建议。</div></section></div>`;
 }
 
 function scanPanel(report) {
@@ -295,8 +294,8 @@ function scanPanel(report) {
 }
 
 function workspacePanelContent() {
-  const panels = {diagnosis: diagnosisPanel, bridge: bridgePanel, claim: claimPanel, explain: explainPanel, changes: changesPanel, automatic: automaticPanel, evidence: evidencePanel};
-  if (!Object.hasOwn(panels, state.tab)) state.tab = "automatic";
+  const panels = {diagnosis: diagnosisPanel, bridge: bridgePanel, claim: claimPanel, explain: explainPanel, changes: changesPanel, evidence: evidencePanel};
+  if (!Object.hasOwn(panels, state.tab)) state.tab = "diagnosis";
   return panels[state.tab]();
 }
 
@@ -322,27 +321,6 @@ function renderAnalystDesk() {
 }
 
 const tabButton = (id, label, badge) => `<button class="tab ${state.tab === id ? "active" : ""}" role="tab" aria-selected="${state.tab === id}" data-tab="${id}">${label}${badge !== "" && badge !== 0 ? `<span>${badge}</span>` : ""}</button>`;
-function automaticSummary() {
-  const a = state.report.automatic;
-  return `<div class="summary-grid">${[["自动提取", a.extracted_count, "项 / 共3项", "收入、归母净利润、经营现金流"], ["规则内一致", a.items.filter(i => i.status === "consistent").length, "项", "仅表内同比复算"], ["待复核差异", a.mismatch_count, "项", "不作企业风险定性"], ["无法判断", 3 - a.decided_count, "项", "缺项或基期/格式不支持"]].map(([label, value, unit, note]) => `<div class="stat-card"><div class="stat-label">${label}</div><div class="stat-number">${value}<small>${unit}</small></div><div class="stat-foot">${note}</div></div>`).join("")}</div><section class="coverage-strip"><div><span class="ledger-kicker">上传即输出</span><strong>无需填写指标与陈述</strong></div><p>${esc(a.notice)}<br><small>规则版本 ${esc(a.version)} · ${esc(new Date(a.analyzed_at).toLocaleString("zh-CN"))} · 本期与比较期自动配对，调整表优先使用调整后列。</small></p></section>`;
-}
-
-function disclosedGrowth(item) {
-  if (item.disclosed_not_applicable) return "不适用";
-  return item.stated_growth === null ? "未识别" : `${item.stated_growth}%`;
-}
-
-function automaticPanel() {
-  const a = state.report.automatic;
-  if (!a) return `<div class="empty"><p>点击一次即可读取已有原文并输出自动结果，不需要填写指标。</p><button class="btn btn-orange" data-action="automatic">自动分析 ${icon("arrow")}</button></div>`;
-  return `<div class="panel-toolbar"><div><h3>上传后的结果，在这里。</h3><span class="subtle">自动提取收入、归母净利润与经营现金流，复算并核对披露同比。</span></div><button class="btn btn-primary" data-action="export">${icon("download")}导出结果</button></div><div class="automatic-list">${a.items.map(item => `<article class="auto-card"><div class="ledger-card-top"><span class="ledger-kicker">自动初筛</span><span class="status-badge ${item.status}">${labels[item.status]}</span></div><h3>${esc(item.label)}</h3><p class="subtle">${esc(item.period || "期间未识别")} · ${esc(item.baseline || "未定位比较期")}${item.unit ? ` · 单位：${esc(item.unit)}` : ""}</p><div class="auto-values"><div>本期金额<strong>${item.current === null ? "未识别" : esc(pretty(item.current))}</strong></div><div>比较期金额<strong>${item.previous === null ? "未识别" : esc(pretty(item.previous))}</strong></div></div><div class="auto-growth"><span>表内披露同比 <b>${esc(disclosedGrowth(item))}</b></span><span>系统重新计算的同比 <b>${item.actual_growth === null ? "不作判断" : `${esc(item.actual_growth)}%`}</b></span></div><p>${esc(item.reason)}</p>${item.actual_growth !== null ? `<div class="formula">${esc(item.formula)}</div>` : ""}${item.evidence_id ? `${automaticSource(item)}` : `<p class="modal-help">没有足够来源，系统未补造数值。${item.candidate_pages ? `候选冲突页：${item.candidate_pages.join("、")}` : ""}</p>`}</article>`).join("")}</div><div class="panel-note">已输出可支持范围内的结果；未识别项目不是“零”，也不是“无异常”。扫描件 OCR 只用于定位原文，不参与金额和风险计算。</div>`;
-}
-
-function automaticSource(item) {
-  const continuation = item.continuation_evidence_id;
-  const next = continuation ? `<div class="source-link-row"><span>续页：第 ${esc(item.continuation_page)} ${locationLabel()} · 指标名称接续</span><button class="btn" data-action="evidence" data-id="${esc(continuation)}">${icon("eye")}查看原文续页</button></div>` : "";
-  return `<div class="source-link-row"><span>${icon("file")}来源：第 ${esc(item.page)} ${locationLabel()} · 主要指标表</span><button class="btn" data-action="evidence" data-id="${esc(item.evidence_id)}">${icon("eye")}${state.report.source_type === "pdf" ? "查看 PDF 原页" : "查看来源文字"}</button></div>${next}<details class="auto-source"><summary>展开整理后的数据对照</summary><div class="source-data"><p>根据自动提取结果整理，并非原件截图；精确排版请查看 PDF 原页。</p><dl>${[["本期", item.current], ["比较期", item.previous], ["披露同比", disclosedGrowth(item)]].map(([label, value]) => `<div><dt>${label}</dt><dd>${value === null ? "未识别" : esc(value)}${label === "披露同比" || value === null ? "" : ` ${esc(item.unit || "")}`}</dd></div>`).join("")}</dl></div><details class="raw-source"><summary>提取文字（备用，可能断行）</summary><pre>${esc(item.quote)}</pre>${continuation ? `<pre>${esc(item.continuation_quote)}</pre>` : ""}</details></details>`;
-}
 
 const sourceReader = { report: null, page: 1, zoom: 100 };
 
@@ -547,7 +525,7 @@ async function openPairedEvidence(rid, eid, trigger) {
 
 function exportDialog() {
   const report = state.report;
-  openModal("导出核查报告", `<div class="modal-body"><p>${esc(report.name)}</p><p>${report.automatic ? `Markdown / JSON 包含经营诊断（如已生成）、可能解释、验证路径、同比初筛与原文；CSV 仅导出三项核心指标。无需手填即可导出。` : "导出已保存的报告与原文；如需三项初筛结果，请先自动分析。"}</p><p>Markdown 适合阅读和撰写参赛材料；JSON 保留完整输入、原文和结构化结果，便于联调。</p></div>`, `<div class="modal-actions">${report.automatic ? `<a class="btn" download href="/api/reports/${report.id}/export?format=csv">${icon("download")}CSV（3项核心指标）</a>` : ""}<a class="btn" download href="/api/reports/${report.id}/export?format=json">${icon("download")}JSON</a><a class="btn btn-primary" download href="/api/reports/${report.id}/export?format=md">${icon("download")}Markdown 报告</a></div>`);
+  openModal("导出核查报告", `<div class="modal-body"><p>${esc(report.name)}</p><p>${report.automatic ? `Markdown / JSON 包含经营诊断（如已生成）、可能解释、验证路径、同比复算与原文；CSV 仅导出三项核心指标。无需手填即可导出。` : "导出已保存的报告与原文；如需指标复算结果，请先自动分析。"}</p><p>Markdown 适合阅读和撰写参赛材料；JSON 保留完整输入、原文和结构化结果，便于联调。</p></div>`, `<div class="modal-actions">${report.automatic ? `<a class="btn" download href="/api/reports/${report.id}/export?format=csv">${icon("download")}CSV（3项核心指标）</a>` : ""}<a class="btn" download href="/api/reports/${report.id}/export?format=json">${icon("download")}JSON</a><a class="btn btn-primary" download href="/api/reports/${report.id}/export?format=md">${icon("download")}Markdown 报告</a></div>`);
 }
 
 async function uploadFile(file) {
@@ -558,7 +536,6 @@ async function uploadFile(file) {
     const form = new FormData();
     form.append("file", file);
     state.report = await api("/api/reports/upload", { method: "POST", body: form }); resetLens();
-    state.tab = state.report.diagnosis ? "diagnosis" : "automatic";
     state.search = "";
     state.filter = "all";
     await refreshReports();
@@ -741,7 +718,7 @@ document.addEventListener("click", async event => {
   });
   else if (action === "automatic") await task("正在自动提取与初筛…", async () => {
     state.report = await api(`/api/reports/${state.report.id}/automatic`, {method: "POST"}); resetLens();
-    state.tab = state.report.diagnosis ? "diagnosis" : "automatic"; await refreshReports(); render(); toast("自动结果已更新，可直接导出。");
+    await refreshReports(); render(); toast("自动结果已更新，可直接导出。");
   });
   else if (action === "diagnosis-demo") await task("正在生成合成经营诊断…", async () => {
     state.report = await api("/api/reports/diagnosis-demo", {method: "POST"});
@@ -750,7 +727,6 @@ document.addEventListener("click", async event => {
   });
   else if (action === "open-report") await task("正在打开报告…", async () => {
     state.report = await api(`/api/reports/${id}`); resetLens();
-    state.tab = state.report.diagnosis ? "diagnosis" : "automatic";
     state.filter = "all";
     state.search = "";
     setView("workspace");

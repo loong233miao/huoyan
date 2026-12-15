@@ -207,7 +207,7 @@ function marketRisk(code, button) {
 
 async function openMarketReport(id) {
   const report = await api(`/api/reports/${encodeURIComponent(id)}`);
-  state.report = report; resetLens(); state.tab = report.diagnosis ? "diagnosis" : "automatic";
+  state.report = report; resetLens();
   state.search = ""; state.filter = "all";
   if (modal.open) modal.close();
   setView("workspace");
