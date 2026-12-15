@@ -71,6 +71,17 @@ function waterfall(b, side) {
   }).join("")}</div>`;
 }
 
+function financialBridgeTable(bridge) {
+  if (bridge?.status !== 'balanced') {
+    return `<p class="subtle">${esc(bridge?.reason || '暂无可核对的利润现金调节表。')}</p>`;
+  }
+  const amount = value => value == null ? '空' : yiText(value);
+  const row = item => `<tr><th scope="row">${esc(item.label)}${item.column_by === 'reconciliation' ? '<small class="note-tag">单值行，列归属由勾稽唯一确定</small>' : ''}</th>
+    <td class="number">${amount(item.current)}</td><td class="number">${amount(item.previous)}</td><td>${pageButton(item.evidence_id, item.page)}</td></tr>`;
+  return `<div class="table-scroll"><table aria-label="利润现金调节表"><thead><tr><th>项目</th><th>本期（亿元）</th><th>上期（亿元）</th><th>来源</th></tr></thead>
+    <tbody>${bridge.rows.map(row).join('')}</tbody><tfoot>${row({...bridge.total, label: '经营活动现金流量净额'})}</tfoot></table></div>`;
+}
+
 function bridgePanel() {
   const b = state.report.bridge;
   if (!b) return `<div class="empty"><p>这份报告还没有生成利润→现金对账单。</p><button class="btn btn-orange" data-action="automatic">重新自动分析 ${icon("arrow")}</button></div>`;
@@ -82,7 +93,7 @@ function bridgePanel() {
       <div class="bridge-ratio"><small>每 1 元净利润带来</small><strong>${ratio === null ? "—" : fixed(ratio)}</strong><span>元经营现金</span>${prevRatio !== null ? `<em>上期 ${fixed(prevRatio)} 元</em>` : ""}</div></section>
     <div class="bridge-insights">${b.insights.map((x, i) => `<article class="insight ${esc(x.tone)}" style="--i:${i}"><h3>${esc(x.title)}</h3><p>${esc(x.body)}</p><code>${esc(x.formula)}</code></article>`).join("")}</div>
     <section class="bridge-flow"><div class="lens-head"><div><h3>利润 → 现金 · 零基准对账图</h3><span>红色增加现金，绿色减少现金；点击页码回到原文</span></div><div class="seg" role="group" aria-label="选择期间"><button class="${side === "current" ? "on" : ""}" data-action="bridge-side" data-id="current">本期</button><button class="${side === "previous" ? "on" : ""}" data-action="bridge-side" data-id="previous">上期</button></div></div>${waterfall(b, side)}</section>
-    <details class="lens-details"><summary>查看补充资料逐行明细（${b.rows.length} 行）</summary><div class="table-scroll"><table><thead><tr><th>项目</th><th>本期（亿元）</th><th>上期（亿元）</th><th>来源</th></tr></thead><tbody>${b.rows.map(r => `<tr><td>${esc(r.label)}${r.column_by === "reconciliation" ? '<small class="note-tag">单值行，列归属由勾稽唯一确定</small>' : ""}</td><td class="number">${r.current === null ? "空" : yiText(r.current)}</td><td class="number">${r.previous === null ? "空" : yiText(r.previous)}</td><td>${pageButton(r.evidence_id, r.page)}</td></tr>`).join("")}</tbody></table></div></details>
+    <details class="lens-details"><summary>查看补充资料逐行明细（${b.rows.length} 行）</summary>${financialBridgeTable(b)}</details>
     <p class="lens-note">${esc(b.notice)}</p>
   </div>`;
 }

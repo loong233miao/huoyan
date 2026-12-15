@@ -6,7 +6,7 @@ const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;'
 const ctx = vm.createContext({esc, icon: () => '', formatDate: () => '11/13', locationLabel: () => '页', console,
   state: {reports: [], report: null, selected: new Set(), libQuery: '', libSort: 'recent', libFilter: 'all', compare: null}});
 vm.runInContext(fs.readFileSync('web/insights.js', 'utf8'), ctx);
-for (const name of ['tracking', 'research', 'navigator', 'diagnosis']) vm.runInContext(fs.readFileSync(`web/${name}.js`, 'utf8'), ctx);
+for (const name of ['tracking', 'research', 'navigator', 'diagnosis', 'lens']) vm.runInContext(fs.readFileSync(`web/${name}.js`, 'utf8'), ctx);
 
 const fact = (id, label, current, previous) => ({id, label, current, previous, unit: '元', page: 7, evidence_id: 'p7', period: '2025年度'});
 const report = {
@@ -71,6 +71,13 @@ assert.equal(home.match(/class="kpi-source"/g).length, 4);
 assert.match(home, /data-action="research-metric" data-id="deducted_profit"[\s\S]*2023 年 30.00 亿元 → 上年同期 50.00 亿元 → 本期 107.00 亿元/);
 assert.match(home, /核对毛利[\s\S]*关键依据[\s\S]*毛利率从 35% 升至 40%[\s\S]*关注收现[\s\S]*research-basis[\s\S]*research-watch/);
 assert.doesNotMatch(home, /核对市场预期|research-market-/);
+ctx.state.research.tab = 'numbers';
+const financial = vm.runInContext('researchWorkspace()', ctx);
+assert.match(financial, /data-id="numbers" aria-pressed="true"/);
+assert.doesNotMatch(financial, /查看经营诊断与利润现金调节表|class="cockpit |id="workspace-panel"/);
+assert.match(financial, /<summary>经营诊断[\s\S]*data-action="jump-signal" data-id="inventory"/);
+assert.match(financial, /<summary>利润现金调节表[\s\S]*暂无/);
+assert.equal(financial.match(/id="research-query"/g).length, 1);
 ctx.openModal = (title, body) => { ctx.detail = title + body; };
 ctx.periodSources = () => '原文';
 vm.runInContext('researchAction("research-metric", "deducted_profit")', ctx);

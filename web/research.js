@@ -268,6 +268,20 @@ function researchSummary(report) {
       <div>${researchBasis(card)}</div></details>`).join('') || '<p>暂无带原文页码的判断，可以在下方查找相关披露。</p>'}</section>`;
 }
 
+function annualFigureDetails(report) {
+  const cards = report.diagnosis?.cards || [];
+  const attention = cards.filter(card => card.status === 'attention').length;
+  const signals = cards.map(card => `<button type="button" data-action="jump-signal" data-id="${esc(card.id)}" aria-haspopup="dialog">
+    <strong>${esc(signalNames[card.id] || card.title)}</strong><span class="${esc(card.status)}">${esc(signalState[card.status] || '暂不判断')}</span>
+    <span>${esc(card.conclusion)}</span>${icon('arrow')}</button>`).join('');
+  const bridge = report.bridge;
+  return `<div class="rs-financial-details">
+    <details><summary>经营诊断<small>${attention ? `${attention} 项值得关注` : cards.length ? '点击各项查看依据' : '暂无诊断'}</small></summary>
+      ${signals || '<p class="subtle">这份年报还没有生成经营诊断。</p>'}</details>
+    <details><summary>利润现金调节表<small>${bridge?.status === 'balanced' ? '本期与上期对照' : '暂无法核对'}</small></summary>
+      ${financialBridgeTable(bridge)}</details></div>`;
+}
+
 function researchFigures(report) {
   const rows = researchMetrics(report);
   const interim = report.interim_view;
@@ -276,8 +290,8 @@ function researchFigures(report) {
     <tbody>${rows.map(row => `<tr><td><button class="rs-more" data-action="research-metric" data-id="${row.key}">${row.label}</button></td>
       <td>${researchAmount(row)}</td><td>${researchAmount(row, row.previous)}</td><td>${researchDelta(row)}</td></tr>`).join('')}</tbody></table></div>
     <p>${interim?.risky ? '本期存在口径变化，暂不计算同比。' : '未取得可比金额时保留空缺。毛利率的变动以百分点表示。'}</p>
-    ${interim ? periodCompanions(interim) + balancePanel(interim.balance) : ''}
-    <button class="rs-more" data-action="research-tab" data-id="deep">查看${interim ? '单季、累计与产品结构' : '经营诊断与利润现金调节表'} ${icon('arrow')}</button></section>`;
+    ${interim ? `${periodCompanions(interim)}${balancePanel(interim.balance)}
+      <button class="rs-more" data-action="research-tab" data-id="deep">查看单季、累计与产品结构 ${icon('arrow')}</button>` : annualFigureDetails(report)}</section>`;
 }
 
 function researchTrends(report, selected) {
