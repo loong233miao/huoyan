@@ -48,8 +48,8 @@ from app.interim_claims import check_interim_claim
 from app.interim_diagnosis import interim_diagnosis
 from app.reading_summary import reading_summary
 from app.cycle_reading import cycle_reading
-from app.market import CHINA as market_timezone, Market, MarketUnavailable, YEARS, download_annual, report_signals
-from app.catalog import Catalog
+from app.market import CHINA as market_timezone, Market, MarketUnavailable, YEARS, belongs, disclosure_row, download_annual, report_signals
+from app.catalog import Catalog, KINDS
 from app.company_search import company_initials
 from app.listing_sources import ListingScreen
 from app.public_company import lookup_public_profile
@@ -319,6 +319,22 @@ class Store:
 
 
 
+def tracking_facts(period, report_id):
+    facts = {}
+    for section, keys in [('cumulative', ('revenue', 'profit', 'cashflow', 'cost')),
+                          ('balance', ('inventory', 'receivables'))]:
+        for key in keys:
+            row = period.get(section, {}).get(key)
+            if not row:
+                continue
+            fields = ('value', 'previous', 'yoy', 'yoy_na') if section == 'cumulative' else ('value',)
+            facts[key] = {field: row.get(field) for field in fields}
+            source = next((ref for ref in row.get('sources', []) if ref.get('report_id') == report_id), None)
+            if source:
+                facts[key].update(page=source.get('page'), evidence_id=source.get('evidence_id'))
+    return facts
+
+
 def summary(report):
     # Library rows stay light: no page text, but enough facts for cards and comparison.
     d = report.get("diagnosis")
@@ -327,13 +343,12 @@ def summary(report):
         period = report["interim"]
         out["interim"] = {k: period[k] for k in ("year", "quarter", "half_year", "code", "name")}
         out["interim"]["headline"] = interim_headline(period)
-        out["interim"]["tracking"] = {k: {field: v.get(field) for field in ('value', 'previous', 'yoy', 'yoy_na')}
-                                      for k, v in period["cumulative"].items() if k in ('revenue', 'profit', 'cashflow', 'cost')}
+        out["interim"]["tracking"] = tracking_facts(period, report['id'])
         out["interim"]["risky"] = period["risky"]
     out["bridge"] = bridge_summary(report.get("bridge"))
     if d:
         out["diagnosis"] = {k: d.get(k) for k in ("attention_count", "decided_count", "extracted_count", "fact_count", "version")}
-        out["diagnosis"]["facts"] = [{k: f.get(k) for k in ("id", "label", "current", "previous", "unit", "page", "evidence_id", "period", "disclosed_not_applicable")} for f in d.get("facts", [])]
+        out["diagnosis"]["facts"] = [{k: f.get(k) for k in ("id", "label", "current", "previous", "unit", "page", "evidence_id", "period", "previous_period", "status", "disclosed_not_applicable")} for f in d.get("facts", [])]
         out["diagnosis"]["indicators"] = d.get("indicators", [])
         out["diagnosis"]["signals"] = [{"id": c["id"], "title": c["title"], "status": c["status"]} for c in d.get("cards", [])]
     out["automatic"] = bool(report.get("automatic"))
@@ -768,6 +783,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     @app.get("/api/status")
     def status():
         return {"version": APP_VERSION, "mode": "local", "workspace": "guest" if guest_workspaces else "local", "model_connected": False,
+                "tracking_sync": not guest_workspaces,
                 "semantic_extraction": {"configured": analysis_configured, "scope": "全文检索、限量正文与附注研读；引用校验，不写入已核实指标账本", "requires_consent": True},
                 "model_configured": analysis_configured, "model_connection_note": "配置不代表实时连通；状态查询不调用模型。",
                 "agentarts_configured": agentarts.configured, "agentarts_connected": agentarts.connected,
@@ -812,6 +828,21 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             row["report_id"] = imported.get(row["id"])
         return result
 
+    @app.post("/api/market/{code}/sync")
+    def market_sync(code: str = PathParam(pattern=r"^[0-9]{6}$")):
+        if guest_workspaces:
+            raise HTTPException(403, "访客工作台仅支持查看已有目录。")
+        stock = market_company(code)
+        today = datetime.now(market_timezone).date()
+        categories = ''.join(f'category_{category}_szsh;' for category in KINDS.values())
+        rows, complete = market.query(stock, f'{today.year - 1}-01-01', today.isoformat(), category=categories)
+        if not complete:
+            raise MarketUnavailable("公告查询不完整，保留原目录，请稍后重试。")
+        verified = [row for row in rows if disclosure_row(row) and belongs(row, stock)]
+        for kind in KINDS:
+            catalog.save(None, verified, {stock['orgId']: stock}, kind=kind)
+        return {"code": code, "complete": True}
+
     @app.post("/api/market/interim")
     def market_import_interim(body: AnnualImport, store: Store = workspace):
         if not import_lock.acquire(blocking=False):
@@ -852,7 +883,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     @app.post("/api/market/{code}/annual/{year}")
     def market_import(body: AnnualImport, year: int, code: str = PathParam(pattern=r"^[0-9]{6}$"), store: Store = workspace):
         if year not in YEARS:
-            raise HTTPException(422, "暂支持 2023–2025 年年报。")
+            raise HTTPException(422, f"暂支持 {min(YEARS)}–{max(YEARS)} 年年报。")
         if not import_lock.acquire(blocking=False):
             raise HTTPException(429, "有一份官方年报正在导入，请稍后再试。")
         try:

@@ -137,14 +137,16 @@ class Catalog:
         fields = "issuer,year" if kind == "annual" else "issuer,year,kind"
         if kind != "annual":
             result = [r + (kind,) for r in result]
-            window = f"{kind}:{window}"
+            if window is not None:
+                window = f"{kind}:{window}"
         placeholders = ",".join("?" for _ in range(10 + (kind != "annual")))
         with self.connection() as db:
             db.executemany(f"""INSERT INTO {table} VALUES ({placeholders}) ON CONFLICT({fields}) DO UPDATE SET
                 code=excluded.code, disclosed_code=excluded.disclosed_code, name=excluded.name, board=excluded.board,
                 date=excluded.date, document_id=excluded.document_id, title=excluded.title, url=excluded.url
                 WHERE (excluded.date, CAST(excluded.document_id AS INTEGER)) >= ({table}.date, CAST({table}.document_id AS INTEGER))""", result)
-            db.execute("INSERT OR REPLACE INTO windows VALUES (?,?)", (window, datetime.now(CHINA).isoformat(timespec="seconds")))
+            if window is not None:
+                db.execute("INSERT OR REPLACE INTO windows VALUES (?,?)", (window, datetime.now(CHINA).isoformat(timespec="seconds")))
         return len(result)
 
     def list(self, q, year, board, page, size, *, kind="annual"):

@@ -18,9 +18,9 @@ QUERY = "https://www.cninfo.com.cn/new/hisAnnouncement/query"
 PDF_BASE = "https://static.cninfo.com.cn/"
 PDF_PATH = re.compile(r"finalpage/(\d{4}-\d{2}-\d{2})/(\d+)\.[Pp][Dd][Ff]")
 ANNUAL = re.compile(r"(20\d{2})\s*年年度报告(?:全文)?(?:[（(](?:更正|更新|修订)(?:后|版|稿|后全文)?[）)])?$")
-YEARS = (2023, 2024, 2025)
 NOTICE = "公告结论只覆盖已查询区间，公告标题不等于实时证券状态；财务信号不等于触发 ST 或退市条款。不构成投资建议。"
 CHINA = timezone(timedelta(hours=8))
+YEARS = tuple(range(2023, datetime.now(CHINA).year))
 
 
 class MarketUnavailable(Exception):

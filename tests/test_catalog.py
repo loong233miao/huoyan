@@ -16,6 +16,50 @@ def annual(ident, title='2025年年度报告', day='2026-04-21', code='600519', 
 
 
 class CatalogTest(unittest.TestCase):
+    def test_tracking_summary_contains_page_refs_not_quotes_or_year_end_comparators(self):
+        from app.main import summary
+        source = dict(report_id='doc', page=12, evidence_id='p12', quote='原文')
+        metric = dict(value='200', previous='120', sources=[source])
+        period = dict(year=2025, quarter=1, half_year=False, code='600519', name='贵州茅台', risky=False,
+                      cumulative={'revenue': metric}, balance={'inventory': metric, 'receivables': metric})
+        with patch('app.main.interim_headline', return_value=''):
+            data = summary(dict(id='doc', interim=period))['interim']['tracking']
+        self.assertEqual(data['inventory'], dict(value='200', page=12, evidence_id='p12'))
+        self.assertEqual(data['receivables']['value'], '200')
+        self.assertEqual(data['revenue']['previous'], '120')
+        self.assertEqual(data['revenue']['page'], 12)
+        self.assertNotIn('原文', str(data))
+
+    def test_tracking_sync_only_keeps_verified_company_and_latest_version(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stock = dict(code='600519', name='贵州茅台', orgId='issuer')
+            rows = [annual(1), annual(2, '2025年年度报告（修订版）', '2026-04-24'),
+                    annual(3, '2026年一季报', '2026-04-30'), annual(4, code='600001'),
+                    annual(5) | {'orgId': 'wrong'}, None, annual(6, '2025年年度报告摘要')]
+            with TestClient(create_app(root / 'reports.db', catalog_path=root / 'catalog.db')) as client, \
+                    patch('app.main.Market.company', return_value=stock), \
+                    patch('app.main.Market.query', return_value=(rows, True)) as query:
+                self.assertTrue(client.get('/api/status').json()['tracking_sync'])
+                result = client.post('/api/market/600519/sync')
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(query.call_args.args[0], stock)
+                self.assertEqual({row['id'] for row in client.get('/api/market/catalog?kind=all').json()['rows']}, {'2', '3'})
+                catalog = Catalog(root / 'catalog.db')
+                for kind in ('annual', 'q1', 'h1', 'q3'):
+                    self.assertFalse(catalog.windows(kind))
+                self.assertEqual(client.post('/api/market/bad/sync').status_code, 422)
+                query.return_value = ([annual(7, '2026年一季报', '2026-05-01')], False)
+                self.assertEqual(client.post('/api/market/600519/sync').status_code, 503)
+                self.assertEqual(client.get('/api/market/catalog?kind=q1').json()['rows'][0]['id'], '3')
+
+    def test_guest_cannot_sync_company(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with TestClient(create_app(root / 'reports.db', catalog_path=root / 'catalog.db', guest_workspaces=True)) as client:
+                self.assertFalse(client.get('/api/status').json()['tracking_sync'])
+                self.assertEqual(client.post('/api/market/600519/sync').status_code, 403)
+
     def test_company_initials_search_keeps_all_matching_issuers_and_filters(self):
         with TemporaryDirectory() as tmp:
             catalog = Catalog(Path(tmp) / 'catalog.db')
