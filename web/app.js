@@ -133,6 +133,8 @@ async function pollAnalyst(rid, tries = 0) {
 async function refreshReports() {
   state.reports = await api("/api/reports");
   $("#library-count").textContent = state.reports.length;
+  try { await prepareTrackingReports(getTracking().map(item => item.code)); recordTracking(); }
+  catch { toast('浏览器未能保存本次跟踪记录，请检查存储空间。', true); }
 }
 
 function setView(view, updateHistory = true) {
@@ -621,7 +623,27 @@ document.addEventListener("click", async event => {
   else if (action === "catalog-mode") { state.libraryMode = id; render(); }
   else if (action === "catalog-page") { loadCatalog(Number(id)); }
   else if (action === 'tracking-edit') editTracking(id, element.dataset.company);
+  else if (action === 'tracking-refresh') await refreshTracking(true);
+  else if (action === 'tracking-import') await refreshTracking(true, id);
+  else if (action === 'tracking-peer') await refreshTracking(true, id, 'peer');
+  else if (action === 'tracking-read') {
+    try { markTrackingRead(id); rerenderTracking(); }
+    catch { toast('当前浏览器无法保存已读状态。', true); }
+  }
+  else if (action === 'tracking-ask') await task('正在准备复盘问题…', async () => {
+    const item = getTracking().find(entry => entry.code === id);
+    if (!item) return;
+    const entry = latestTrackingEntry(item);
+    state.report = await api(`/api/reports/${encodeURIComponent(entry.id)}`);
+    resetLens();
+    state.research = {id: entry.id, tab: 'deep', key: 'revenue', query: ''};
+    state.tab = 'claim';
+    state.claimDraft = trackingPrompt(item);
+    setView('workspace');
+    $('.claim-form textarea')?.focus();
+  });
   else if (action === 'tracking-remove') {
+    if (!confirm('取消关注会删除这家公司在当前浏览器的跟踪记录和笔记，资料库财报不受影响。确定取消？')) return;
     try { saveTracking(id, '', [], '', true); modal.close(); render(); toast('已取消关注。'); }
     catch { toast('当前浏览器无法保存关注设置。', true); }
   }
@@ -780,8 +802,16 @@ document.addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.target;
     try {
-      saveTracking(form.dataset.code, form.dataset.company, [...form.querySelectorAll('input[name="metric"]:checked')].map(x => x.value), form.elements.question.value);
+      const choices = [...form.querySelectorAll('select[name="rule"]')];
+      const source = form.dataset.source === state.report?.id || (state.view === 'workspace' && state.report && reportTitle(state.report).code === form.dataset.code) ? state.report : null;
+      await prepareTrackingReports([form.dataset.code]);
+      if (!form.isConnected || !modal.open) return;
+      saveTracking(form.dataset.code, form.dataset.company, [...form.querySelectorAll('input[name="metric"]:checked')].map(input => input.value), form.elements.question.value, false, {
+        source, auto: form.elements.auto?.checked, rules: choices.filter(input => input.value).map(input => input.dataset.key),
+        inverse: choices.filter(input => input.value === 'no').map(input => input.dataset.key),
+      });
       modal.close(); render(); toast('已保存到「我的跟踪」。');
+      refreshTracking();
     } catch (error) { toast(error.name === 'Error' ? error.message : '当前浏览器无法保存关注设置。', true); }
     return;
   }
@@ -820,7 +850,7 @@ document.addEventListener("submit", async event => {
 
 async function init() {
   main.innerHTML = '<div class="empty"><span class="loading-message"><span class="spinner"></span>正在连接本地工作空间…</span></div>';
-  try { [state.status] = await Promise.all([api("/api/status").catch(() => null), refreshReports()]); await restoreRoute(); }
+  try { state.status = await api("/api/status").catch(() => null); await refreshReports(); await restoreRoute(); startTracking(); }
   catch (error) { console.error(error); main.innerHTML = `<div class="empty">${icon("alert")}本地服务暂不可用<p>请确认后端服务已启动，再刷新页面。</p><button class="btn btn-primary" onclick="location.reload()">重新连接</button></div>`; }
 }
 init();

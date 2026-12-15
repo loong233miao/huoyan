@@ -213,14 +213,18 @@ async function openMarketReport(id) {
   setView("workspace");
 }
 
+function importMarketFiling({code, year, kind, id}) {
+  const route = kind && kind !== "annual" ? "interim" : `${encodeURIComponent(code)}/annual/${encodeURIComponent(year)}`;
+  return marketApi(route, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id})});
+}
+
 async function marketImport(button, returnTo = null) {
   const {id, year, kind, disclosure} = button.dataset;
-  const route = kind && kind !== "annual" ? "interim" : `${encodeURIComponent(id)}/annual/${encodeURIComponent(year)}`;
   const status = $("#market-import-status", modal.open ? modal : document);
   await task("正在下载官方财报并解析原文…", async () => {
     let data;
     try {
-      data = await marketApi(route, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: disclosure})});
+      data = await importMarketFiling({code: id, year, kind, id: disclosure});
     } catch (error) {
       console.error(error);
       if (status?.isConnected) status.textContent = error.message;

@@ -323,7 +323,7 @@ function researchMast() {
   return `<header class="rs-mast"><div class="rs-wrap"><button class="rs-brand" data-intro-replay aria-label="重看火眼开场" title="重看开场"><img src="/static/favicon.svg" alt="">火眼 <small>HUOYAN</small></button>
     <nav aria-label="研究导航"><button data-action="back" ${active('workspace')}>首页</button>
     <button data-view="library" data-library="${state.reports.length ? 'saved' : 'market'}" ${active('library')}>公司研究</button>
-    <button data-view="compare" ${active('compare')}>对比研究</button><button data-view="tracking" ${active('tracking')}>我的跟踪</button></nav>
+    <button data-view="compare" ${active('compare')}>对比研究</button><button data-view="tracking" ${active('tracking')}>我的跟踪<small id="tracking-count" aria-live="polite">${trackingUnread() || ''}</small></button></nav>
     <div class="rs-tools"><button data-palette aria-label="查找报告和功能">${icon('search')}<small>查找</small></button>
     <button data-action="research-tools" aria-label="更多工具">${icon('menu')}</button></div></div></header>`;
 }
@@ -381,7 +381,7 @@ function researchAction(action, id) {
     openModal(`判断依据 · ${cards.length} 条`, `<div class="modal-body rs-basis">${cards.map(card => `<article><h3>${esc(card.title)}</h3>${researchBasis(card)}</article>`).join('')}</div>`);
   } else if (action === 'research-watch') {
     const {code, name} = reportTitle(report);
-    if (/^\d{6}$/.test(code) && report.cycle_reading?.watch) editTracking(code, name, report.cycle_reading.watch);
+    if (/^\d{6}$/.test(code) && report.cycle_reading?.watch) editTracking(code, name, report.cycle_reading.watch, report);
   } else if (action === 'research-metric' || action === 'research-prior') {
     const [row] = researchMetrics(report, action === 'research-prior' ? 'total' : desk.basis, [id]);
     const points = researchPoints(report, row);
