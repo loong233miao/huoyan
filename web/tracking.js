@@ -104,10 +104,13 @@ function trackingPanel() {
   }).join('')}</div>` : trackingEmpty()}</section>`;
 }
 
-function editTracking(code, name) {
+function editTracking(code, name, suggestion = '') {
   const saved = getTracking().find(x => x.code === code);
   const metrics = saved?.metrics || ['revenue', 'margin', 'cash'];
-  openModal('关注公司 · ' + (saved?.name || name), `<form data-form="tracking" class="modal-body" data-code="${esc(code)}" data-company="${esc(saved?.name || name)}"><fieldset class="tracking-checks"><legend>优先跟踪的指标</legend>${Object.entries(trackingNames).map(([k,v]) => `<label><input type="checkbox" name="metric" value="${k}" ${metrics.includes(k) ? 'checked' : ''}>${esc(v)}</label>`).join('')}</fieldset><label class="tracking-note">希望下期核查的问题<textarea name="question" rows="3" maxlength="300" placeholder="例如：现金流改善是因为回款，还是付款延后？">${esc(saved?.question)}</textarea></label><p class="subtle">保存在当前浏览器，不上传笔记。</p><div class="market-actions"><button type="submit" class="btn btn-primary">保存关注</button>${saved ? `<button type="button" class="btn" data-action="tracking-remove" data-id="${esc(code)}">取消关注</button>` : ''}</div></form>`);
+  const hint = saved?.question && suggestion && saved.question !== suggestion ? `<p class="subtle">火眼建议（未改动原笔记）：${esc(suggestion)}</p>` : '';
+  openModal('关注公司 · ' + (saved?.name || name), `<form data-form="tracking" class="modal-body" data-code="${esc(code)}" data-company="${esc(saved?.name || name)}"><fieldset class="tracking-checks"><legend>优先跟踪的指标</legend>${Object.entries(trackingNames).map(([key,label]) => `<label><input type="checkbox" name="metric" value="${key}" ${metrics.includes(key) ? 'checked' : ''}>${esc(label)}</label>`).join('')}</fieldset>
+    ${hint}<label class="tracking-note">希望下期核查的问题<textarea name="question" rows="3" maxlength="300" placeholder="例如：现金流改善是因为回款，还是付款延后？">${esc(saved?.question || suggestion)}</textarea></label>
+    <p class="subtle">保存在当前浏览器，不上传笔记。</p><div class="market-actions"><button type="submit" class="btn btn-primary">保存关注</button>${saved ? `<button type="button" class="btn" data-action="tracking-remove" data-id="${esc(code)}">取消关注</button>` : ''}</div></form>`);
 }
 
 function rerenderTracking() {

@@ -100,7 +100,7 @@ function researchHistory(report) {
 }
 
 function researchBasis(card) {
-  return `<p class="rs-scope">${esc(card.scope)}</p><p>${esc(card.detail)}</p>
+  return `${card.scope ? `<p class="rs-scope">${esc(card.scope)}</p>` : ''}<p>${esc(card.detail)}</p>
     ${card.disclosure ? `<p>公司披露：${esc(card.disclosure)}</p>` : ''}
     ${card.limit ? `<p class="rs-limit">${esc(card.limit)}</p>` : ''}
     <div class="rs-links">${periodSources(card.sources, '原文')}</div>`;
@@ -158,22 +158,56 @@ function researchSpark(points, row) {
     ${coords.map(([left, top], index) => `<circle cx="${left}" cy="${top}" r="${index === coords.length - 1 ? 3.1 : 2}" fill="currentColor" stroke="none"/>`).join('')}</svg>`;
 }
 
+function researchCycleCards(report) {
+  const cycle = report.cycle_reading;
+  return (cycle?.questions || []).map(card => ({...card, scope: cycle.scope}));
+}
+
+function researchCycleAnswer(report, query) {
+  const cards = researchCycleCards(report);
+  const topics = [
+    [/库存|积压|备货|滞销|产销|去库/, ['volume','recheck']],
+    [/单位成本|售价|量价|价差|降价/, ['unit_margin','economics']],
+    [/毛利|成本优势|竞争力/, ['economics']],
+    [/扣非|非经常/, ['recurring']],
+    [/现金|资本开支|购建|占款|回款/, ['recheck','cash_check']],
+    [/周期|景气|拐点|见底|见顶|复苏|反转/, ['cycle','finance']],
+  ];
+  const keys = topics.find(([pattern]) => pattern.test(query))?.[1] || [];
+  const card = keys.map(key => cards.find(item => item.id === key)).find(Boolean);
+  if (!card) return '';
+  return `<div class="rs-local"><strong>相关判断 · ${esc(card.title)}</strong>
+    ${card.id === 'cycle' ? `<p>${esc(report.cycle_reading.detail)}</p>` : ''}${researchBasis(card)}</div>`;
+}
+
+function researchMetricButton(report, row) {
+  const points = researchPoints(report, row);
+  const scope = points[0]?.label === '上季' ? '上季 → 本季' : row.scope;
+  return `<button data-action="research-metric" data-id="${row.key}">
+    <span>${row.label} ${icon('arrow')}</span><strong>${researchAmount(row)}</strong><small>${scope} · ${researchDelta(row)}</small>
+    ${researchSpark(points, row)}</button>`;
+}
+
 function researchSummary(report) {
   const cards = report.reading_summary?.cards || [];
   const cash = cards.find(card => card.id === 'cash');
   const working = cards.find(card => card.id === 'working_capital');
-  const lead = report.reading_summary?.overview || working || cash || cards.find(card => card.id === 'growth') || cards[0];
+  const cycle = report.cycle_reading;
+  const lead = cycle || report.reading_summary?.overview || working || cash || cards.find(card => card.id === 'growth') || cards[0];
   const metrics = researchMetrics(report);
-  const questions = cards.filter(card => card !== lead).slice(0, 3);
+  const candidates = researchCycleCards(report);
+  const primary = candidates.filter(card => card.id !== 'cycle');
+  const questions = cycle ? [...primary, ...candidates.filter(card => card.id === 'cycle')].slice(0, 3) : cards.filter(card => card !== lead).slice(0, 3);
   if (questions.length < 3 && cards.includes(lead)) questions.push(lead);
+  const track = cycle?.watch && /^\d{6}$/.test(reportTitle(report).code);
   const noFacts = report.interim_view?.risky ? '本期口径有变，暂不比较' : '可核对的数据不足，暂不判断';
   const message = report.interim_view?.risky ? '存在追溯调整或合并范围变化，先核对披露口径。' : '未提取的项目不等于零。打开原文查看报表，或在完整核查中检查扫描文字与识别结果。';
-  return `<article class="rs-lead"><div class="rs-label">${icon('eye')} 火眼观点 <small>${esc(lead?.scope || researchPeriod(report))}</small></div>
+  return `<article class="rs-lead"><div class="rs-label">${icon('eye')} 火眼观点 <small>${cycle ? '经营周期 · ' : ''}${esc(lead?.scope || researchPeriod(report))}</small></div>
     <h2>${esc(lead?.title || noFacts)}</h2><p>${esc(lead?.detail || message)}</p>
-    <button class="rs-more" data-action="research-${lead ? 'basis' : 'tab'}" data-id="${lead ? '' : 'sources'}">${lead ? '查看判断依据' : '回到原文'} ${icon('arrow')}</button></article>
-    ${researchSwitch(report, metrics)}<div class="rs-metrics">${metrics.map(row => `<button data-action="research-metric" data-id="${row.key}">
-      <span>${row.label} ${icon('arrow')}</span><strong>${researchAmount(row)}</strong><small>${row.scope} · ${researchDelta(row)}</small>
-      ${researchSpark(researchPoints(report, row), row)}</button>`).join('')}</div>
+    ${cycle?.watch ? `<p class="rs-watch"><b>下期看什么</b>${esc(cycle.watch)}</p>` : ''}
+    <div class="rs-lead-actions"><button class="rs-more" data-action="research-${lead ? 'basis' : 'tab'}" data-id="${lead ? '' : 'sources'}">${lead ? '查看判断依据' : '回到原文'} ${icon('arrow')}</button>
+    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>
+    ${researchSwitch(report, metrics)}<div class="rs-metrics">${metrics.map(row => researchMetricButton(report, row)).join('')}</div>
     <section class="rs-questions"><div class="rs-line"><h2>${questions.length === 3 ? '三个关键问题' : '本期关键问题'}</h2></div>
     ${questions.map((card, index) => `<details><summary><em>0${index + 1}</em>${esc(researchQuestions[card.id] || card.title)}</summary>
       <div>${researchBasis(card)}</div></details>`).join('') || '<p>暂无带原文页码的判断，可以在下方查找相关披露。</p>'}</section>`;
@@ -278,7 +312,11 @@ function researchAction(action, id) {
     $(`button[data-action="${action}"][data-id="${id}"]`)?.focus({preventScroll: true});
     if (action === 'research-tab') window.scrollTo(0, 0);
   } else if (action === 'research-basis') {
-    openModal('判断依据', `<div class="modal-body rs-basis">${report.reading_summary.cards.map(card => `<article><h3>${esc(card.title)}</h3>${researchBasis(card)}</article>`).join('')}</div>`);
+    const cards = [...researchCycleCards(report), ...(report.reading_summary?.cards || [])];
+    openModal('判断依据', `<div class="modal-body rs-basis">${cards.map(card => `<article><h3>${esc(card.title)}</h3>${researchBasis(card)}</article>`).join('')}</div>`);
+  } else if (action === 'research-watch') {
+    const {code, name} = reportTitle(report);
+    if (/^\d{6}$/.test(code) && report.cycle_reading?.watch) editTracking(code, name, report.cycle_reading.watch);
   } else if (action === 'research-metric' || action === 'research-prior') {
     const row = researchMetrics(report, action === 'research-prior' ? 'total' : desk.basis).find(item => item.key === id);
     const points = researchPoints(report, row);
@@ -313,18 +351,19 @@ async function researchSearch(form) {
   desk.query = query;
   desk.searched = query;
   const output = $('.rs-answers');
+  const related = researchCycleAnswer(report, query);
   desk.results = '正在本期报告中找原文…';
   output.textContent = desk.results;
   try {
     const result = await api(`/api/reports/${encodeURIComponent(report.id)}/passages`, {method: 'POST', body: JSON.stringify({text: query})});
     if (state.report !== report || desk.request !== request) return;
-    desk.results = `<div class="rs-line"><strong>${result.ranking === 'trained' ? '本地研读排序' : '本地检索'} · ${esc(query)}</strong>
+    desk.results = `${related}<div class="rs-line"><strong>${result.ranking === 'trained' ? '本地研读排序' : '本地检索'} · ${esc(query)}</strong>
       <button class="rs-more" data-action="research-ask">带着问题去核查 ${icon('arrow')}</button></div>
       <p>以下是候选原文，不是已核实的结论。仅检索本报告，未调用外部模型。</p>
       ${result.sources.map(row => `<details><summary>${esc(row.page)} ${locationLabel()} · ${esc(row.text.replace(/\s+/g, ' ').slice(0, 54))}…</summary><p>${esc(row.text)}</p>${periodSources([row], '打开原文')}</details>`).join('') || '<p>没有找到匹配文字，不代表报告没有披露。试试换个关键词。</p>'}`;
   } catch {
     if (state.report !== report || desk.request !== request) return;
-    desk.results = '<p role="alert">暂时无法查询，请稍后重试。</p>';
+    desk.results = related + '<p role="alert">暂时无法查询原文，请稍后重试。</p>';
   }
   if (state.research !== desk || state.view !== 'workspace') return;
   const target = $('.rs-answers');
