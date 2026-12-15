@@ -1,9 +1,10 @@
 .research-mode{--rs-paper:#faf8f2;--rs-ink:#25231e;--rs-muted:#6e685c;--rs-line:#ded8cb;--rs-red:#ad4224;--rs-serif:'Noto Serif SC','STZhongsong','Songti SC',serif;background:var(--rs-paper);color:var(--rs-ink)}
 .research-mode .sidebar,.research-mode .topbar,.research-mode .sidebar-shade{display:none}
 .research-mode .app-shell{margin:0;padding:0;width:100%;max-width:none;display:block}
-.research-mode #main-content{width:100%;max-width:none;margin:0;padding:0;min-height:calc(100vh - 80px)}
-.research-mode #main-content.rs-secondary{width:min(1160px,92%);margin:auto;padding:32px 0 60px}
-.research-mode .app-footer,.rs-wrap{width:min(1100px,89%);max-width:none;margin:0 auto}
+.research-mode{--rs-gutter:clamp(16px,3.25vw,72px)}
+.research-mode #main-content{width:100%;max-width:none;margin:0;padding:0;min-height:calc(100svh - 68px);border:0;border-radius:0;box-shadow:none}
+.research-mode #main-content.rs-secondary{padding:32px var(--rs-gutter) 60px}
+.research-mode .app-footer,.rs-wrap{width:calc(100% - 2 * var(--rs-gutter));max-width:none;margin:0 auto}
 .research-mode .app-footer{padding:22px 0;border-top:1px solid var(--rs-line)}
 .research-mode .busy-overlay{inset:0}.research-mode .toast{left:50%}
 .rs-mast,.rs-page,.rs-basis,.rs-periods{font:15px/1.75 'Microsoft YaHei UI','PingFang SC',sans-serif}
@@ -21,6 +22,24 @@
 .rs-mast svg,.rs-page .rs-more svg,.rs-metrics svg,.rs-ask svg,.rs-label svg,.rs-periods svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.75;flex:none;stroke-linecap:round;stroke-linejoin:round}
 .rs-mast button:focus-visible,.rs-page :is(button,summary,input,a):focus-visible{outline:2px solid #c96541;outline-offset:3px}
 .rs-home{padding:42px 0}.rs-home .home{max-width:none;margin:0}.rs-home .home-steps{display:none}
+.research-mode .lib-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:20px}
+.rs-home .lib-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}
+.research-mode .lib-card{container-type:inline-size}
+.research-mode .lib-figures{grid-template-columns:repeat(3,auto);justify-content:space-between}
+.research-mode .lib-figures b{font-size:clamp(15px,6.6cqi,22px);font-variant-numeric:tabular-nums}
+@container (max-width:265px){
+  .research-mode .lib-figures{grid-template-columns:1fr;gap:6px}
+  .lib-figures>div{display:flex;align-items:baseline;justify-content:space-between}
+}
+@media(min-width:850px){
+  .rs-secondary .library-heading{margin-bottom:18px}
+  .rs-secondary .intake-upload-only .upload-card{min-height:0;padding:16px 22px;gap:16px}
+  .rs-secondary .upload-symbol{width:42px;height:48px}
+  .rs-secondary .upload-card>div:last-child{flex:1;display:grid;align-items:center;grid-template-columns:1fr auto;column-gap:16px}
+  .rs-secondary .upload-card :is(h3,p){margin:0;grid-column:1}
+  .rs-secondary .upload-card h3{font-size:18px}
+  .rs-secondary .upload-card button{grid-column:2;grid-row:1/3;margin:0}
+}
 .rs-line{justify-content:space-between}.rs-page{padding-bottom:32px;overflow-wrap:anywhere}
 .rs-identity{padding:32px 0 14px}.rs-identity>div:first-child{align-items:baseline;min-width:0;flex-wrap:wrap;gap:6px 16px}
 .rs-identity h1{font:750 37px/1.35 var(--rs-serif);letter-spacing:1px;margin:0;color:var(--rs-ink)}
@@ -72,7 +91,7 @@
 .rs-answers:not(:empty){margin:24px 0}.rs-answers summary{font-weight:400;gap:6px;font-size:14px}.rs-answers details[open]{padding-bottom:15px}.rs-answers details p{white-space:pre-wrap;max-height:260px;overflow:auto}
 .rs-warning{margin:16px 0 0;color:#923a20}.rs-body>.period-report,.rs-body>#report-top{margin-top:20px}
 @media(max-width:900px){
-  .rs-wrap,.research-mode .app-footer{width:92%}.rs-mast .rs-wrap{gap:32px}.rs-mast nav,.rs-tabs{gap:23px}.rs-actions{gap:10px}
+  .rs-mast .rs-wrap{gap:32px}.rs-mast nav,.rs-tabs{gap:23px}.rs-actions{gap:10px}
   .rs-identity h1{font-size:31px}.rs-lead{padding:26px}.rs-lead p{width:65%}.rs-lead:before{left:56%;background-size:130% 85%}
   .rs-metrics small{font-size:12px}.rs-metrics button{padding-inline:12px}.rs-brand small{display:none}
 }
