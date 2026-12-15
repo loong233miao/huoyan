@@ -22,7 +22,7 @@ from app.narrative import _growth, _pct, cash_ratio, explanations, line, money
 from app.review import local_review
 from app.semantic import retrieve, validate_disclosures
 
-VERSION = 'analyst-v6-investment-reading'
+VERSION = 'analyst-v7-operating-cycle'
 TOPICS = (('growth', '增长质量'), ('cash', '利润含金量'), ('receivables', '应收与回款'),
           ('inventory', '存货与备货'), ('margin', '盈利结构'), ('nonrecurring', '利润成色'))
 TITLES = dict(TOPICS)
@@ -402,7 +402,7 @@ class AnalystService:
             local['model_note'] = '模型未配置，已使用本地分析引擎，未调用模型。'
             return local, None
         pack = fact_pack(report, local)
-        decision = decision_context(market_context, verification)
+        decision = decision_context(market_context, verification, report)
         # Retrieved text contains unverified amounts. Only computed facts may fund numeric conclusions.
         allowed = NUMBER.findall(json.dumps({k: v for k, v in pack.items() if k != 'semantic'}, ensure_ascii=False).replace(',', ''))
         try:

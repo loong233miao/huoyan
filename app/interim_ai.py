@@ -39,7 +39,7 @@ def run_interim_model(report, llm, timeout, verification=None, *, market_context
                            for row in group['facts']] for group in view['reading']}
     analysis_facts = {'facts': facts, 'period': [view['year'], view['quarter']], 'risky': view['risky']}
     analysis_facts['company'] = (report.get('disclosure') or {}).get('name') or (report.get('interim') or {}).get('name')
-    decision = decision_context(market_context, verification)
+    decision = decision_context(market_context, verification, report)
     excerpts = retrieve({'evidence': text_evidence(report)})['sources']
     sources = {s['id']: s for s in excerpts if s['topic'] != 'risk'}
     text = llm.chat(SYSTEM, json.dumps(analysis_facts | {'sources': list(sources.values()), 'decision_context': decision}, ensure_ascii=False),
@@ -73,6 +73,6 @@ def run_interim_model(report, llm, timeout, verification=None, *, market_context
 def reading_key(view, llm):
     provider = getattr(llm, 'cache_id', '')
     model_key = f'agentarts:{provider}' if provider else getattr(llm, 'model', '')
-    body = json.dumps(['interim-ai-v5-investment-reading', model_key, view['reading'], view['risky']],
+    body = json.dumps(['interim-ai-v6-operating-cycle', model_key, view['reading'], view['risky']],
                       ensure_ascii=True, sort_keys=True)
     return hashlib.sha256(body.encode()).hexdigest()

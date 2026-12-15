@@ -13,6 +13,22 @@ from app.periodic import assess
 
 
 class InvestmentReadingTest(unittest.TestCase):
+    def test_model_gets_current_evidence_and_disproof_not_saved_notes(self):
+        from test_cycle_reading import annual
+        from app.investment_context import decision_context
+
+        current = annual()
+        current['cycle_reading'] = {'watch': '历史笔记不得作为模型事实'}
+        case = decision_context(None, None, current)['operating_cycle']
+        self.assertIn('库存涨得更快', case['hypothesis'])
+        self.assertIn('现金', case['falsifier'])
+        self.assertIn('8 件', str(case['checks']))
+        self.assertNotIn('历史笔记', str(case))
+        other = decision_context(None, None, annual(stock=('8', '10', '-20')))['operating_cycle']
+        self.assertNotEqual(case['hypothesis'], other['hypothesis'])
+        self.assertNotEqual(case['falsifier'], other['falsifier'])
+        self.assertIsNone(decision_context(None, None, dict(current, synthetic=True))['operating_cycle'])
+
     def test_recent_announcements_are_bounded_company_matched_and_sourced(self):
         from app.investment_context import recent_disclosures
 
@@ -68,6 +84,10 @@ class InvestmentReadingTest(unittest.TestCase):
                 self.assertTrue(key)
                 pack = json.loads(llm.chat.call_args.args[1])
                 self.assertEqual(pack['decision_context']['announcements'][0]['id'], 'a1')
+                self.assertIn('operating_cycle', pack['decision_context'])
+                if kind == 'interim':
+                    self.assertIn('一季度', pack['decision_context']['operating_cycle']['scope'])
+                self.assertIn('替代解释', llm.chat.call_args.args[0])
                 self.assertIn('经验', llm.chat.call_args.args[0])
                 self.assertIn('现在该如何看待这家公司', llm.chat.call_args.args[0])
                 self.assertIn('不要把跟踪计划当作建议', llm.chat.call_args.args[0])
