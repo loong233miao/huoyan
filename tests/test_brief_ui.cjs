@@ -30,7 +30,10 @@ assert.match(vm.runInContext('briefDesk()', ctx), /数字防火墙/);
 assert.match(vm.runInContext('briefDesk()', ctx), /调用模型/);
 assert.ok(!vm.runInContext('briefDesk()', ctx).includes('可能计费'));
 
+ctx.state.report.review = {topics: []};
+ctx.reviewPanel = () => '<section class="review-desk">自动核查</section>';
 const ex = vm.runInContext('explainPanel()', ctx);
+assert.doesNotMatch(ex, /自动核查|review-desk/);
 assert.match(ex, /只解释了一部分/);
 assert.match(ex, /与数据吻合/);
 assert.match(ex, /149\.78/);

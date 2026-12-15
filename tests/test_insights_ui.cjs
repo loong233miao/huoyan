@@ -6,7 +6,7 @@ const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;'
 const ctx = vm.createContext({esc, icon: () => '', formatDate: () => '11/13', locationLabel: () => '页', console,
   state: {reports: [], report: null, selected: new Set(), libQuery: '', libSort: 'recent', libFilter: 'all', compare: null}});
 vm.runInContext(fs.readFileSync('web/insights.js', 'utf8'), ctx);
-for (const name of ['tracking', 'research', 'navigator']) vm.runInContext(fs.readFileSync(`web/${name}.js`, 'utf8'), ctx);
+for (const name of ['tracking', 'research', 'navigator', 'diagnosis']) vm.runInContext(fs.readFileSync(`web/${name}.js`, 'utf8'), ctx);
 
 const fact = (id, label, current, previous) => ({id, label, current, previous, unit: '元', page: 7, evidence_id: 'p7', period: '2025年度'});
 const report = {
@@ -41,7 +41,7 @@ assert.equal(cockpit.match(/class="kpi-bars"/g).length, 2);
 assert.doesNotMatch(cockpit, /report-opinion/);
 
 const detailed = {...report, analysis: {pattern: '增长分化'}, cycle_reading: {scope: '全年', title: '收入和利润', detail: '核对毛利', watch: '关注收现',
-  questions: [], market_reference: {profit_yuan: '100'}}, diagnosis: {...report.diagnosis, facts: [
+  questions: [], market_reference: {profit_yuan: '100'}}, diagnosis: {...report.diagnosis, limitations: [], facts: [
     fact('revenue', '营业收入', '38000000000', '23700000000'), fact('profit', '归母净利润', '11000000000', '6000000000'),
     {...fact('deducted_profit', '扣非归母净利润', '10700000000', '5000000000'), baseline: '表内比较期',
       quote: '扣非归母净利润 10700000000 5000000000 114.00% 3000000000'},
@@ -49,10 +49,12 @@ const detailed = {...report, analysis: {pattern: '增长分化'}, cycle_reading:
 ctx.state.report = detailed;
 Object.assign(ctx, {scanPanel: () => '', analystDesk: () => '<section id="analyst-desk"></section>',
   briefDesk: () => '旧版问答', companyOverview: () => '公司简介', listingRiskPanel: () => '退市风险核查',
-  readingGuide: () => '年报速读', evidencePanel: () => '原文', workspacePanelContent: () => '', tabButton: () => ''});
+  readingGuide: () => '年报速读', evidencePanel: () => '原文', workspacePanelContent: ctx.diagnosisPanel, tabButton: () => ''});
 vm.runInContext(fs.readFileSync('web/app.js', 'utf8').match(/function reportView\(\) \{[\s\S]*?\n\}/)[0], ctx);
 const home = vm.runInContext('researchWorkspace()', ctx);
-assert.match(home, /class="cockpit [\s\S]*kpi-grid[\s\S]*report-coordinates[\s\S]*lens-strip[\s\S]*cockpit-lower[\s\S]*cockpit-note[\s\S]*id="report-opinion"[\s\S]*id="workspace-panel"/);
+assert.match(home, /class="cockpit [\s\S]*kpi-grid[\s\S]*report-coordinates[\s\S]*lens-strip[\s\S]*cockpit-lower[\s\S]*cockpit-note[\s\S]*id="workspace-panel"[\s\S]*mt-grid[\s\S]*id="report-opinion"/);
+assert.equal(home.match(/id="report-opinion"/g).length, 1);
+assert.doesNotMatch(home, /六个问题，读懂经营变化|diagnosis-card|自动核查|review-desk/);
 assert.doesNotMatch(home, /analyst-desk|report-reading|研判结论|报告期事实与解读/);
 assert.match(home, /data-nav="report-opinion"/);
 assert.doesNotMatch(home, /年报速读|公司简介|退市风险核查|旧版问答|关键事实与问答|速读顺序|rs-metrics/);

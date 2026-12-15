@@ -98,12 +98,13 @@ try {
     await navigate(reportURL);
     assert.ok(await ev('!!document.querySelector(".cockpit")'));
     assert.ok(await ev('!document.querySelector("[data-tab=ledger],[data-tab=findings],[data-tab=inputs],.advanced-help,.tab-group-label")'), 'retired workflow entries removed');
-    await ev('window.keptUpper=[document.querySelector(".cockpit"),document.querySelector(".analyst-desk"),document.querySelector(".brief-desk")]; document.querySelector(".an-reasoning")?.setAttribute("open","")');
+    await ev('window.keptUpper=[document.querySelector(".cockpit"),document.querySelector(".report-nav")]');
     for (const tab of ['explain', 'bridge', 'claim', 'changes', 'evidence', 'diagnosis']) {
       await ev(`document.querySelector('[data-tab="${tab}"]').click()`);
       await sleep(200);
       assert.ok(await ev('keptUpper.every(e=>e && e.isConnected)'), `${name} ${tab} preserves upper DOM`);
-      assert.ok(await ev('document.querySelector(".an-reasoning")?.open'), 'expanded reading stays open');
+      assert.ok(await ev('!document.querySelector("#report-top .review-desk,#report-top .diagnosis-cards,[data-tab=automatic]")'));
+      assert.equal(await ev('document.querySelectorAll(".mt-grid + #report-opinion").length'), tab === 'diagnosis' ? 1 : 0);
       if (tab === 'bridge' && await ev('!!document.querySelector(".wf")')) {
         await ev('document.querySelector("[data-action=bridge-side][data-id=previous]").click()');
         assert.ok(await ev('keptUpper.every(e=>e.isConnected)'), 'period switch preserves upper DOM');
@@ -142,7 +143,8 @@ try {
       await ev('document.querySelector("[data-tab=diagnosis]").click()');
       // Directly exercise the delegated model action even when no prior review panel exists.
       await ev('let b=document.createElement("button"); b.dataset.action="model-review"; document.body.append(b); b.click(); b.remove()');
-      await until('!state.busy && !!document.querySelector(".review-desk[role=alert]")');
+      await until('!state.busy && !!document.querySelector("#modal[open] .review-desk[role=alert]")');
+      await ev('document.querySelector("#modal").close()');
       await ev('window.previousMode=state.report.analysis.mode; state.report.analysis.mode="local"; window.previousAnalysis=state.report.analysis; renderAnalystDesk(); document.querySelector("[data-action=run-analyst]").click()');
       await until('state.analystJob?.status === "failed"');
       assert.ok(await ev('state.report.analysis===previousAnalysis && !!document.querySelector(".an-action [role=alert]")'));

@@ -20,13 +20,15 @@ function reportNav() {
   if (!report) return "";
   const a = report.analysis;
   const rerun = rerunAction(report);
-  const links = [["report-top", "概览"], ["report-opinion", "火眼观点"], ["workspace-panel", "深入核查"]];
+  const links = [["report-top", "概览"], ["workspace-panel", "深入核查"]];
+  if (report.diagnosis) links.push(["report-opinion", "火眼观点"]);
   return `<nav class="report-nav" aria-label="报告内导航">
     <div class="rn-id"><span class="rn-dot"></span><strong>${esc(navTitle(report))}</strong>${a ? `<em>${esc(a.pattern)}</em>` : ""}</div>
     <div class="rn-links">${links.map(([id, label]) => `<button type="button" data-nav="${id}">${label}</button>`).join("")}</div>
     <div class="rn-actions">${a ? `<button type="button" class="rn-btn primary" data-action="copy-digest" title="复制一段可直接发给队友的研判摘要">${icon("file")}<span>复制摘要</span></button>` : ""}<button type="button" class="rn-btn" data-action="export">${icon("download")}<span>导出</span></button>
       <details class="rn-more"><summary class="rn-btn" aria-label="更多操作">${icon("sliders")}<span>更多</span></summary><div class="rn-menu">
         ${a ? `<button type="button" data-action="research-tab" data-id="analyst">${icon("eye")}AI 深度研判</button>` : ''}
+        ${report.review && state.status?.ask === "model" ? `<button type="button" data-action="model-review">${icon("search")}AI 筛选证据</button>` : ''}
         <button type="button" data-action="print">${icon("file")}打印诊断备忘录</button>
         <button type="button" data-action="${rerun.action}">${icon("eye")}${rerun.label}</button>
         <button type="button" data-action="back">${icon("plus")}新建分析</button>
@@ -75,15 +77,20 @@ async function copyDigest() {
 }
 
 // Highlight the section currently in view.
-let navObserver;
-function watchReportNav() {
-  navObserver?.disconnect();
+function updateReportNav() {
   const buttons = [...document.querySelectorAll(".report-nav [data-nav]")];
-  if (!buttons.length || typeof IntersectionObserver === "undefined") return;
-  navObserver = new IntersectionObserver(entries => {
-    const visible = entries.filter(e => e.isIntersecting).sort((x, y) => x.boundingClientRect.top - y.boundingClientRect.top)[0];
-    if (!visible) return;
-    buttons.forEach(b => b.classList.toggle("active", b.dataset.nav === visible.target.id));
-  }, { rootMargin: "-140px 0px -60% 0px" });
-  buttons.forEach(b => { const el = document.getElementById(b.dataset.nav); if (el) navObserver.observe(el); });
+  if (!buttons.length) return;
+  const atEnd = document.documentElement.scrollHeight - window.innerHeight - window.scrollY <= 2;
+  const threshold = atEnd ? window.innerHeight : Math.max(155, window.innerHeight * 0.35);
+  const current = buttons.findLast(button => document.getElementById(button.dataset.nav)?.getBoundingClientRect().top <= threshold) || buttons[0];
+  buttons.forEach(button => button.classList.toggle("active", button === current));
+}
+
+function watchReportNav() {
+  window.removeEventListener("scroll", updateReportNav);
+  window.removeEventListener("resize", updateReportNav);
+  if (!document.querySelector(".report-nav")) return;
+  window.addEventListener("scroll", updateReportNav, {passive: true});
+  window.addEventListener("resize", updateReportNav);
+  updateReportNav();
 }

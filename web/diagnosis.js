@@ -130,20 +130,33 @@ function metricTile(m) {
   return `<article class="mt-tile ${dir}"><span class="mt-name">${esc(name)}</span><div class="mt-value">${esc(fmt(cur))}<small>/ 100 元</small></div><p class="mt-read">${esc(sentence)}</p><div class="mt-bar" aria-hidden="true"><i class="mt-now" style="width:${bar(Math.max(cur, 0))}"></i>${prev !== null ? `<b class="mt-prev" style="left:${bar(Math.max(prev, 0))}" title="上期 ${esc(fmt(prev))}"></b>` : ""}</div><p class="mt-trend">${esc(trend)}${prev !== null ? `<small>上期 ${esc(fmt(prev))}</small>` : ""}</p>${formula}</article>`;
 }
 
+function diagnosisDetail(id) {
+  const diagnosis = state.report.diagnosis;
+  const card = diagnosis?.cards?.find(item => item.id === id);
+  if (!card) return "";
+  const statuses = { attention: "值得关注", observed: "未触发规则", insufficient: "暂不判断" };
+  const facts = Object.fromEntries(diagnosis.facts.map(fact => [fact.id, fact]));
+  const leads = (diagnosis.leads || []).filter(lead => lead.terms.some(term => card.lead_terms.includes(term))).slice(0, 2);
+  const source = lead => `<button class="evidence-tag" data-action="evidence" data-id="${esc(lead.evidence_id)}">${icon("file")}第 ${esc(lead.page)} ${locationLabel()} · 查看原文 ${icon("arrow")}</button>`;
+  return `<article class="diagnosis-card ${esc(card.status)}" id="signal-${esc(card.id)}">
+    <div class="diagnosis-card-head"><h3>${esc(card.title)}</h3><span class="diagnosis-status">${statuses[card.status]}</span></div>
+    <p class="diagnosis-conclusion">${esc(card.conclusion)}</p>
+    ${card.formulas.length ? `<div class="diagnosis-calculations">${card.formulas.map(text => `<p>${esc(text)}</p>`).join("")}</div>` : `<p class="subtle">${card.missing.length ? `未提取：${esc(card.missing.join("、"))}。` : "请检查基期、期间和跨表收入口径是否满足计算条件。"}</p>`}
+    ${diagnosisFollowup(card)}
+    <details class="diagnosis-evidence"><summary>查看输入事实与来源</summary>${card.fact_ids.map(key => diagnosisFact(facts[key])).join("")}</details>
+    ${leads.length ? `<div class="diagnosis-lead-links"><small>相关原文线索 · 未验证解释是否适用</small>${leads.map(source).join("")}</div>` : ""}
+  </article>`;
+}
+
 function diagnosisPanel() {
   const d = state.report.diagnosis;
   if (!d) return `<div class="empty"><h3>从数字，到经营解释。</h3><p>已有报告无需重新上传，点击自动分析即可生成经营诊断。</p><button class="btn btn-orange" data-action="automatic">生成经营诊断 ${icon("arrow")}</button></div>`;
-  const statuses = { attention: "值得关注", observed: "未触发规则", insufficient: "暂不判断" };
-  const facts = Object.fromEntries(d.facts.map(f => [f.id, f]));
-  const source = (id, page) => `<button class="evidence-tag" data-action="evidence" data-id="${esc(id)}">${icon("file")}第 ${esc(page)} ${locationLabel()} · 查看原文 ${icon("arrow")}</button>`;
   return `<div class="diagnosis-wrap">
     <section class="diagnosis-intro"><div><span class="ledger-kicker">经营透视</span><h2>不止看增长，更看增长的质量。</h2><p>${esc(d.summary)}</p><span class="diagnosis-mode">规则复算 + ${state.report.analysis?.mode === "model" ? "AI 分析师研判" : "本地研判引擎"} · 每条结论附依据</span></div><div class="diagnosis-count"><strong>${d.attention_count}<span>/ 6</span></strong><small>触发关注的主题<br>不是风险评分</small></div></section>
     <div class="diagnosis-path"><span>01 / 提取事实</span><span>02 / 复算变化</span><span>03 / 交叉印证原文</span><span>04 / 给出研判与跟踪信号</span></div>
     ${state.report.product_signals?.length || state.report.product_attribution?.length ? productMarginPanel(state.report.product_signals, false, state.report.product_attribution) : ""}
     <p class="mt-legend"><span class="mt-key good"></span>向好<span class="mt-key bad"></span>需留意<span class="mt-key prev"></span>竖线为上期位置 · 数值均换算成"每 100 元"</p><div class="diagnosis-metrics mt-grid">${d.indicators.map(metricTile).join("")}</div>
-    <div class="diagnosis-section-head"><h3>六个问题，读懂经营变化。</h3><span>${d.extracted_count} / ${d.fact_count} 项事实已提取 · ${d.decided_count} / 6 项具备初筛条件</span></div>
-    <div class="diagnosis-cards">${d.cards.map((c, index) => `<article class="diagnosis-card ${esc(c.status)}" id="signal-${esc(c.id)}"><div class="diagnosis-card-head"><span class="diagnosis-index">0${index + 1}</span><span class="diagnosis-status">${statuses[c.status]}</span></div><h3>${esc(c.title)}</h3><p class="diagnosis-conclusion">${esc(c.conclusion)}</p>${c.formulas.length ? `<div class="diagnosis-calculations">${c.formulas.map(t => `<p>${esc(t)}</p>`).join("")}</div>` : `<p class="subtle">${c.missing.length ? `未提取：${esc(c.missing.join("、"))}。` : "请检查基期、期间和跨表收入口径是否满足计算条件。"}</p>`}${diagnosisFollowup(c)}<details class="diagnosis-evidence"><summary>查看输入事实与来源</summary>${c.fact_ids.map(id => diagnosisFact(facts[id])).join("")}</details>${d.leads.some(l => l.terms.some(t => c.lead_terms.includes(t))) ? `<div class="diagnosis-lead-links"><small>相关原文线索 · 未验证解释是否适用</small>${d.leads.filter(l => l.terms.some(t => c.lead_terms.includes(t))).slice(0, 2).map(l => source(l.evidence_id, l.page)).join("")}</div>` : ""}</article>`).join("")}</div>
-    ${state.report.review ? reviewPanel() : diagnosisLeads(d.leads)}
+    ${researchOpinion(state.report)}
     <details class="diagnosis-method"><summary>方法、阈值与未覆盖范围</summary><p>${esc(d.method)} · ${esc(d.version)}</p><p>显式初筛阈值：增速差至少10个百分点；现金覆盖低于80%或下降至少20个百分点；毛利率下降且四项期间费用率上升。这些是产品规则，不是会计标准或经过标定的风险预测模型。</p><ul>${d.limitations.map(t => `<li>${esc(t)}</li>`).join("")}</ul><p>${esc(d.notice)}</p></details>
   </div>`;
 }

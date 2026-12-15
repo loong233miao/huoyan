@@ -85,7 +85,6 @@ function explainPanel() {
     <section class="explain-hero"><div><span class="ledger-kicker">管理层解释核对</span><h2>年报说的“主要原因”，数字认不认？</h2><p>自动找出年报里“××变动主要系……”的原话，用两期数据检查方向和幅度：方向相反会标红；“随收入增长”却跑赢收入很多，标为只解释了一部分。</p></div>
       <div class="explain-count">${["consistent", "partial", "contradicted"].map(k => `<span class="${k}"><b>${n.explanations.filter(e => e.verdict === k).length}</b>${EXPLAIN_VERDICT[k]}</span>`).join("")}</div></section>
     ${n.explanations.length ? `<div class="explain-grid">${n.explanations.map(card).join("")}</div>` : `<div class="lens-empty"><h3>没有找到“主要系……”形式的变动解释。</h3><p>火眼不会替管理层补写原因。可以用全文检索查看相关章节。</p></div>`}
-    ${state.report.review ? reviewPanel() : ""}
     <p class="lens-note">${esc(n.notice)}</p>
   </div>`;
 }

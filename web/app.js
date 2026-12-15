@@ -239,7 +239,7 @@ function render() {
   bindDropzone();
   const pill = $(".local-pill");
   if (pill && typeof engineLabel === "function") pill.lastChild.textContent = engineLabel(state.status);
-  if (state.view === "workspace" && state.report && typeof watchReportNav === "function") watchReportNav();
+  if (typeof watchReportNav === "function") watchReportNav();
   if (state.view === "workspace" && state.report && typeof loadReportRisk === "function") loadReportRisk();
   if (state.view === "workspace" && state.report && typeof loadCompanyOverview === "function") loadCompanyOverview();
   if (state.view === 'workspace' && state.analystJob?.status === 'running' && state.report?.analysis) pollAnalyst(state.report.id);
@@ -279,7 +279,7 @@ function reportView() {
   const legacy = !report.diagnosis ? `<div class="report-banner real">${icon("file")}<span>${esc(report.description)}</span></div>` : "";
   const content = workspacePanelContent();
   return `<div id="report-top">${scanPanel(report)}${typeof reportNav === "function" ? reportNav() : ""}${report.synthetic ? `<div class="report-banner">${icon("alert")}<span>当前为合成演示：公司、数字、陈述和页码均为自拟，不代表真实企业。</span></div>` : ""}
-    ${reportCockpit()}${researchOpinion(report)}${legacy}
+    ${reportCockpit()}${legacy}
     <section class="workspace-panel" id="workspace-panel"><div class="tabs" role="tablist" aria-label="核查内容">${tabButton("diagnosis", "经营诊断", report.diagnosis?.attention_count ?? "")}${tabButton("explain", "管理层解释", report.narrative?.explanations.length || "")}${tabButton("bridge", "利润→现金", report.bridge?.status === "balanced" ? "✓" : "")}${tabButton("claim", "观点验真", "")}${tabButton("changes", "变化账本", "")}${tabButton("evidence", "全文检索", "")}</div><div role="tabpanel">${content}</div><div class="panel-note">${icon("eye")}经营诊断由规则复算和财报原文支撑，可调用 AI 分析师深化解读。不预测股价，不构成投资建议。</div></section></div>`;
 }
 
@@ -311,6 +311,7 @@ function renderWorkspacePanel() {
     button.classList.toggle("active", active);
     button.setAttribute("aria-selected", String(active));
   });
+  updateReportNav();
 }
 
 function renderAnalystDesk() {
@@ -601,7 +602,15 @@ document.addEventListener("click", async event => {
     if (element.id === 'go-workspace') state.report = null;
     return setView(element.dataset.view);
   }
-  if (element.dataset.nav) { element.closest(".rn-more")?.removeAttribute("open"); document.getElementById(element.dataset.nav)?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+  if (element.dataset.nav) {
+    element.closest(".rn-more")?.removeAttribute("open");
+    if (element.dataset.nav === "report-opinion" && state.tab !== "diagnosis") {
+      state.tab = "diagnosis";
+      renderWorkspacePanel();
+    }
+    document.getElementById(element.dataset.nav)?.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start"});
+    return;
+  }
   if (element.dataset.tab) { state.tab = element.dataset.tab; renderWorkspacePanel(); if (state.tab === "changes") loadChanges(); return; }
   if (element.dataset.filter) { state.filter = element.dataset.filter; renderWorkspacePanel(); return; }
   const action = element.dataset.action;
@@ -650,10 +659,9 @@ document.addEventListener("click", async event => {
   else if (action === "print") window.print();
   else if (action === "page") openSourceReader(Number(element.dataset.page));
   else if (action === "jump-signal") {
-    if (state.tab !== "diagnosis") { state.tab = "diagnosis"; renderWorkspacePanel(); }
-    const card = document.getElementById(`signal-${id}`);
-    card?.scrollIntoView({ behavior: "smooth", block: "center" });
-    card?.classList.add("flash"); setTimeout(() => card?.classList.remove("flash"), 1600);
+    const detail = diagnosisDetail(id);
+    if (detail) openModal("诊断依据", `<div class="modal-body signal-detail">${detail}</div>`);
+    else toast("这项诊断暂无明细。");
   }
   else if (action === "bridge-side") { state.bridgeSide = id; renderWorkspacePanel(); }
   else if (action === "claim-example") { state.claimDraft = claimExamples()[Number(id)]; const box = $(".claim-form textarea"); if (box) { box.value = state.claimDraft; box.focus(); } }
@@ -663,18 +671,17 @@ document.addEventListener("click", async event => {
     await askHuoyan((inClaim ? state.claim?.answer : state.ask)?.question || "", id, inClaim);
   }
   else if (action === "model-review") {
-    if (!confirm("将调用模型核查限量年报片段；片段会发送到已配置的模型服务，相同报告优先使用缓存。是否调用？")) return;
+    if (state.report.review?.mode === "model") return showReviewResult(state.report.review);
+    if (!confirm("将把少量年报片段发送到已配置的模型服务筛选证据，可能产生费用。相同报告优先使用缓存。是否继续？")) return;
+    if (modal.open) modal.close();
     await task("系统正在筛选原文证据并核对引用，请稍候…", async () => {
       const rid = state.report.id;
       let result;
       try { result = await api(`/api/reports/${rid}/review`, {method: "POST", body: JSON.stringify({consent: true})}); }
       catch { result = {model_failed: true}; }
       if (state.report?.id !== rid) return;
-      state.report.review = result;
-      state.tab = "diagnosis";
-      renderWorkspacePanel();
-      $(".review-desk")?.scrollIntoView({behavior: "smooth", block: "start"});
-      toast(result.model_failed ? "调用模型功能暂时失效，本次未生成 AI 结果。" : result.cached ? "已读取缓存，本次未重复请求模型。" : result.mode === "model" ? "证据筛选完成；引用可回溯，不代表原因已证实。" : result.model_note, !!result.model_failed);
+      if (result.mode === "model") state.report.review = result;
+      showReviewResult(result);
     });
   }
   else if (action === "copy-digest") {
