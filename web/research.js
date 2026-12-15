@@ -317,8 +317,7 @@ function researchAsk(desk) {
     <div class="rs-answers" aria-live="polite">${desk.results || ''}</div></div>`;
 }
 
-function researchMast() {
-  const page = state.view === 'workspace' && state.report ? 'library' : state.view;
+function researchMast(page = state.view === 'workspace' && state.report ? 'library' : state.view) {
   const active = name => page === name ? 'aria-current="page"' : '';
   return `<header class="rs-mast"><div class="rs-wrap"><button class="rs-brand" data-intro-replay aria-label="重看火眼开场" title="重看开场"><img src="/static/favicon.svg" alt="">火眼 <small>HUOYAN</small></button>
     <nav aria-label="研究导航"><button data-action="back" ${active('workspace')}>首页</button>

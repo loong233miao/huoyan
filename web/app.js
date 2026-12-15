@@ -195,8 +195,7 @@ async function restoreRoute() {
     } else throw new Error("Unknown route");
   } catch (error) {
     if (version !== routeVersion) return;
-    document.body.classList.remove('research-mode');
-    $('.rs-mast')?.remove();
+    $('.rs-mast').outerHTML = researchMast(parts[0] === 'reports' ? 'library' : parts[0]);
     console.error(error);
     main.innerHTML = `<section class="empty route-empty"><h1>暂时无法打开这个页面</h1><p>${error.userSafe ? esc(error.message) : "页面地址可能已变更，请从资料库重新选择报告。"}</p><button class="btn btn-primary" data-view="library">前往资料库</button></section>`;
   }
@@ -207,9 +206,7 @@ let disposeStatisticsDemo;
 function render() {
   disposeStatisticsDemo?.();
   disposeStatisticsDemo = null;
-  document.body.classList.add('research-mode');
-  if (!$('.rs-mast')) main.insertAdjacentHTML('beforebegin', researchMast());
-  else $('.rs-mast').outerHTML = researchMast();
+  $('.rs-mast').outerHTML = researchMast();
   main.classList.toggle('rs-secondary', state.view !== 'workspace');
   if (state.view === "workspace") main.innerHTML = researchWorkspace();
   else if (state.view === "library") { main.innerHTML = libraryView(); if (state.libraryMode !== "saved") loadCatalog(); }
@@ -849,8 +846,14 @@ document.addEventListener("submit", async event => {
 });
 
 async function init() {
-  main.innerHTML = '<div class="empty"><span class="loading-message"><span class="spinner"></span>正在连接本地工作空间…</span></div>';
+  const route = location.pathname.split('/').filter(Boolean)[0] || 'workspace';
+  main.insertAdjacentHTML('beforebegin', researchMast(route === 'reports' ? 'library' : route));
+  const mast = $('.rs-mast');
+  mast.inert = true;
+  const loading = route === 'tracking' ? '正在加载我的跟踪…' : route === 'reports' ? '正在打开财报…' : '正在连接本地工作空间…';
+  main.innerHTML = `<div class="empty" role="status"><span class="loading-message"><span class="spinner"></span>${loading}</span></div>`;
   try { state.status = await api("/api/status").catch(() => null); await refreshReports(); await restoreRoute(); startTracking(); }
   catch (error) { console.error(error); main.innerHTML = `<div class="empty">${icon("alert")}本地服务暂不可用<p>请确认后端服务已启动，再刷新页面。</p><button class="btn btn-primary" onclick="location.reload()">重新连接</button></div>`; }
+  finally { mast.inert = false; }
 }
 init();

@@ -27,6 +27,7 @@ class FrontendRoutesTest(unittest.TestCase):
                 for path in ["/", "/library", "/compare", "/tracking", "/statistics", "/reports/demo", "/rules", "/status"]:
                     response = client.get(path)
                     self.assertEqual(response.status_code, 200, path)
+                    self.assertIn('<body class="research-mode">', response.text, path)
                     self.assertIn('<main id="main-content"', response.text)
                     self.assertEqual(response.headers['cache-control'], 'no-cache')
                 for path in ["/api/not-a-route", "/api", "/static/missing.js", "/missing.css"]:
