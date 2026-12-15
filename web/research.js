@@ -164,61 +164,10 @@ function researchCycleCards(report) {
   return (cycle?.questions || []).map(card => ({...card, scope: cycle.scope}));
 }
 
-function marketCheckButton(report) {
-  return report.cycle_reading?.market_reference ? '<button class="rs-more" data-action="research-market-check">核对市场预期</button>' : '';
-}
-
-function marketReaction(report, values) {
-  const actual = Number(report.cycle_reading?.market_reference?.profit_yuan);
-  const [expected, stock, index, volume] = ['expected','stock','index','volume'].map(key => {
-    const raw = String(values[key] ?? '').trim();
-    if (!raw) return null;
-    return /^[+-]?(?:\d{1,10}(?:\.\d{0,10})?|\.\d{1,10})$/.test(raw) ? Number(raw) : NaN;
-  });
-  if (!Number.isFinite(actual)) return '请先核对归母净利润。';
-  const hasMove = [stock, index, volume].some(value => value !== null);
-  if (Number.isNaN(expected) || (!hasMove && expected === null)) return '请填公告前的利润预期或完整的三项量价数据。';
-  if (hasMove && (![stock, index, volume].every(Number.isFinite) || stock <= -100 || index <= -100 || volume <= 0)) {
-    return '请填完整的量价数据。涨跌幅需大于 -100%，成交量倍数需大于零。';
-  }
-  const gap = expected === null ? null : Math.round(actual * 100) - Math.round(expected * 1e10);
-  const amount = (Math.abs(gap) / 1e6).toFixed(2);
-  const result = gap === null ? '没有公告前预期，不能判断业绩是否超预期。' : !gap ? '归母净利润与填入的预期持平。' :
-    `归母净利润${gap > 0 ? '高于' : '低于'}预期 ${amount === '0.00' ? '不足 0.01' : amount} 万元。`;
-  if (!hasMove) return result + '缺少量价数据，不能判断市场反应。';
-  const relative = (stock - index) / (100 + index) * 100;
-  const direction = relative > 0 ? '跑赢' : relative < 0 ? '跑输' : '持平于';
-  const strength = volume > 1 ? '放量' : volume < 1 ? '缩量' : '成交量与均值持平';
-  const move = `相对收益 ${relative.toFixed(2)}%，${direction}基准；${strength}（${volume} 倍）。`;
-  if (!relative || !gap) return result + move + '没有明确的双向验证。';
-  const aligned = Math.sign(gap) === Math.sign(relative);
-  if (!aligned) return result + move + (gap < 0 ? '反应与预期差背离。可能此前已经计价，或市场更看重新指引，不能断言利空出尽。' :
-    '反应与预期差背离。看后续指引是否转弱，或此前涨幅是否已透支好消息。');
-  const signal = gap < 0 ? '若后续盈利预期继续下修且持续跑输，压力更值得警惕。' : '若后续盈利预期也上修且持续跑赢，改善才更有支撑。';
-  return result + move + '相对表现与预期差方向一致。' + (volume > 1 ? signal : '未放量，先看相对表现能否持续。');
-}
-
-function marketCheck(report) {
-  const cycle = report.cycle_reading;
-  if (!cycle?.market_reference) return;
-  const profit = Number(cycle.market_reference.profit_yuan) / 1e8;
-  const field = (key, label) => `<label>${label}<input type="text" inputmode="text" autocomplete="off" maxlength="22" id="rs-${key}"></label>`;
-  openModal('核对市场预期', `<div class="modal-body rs-basis rs-check">
-    <p>${esc(cycle.scope)} · 归母净利润 <b>${Number(profit.toFixed(10))} 亿元</b></p>
-    ${field('expected', '公告前预期的归母净利润（亿元）')}
-    <p class="rs-limit">只填同一报告期的预期，不用事后修订值或扣非利润。可单独核对预期，也可只填下方三项。</p>
-    <h3>公告后的第一个完整交易日</h3>
-    <p class="rs-limit">与前一交易日收盘比，个股用复权价，基准可选行业指数。停牌、除权或同期有重大公告时，结果可能失真。</p>
-    <div class="rs-move">${field('stock','个股涨跌（%）')}${field('index','基准涨跌（%）')}${field('volume','成交量 ÷ 此前 20 日均量')}</div>
-    <button class="btn btn-primary" data-action="research-market-result">核对预期与量价</button>
-    <p role="status" id="rs-result"></p>
-    <p class="rs-limit">只在本页计算，不保存、不联网。单日量价不能预测后续涨跌。</p></div>`);
-}
-
 function researchCycleAnswer(report, query) {
   const cards = researchCycleCards(report);
-  if (/股价|成交量|预期差|跑赢|跑输|放量|缩量|超预期/.test(query) && marketCheckButton(report)) {
-    return `<div class="rs-local"><p>利润同比和市场预期是两回事。先比公告前的同口径预期，再看公告后相对行业的走势和成交量。</p>${marketCheckButton(report)}</div>`;
+  if (/股价|成交量|预期差|跑赢|跑输|放量|缩量|超预期/.test(query) && report.cycle_reading?.market_reference) {
+    return '<div class="rs-local"><p>利润同比和市场预期是两回事。先比公告前的同口径预期，再看公告后相对行业的走势和成交量。</p></div>';
   }
   const topics = [
     [/上年.*(?:判断|利润)|去年.*(?:判断|利润)|兑现了吗|复盘/, ['profit_review']],
@@ -268,7 +217,7 @@ function researchOpinion(report, lead = researchLead(report)) {
     <h2>${esc(lead?.title || noFacts)}</h2><p>${esc(lead?.detail || message)}</p>
     ${cycle?.watch ? `<p class="rs-watch"><b>下期看什么</b>${esc(cycle.watch)}</p>` : ''}
     <div class="rs-lead-actions"><button class="rs-more" data-action="research-${lead ? 'basis' : 'tab'}" data-id="${lead ? '' : 'sources'}">${lead ? '查看判断依据' : '回到原文'} ${icon('arrow')}</button>
-    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}${marketCheckButton(report)}</div></article>`;
+    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>`;
 }
 
 function researchSummary(report) {
@@ -396,14 +345,6 @@ function researchAction(action, id) {
   } else if (action === 'research-basis') {
     const cards = [...researchCycleCards(report), ...(report.reading_summary?.cards || [])];
     openModal('判断依据', `<div class="modal-body rs-basis">${cards.map(card => `<article><h3>${esc(card.title)}</h3>${researchBasis(card)}</article>`).join('')}</div>`);
-  } else if (action === 'research-market-check') {
-    marketCheck(report);
-    const panel = $('.rs-check');
-    if (panel) panel.oninput = () => { $('#rs-result').textContent = ''; };
-  } else if (action === 'research-market-result') {
-    const values = Object.fromEntries(['expected','stock','index','volume'].map(key => [key, $(`#rs-${key}`).value]));
-    $('#rs-result').textContent = marketReaction(report, values);
-    $('#rs-result').scrollIntoView({block:'nearest'});
   } else if (action === 'research-watch') {
     const {code, name} = reportTitle(report);
     if (/^\d{6}$/.test(code) && report.cycle_reading?.watch) editTracking(code, name, report.cycle_reading.watch);

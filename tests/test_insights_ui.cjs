@@ -63,7 +63,8 @@ assert.equal(home.match(/class="kpi-bars" aria-hidden="true"><i class="prev"[^>]
 assert.equal(home.match(/class="kpi" data-pair="pc"><span class="kpi-label">[^<]+<\/span><strong>/g).length, 2);
 assert.equal(home.match(/class="kpi-source"/g).length, 4);
 assert.match(home, /data-action="research-metric" data-id="deducted_profit"[\s\S]*2023 年 30.00 亿元 → 上年同期 50.00 亿元 → 本期 107.00 亿元/);
-assert.match(home, /核对毛利[\s\S]*关注收现[\s\S]*research-basis[\s\S]*research-watch[\s\S]*research-market-check/);
+assert.match(home, /核对毛利[\s\S]*关注收现[\s\S]*research-basis[\s\S]*research-watch/);
+assert.doesNotMatch(home, /核对市场预期|research-market-/);
 ctx.openModal = (title, body) => { ctx.detail = title + body; };
 ctx.periodSources = () => '原文';
 vm.runInContext('researchAction("research-metric", "deducted_profit")', ctx);
