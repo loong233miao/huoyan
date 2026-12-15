@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
+from app import operating_lenses
 from app.core import UNITS
 from app.filing_verification import identity
 from app.narrative import money
@@ -307,10 +308,15 @@ def _recheck(facts, previous):
             return None
     detail = (f'上年应收和存货都比收入增长快。本年收入增长 {facts["revenue"].growth:.2f}%，'
               f'应收账款同比 {facts["receivables"].growth:+.2f}%，存货同比 {facts["inventory"].growth:+.2f}%。'
-              f'经营现金与扣非归母利润之比从 {before:.2f} 倍回升到 {now:.2f} 倍。')
+              + _conversion(facts))
     limit = '只是相对收入的占款压力减轻，不代表上年欠款已收回。还需区分客户付款、供应商账期与预收款的作用。'
     sources = [source for group in (previous, facts) for key in keys for source in group[key].sources]
     return _question('recheck', '上年被应收和存货占用的钱，缓过来了吗？', detail, limit, sources)
+
+
+def _conversion(facts):
+    cash, profit = facts['cashflow'], facts['deducted_profit']
+    return f'经营现金与扣非归母利润之比从 {cash.before / profit.before:.2f} 倍回升到 {cash.now / profit.now:.2f} 倍。'
 
 
 def _economics(facts, interim):
@@ -522,7 +528,8 @@ def cycle_reading(report, prior_reports=(), *, products=()):
             cash['sources'].extend(facts['profit'].sources)
     if volumes:
         earlier = _volumes(previous_report, year - 1) if previous_report else []
-        title, detail, watch, volume = _volume_signal(volumes, earlier, sector, facts)
+        title, volume_summary, watch, volume = _volume_signal(volumes, earlier, sector, facts)
+        detail = volume_summary
         if pressure:
             detail += pressure[1].split('。')[0] + '。'
         elif facts.get('cashflow') and facts['cashflow'].growth is not None:
@@ -534,6 +541,34 @@ def cycle_reading(report, prior_reports=(), *, products=()):
         unit_margin = _unit_margin(report, volumes, products, revenue)
         if unit_margin:
             questions.insert(1, unit_margin)
+    spending = operating_lenses.investment(facts)
+    settlement = operating_lenses.settlement(report, facts) if not view else None
+    expenses = operating_lenses.expenses(facts) if not view else None
+    turnover = operating_lenses.turnover(facts, previous, recheck)
+    returns = operating_lenses.returns(report, year, facts) if not view else None
+    insights = [item for item in (settlement, turnover, expenses, spending, returns) if item]
+    if spending and spending.watch and not volumes and not recheck:
+        watch = spending.watch
+        detail += spending.summary
+        insights = [spending, *[item for item in insights if item != spending]]
+    if settlement and settlement.watch and volumes and not pressure and not settlement.headline:
+        detail = volume_summary + settlement.summary
+        watch = settlement.watch
+    if recheck and turnover and turnover.summary and not turnover.headline and not pressure:
+        title = '周转加快，上年的占款压力有所缓解'
+        detail = turnover.summary + _conversion(facts)
+        watch = '两项周转都加快，但不等于旧账已收回。若下期账龄拉长、减值增加，就要重新评估回款质量。'
+        questions.remove(recheck)
+        questions.insert(0, recheck)
+    lead = next((item for item in insights if item.headline), None)
+    if lead:
+        title, detail, watch = lead.headline, lead.summary, lead.watch
+        insights.remove(lead)
+    position = 1 if questions[0]['id'] != 'cycle' else 0
+    for item in reversed(insights):
+        questions.insert(position, _question(item.key, item.title, item.detail, item.limit, item.sources))
+    if lead:
+        questions.insert(0, _question(lead.key, lead.title, lead.detail, lead.limit, lead.sources))
     if gap:
         title, watch, recurring = gap
         detail = recurring['detail']

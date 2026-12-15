@@ -43,7 +43,7 @@ from app.agentarts import AgentArts
 from app.review import local_review, ReviewService, ReviewLimit
 from app.analyst import AnalystService, AnalystLimit, analysis_for
 from app.interim_ai import reading_key, run_interim_model
-from app.investment_context import later_focus, recent_disclosures
+from app.investment_context import case_from_reading, later_focus, recent_disclosures
 from app.interim_claims import check_interim_claim
 from app.interim_diagnosis import interim_diagnosis
 from app.reading_summary import reading_summary
@@ -146,12 +146,12 @@ class AnnualImport(BaseModel):
     id: str = Field(pattern=r"^[0-9]{1,24}$")
 
 
-def enrich(report):
+def enrich(report, checked_case=None):
     # Derived from stored text and facts on every read, so older reports gain it without re-upload.
     if report.get("diagnosis"):
         report["narrative"] = narrative(report)
         report['review'] = local_review(report)
-        report['analysis'] = analysis_for(report)
+        report['analysis'] = analysis_for(report, checked_case)
     report.pop('ai_analysis', None)
     report['listing_risk'] = report_signals(report)
     return report
@@ -445,7 +445,7 @@ def bridge_for(report):
     return build_bridge(report, pair("total_profit"), pair("cashflow"))
 
 
-def export_markdown(report):
+def export_markdown(report, checked_case=None):
     report = present(report)
     lines = [f'# 火眼核查报告 · {report["name"]}', "", f'生成时间：{now()}',
              f'资料类型：{"合成演示样例，非真实企业" if report["synthetic"] else "用户上传资料"}',
@@ -461,7 +461,14 @@ def export_markdown(report):
     lines += [f'- 第{c["no"]}节 {c["title"]}：第 {c["page"]} 页' for c in p["chapters"]] + [""]
     if diagnosis:
         n = narrative(report)
-        a = analysis_for(report)
+        a = analysis_for(report, checked_case)
+        if checked_case:
+            lines += ['## 经营判断', checked_case['scope'], checked_case['hypothesis'], checked_case['falsifier'], '']
+            for check in checked_case['checks']:
+                refs = ['本期：' + '、'.join(map(str, check['pages']))]
+                if check['prior_pages']:
+                    refs.append('上年报告：' + '、'.join(map(str, check['prior_pages'])))
+                lines += ['### ' + check['test'], check['result'], check['limit'], '原文位置（' + '；'.join(refs) + '）', '']
         lines += ["## 一页结论", n["brief"]["headline"], *[f'- [{s["tag"]}] {s["text"]}' + (f'（第 {s["page"]} 页）' if s.get("page") else "") for s in n["brief"]["sentences"]],
                   n["brief"]["notice"], ""]
         if a:
@@ -717,6 +724,17 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             report['cycle_reading'] = cycle_reading(report)
             view['ai']['can_refresh'] = refresh_available(report, view['ai']['result'])
             return report
+        checked_case = annual_case(report, store)
+        report = enrich(report, checked_case)
+        report['reading_summary'] = reading_summary(report)
+        analysis = report.get('analysis') or {}
+        if analysis:
+            report['analysis_job'] = analysts.job(report['id'])
+        if analysis.get('mode') == 'model':
+            analysis['can_refresh'] = refresh_available(report, analysis)
+        return report
+
+    def annual_case(report, store):
         products = []
         if report.get("diagnosis") and not report.get("synthetic"):
             facts = {f['id']: f for f in report['diagnosis']['facts']}
@@ -731,17 +749,10 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             products = product_signals(extraction_input(report), revenue, include_gains=True, limit=None)
             report['product_signals'] = [r for r in products if r['delta'] is not None and Decimal(r['delta']) < 0][:5]
             report['product_attribution'] = product_contributions(products, revenue, cost) if gm.get('change_pp') is not None else []
-        report = enrich(report)
-        report['reading_summary'] = reading_summary(report)
         code, year, _ = identity(report)
         previous = store.company_context(code, year - 1, annual_only=True) if code and year else ()
         report['cycle_reading'] = cycle_reading(report, previous, products=products)
-        analysis = report.get('analysis') or {}
-        if analysis:
-            report['analysis_job'] = analysts.job(report['id'])
-        if analysis.get('mode') == 'model':
-            analysis['can_refresh'] = refresh_available(report, analysis)
-        return report
+        return case_from_reading(report['id'], report['cycle_reading'])
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 
     @app.middleware("http")
@@ -975,13 +986,14 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     @app.get('/api/reports/{rid}/analysis')
     def report_analysis(rid: str, store: Store = workspace):
         report = store.get(rid)
-        analysis = analysis_for(report)
+        analysis = analysis_for(report, annual_case(report, store))
         if analysis and analysis.get('mode') == 'model':
             analysis['can_refresh'] = refresh_available(report, analysis)
         job = analysts.job(rid)
         if job['status'] == 'done' and (not analysis or analysis.get('mode') != 'model'):
             # The worker can commit between the report read and the job lookup.
-            analysis = analysis_for(store.get(rid))
+            report = store.get(rid)
+            analysis = analysis_for(report, annual_case(report, store))
             if analysis and analysis.get('mode') == 'model':
                 analysis['can_refresh'] = refresh_available(report, analysis)
             else:
@@ -993,7 +1005,8 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
         report = store.get(rid)
         if not report.get('diagnosis'):
             raise HTTPException(409, "该报告还没有经营诊断，请先自动分析。")
-        current = analysis_for(report)
+        checked_case = annual_case(report, store)
+        current = analysis_for(report, checked_case)
         candidate, companion = supplemental_pair(report)
         if not analysis_configured or (current.get('mode') == 'model' and current.get('agentarts_runtime', '') == agentarts.cache_id
                                        and not refresh_available(report, current)):
@@ -1002,8 +1015,11 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             return {'analysis': current, 'job': {'status': 'idle'}, 'model_configured': analysis_configured}
         try:
             # Runs in the background so a slow model never holds the request open past proxy timeouts.
+            def engine(current_report, model, verification, *, market_context):
+                return analysts.run(current_report, model, verification, market_context=market_context, checked_case=checked_case)
+
             analysts.start(rid, report, analysis_model, lambda result, key: save_reading(store, rid, result, key),
-                           runner=lambda r, _: run_reading(analysts.run, r, 'annual',
+                           runner=lambda r, _: run_reading(engine, r, 'annual',
                                                            lambda: verification_for(rid, r, candidate, companion, store),
                                                            (candidate, companion)))
         except AnalystLimit as error:
@@ -1221,7 +1237,10 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             raise HTTPException(422, "季报研读目前支持 JSON 导出。")
         if report.get("interim"):
             report = readout(report, store)
-        body = export_markdown(report) if format == "md" else export_csv(report) if format == "csv" else json.dumps(report, ensure_ascii=False, indent=2)
+        if format == 'md':
+            body = export_markdown(report, annual_case(report, store))
+        else:
+            body = export_csv(report) if format == 'csv' else json.dumps(report, ensure_ascii=False, indent=2)
         return Response(body, media_type={"md": "text/markdown; charset=utf-8", "csv": "text/csv; charset=utf-8", "json": "application/json"}[format],
                         headers={"Content-Disposition": f'attachment; filename="huoyan-report.{format}"'})
 

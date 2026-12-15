@@ -101,16 +101,20 @@ def later_focus(report):
 
 
 def operating_case(report):
-    reading = cycle_reading(report)
+    return case_from_reading(report.get('id'), cycle_reading(report))
+
+
+def case_from_reading(report_id, reading):
     if not reading:
         return None
     return {'scope': reading['scope'], 'hypothesis': reading['title'], 'falsifier': reading['watch'],
             'checks': [{'test': question['title'], 'result': question['detail'], 'limit': question['limit'],
-                        'pages': sorted({source['page'] for source in question['sources']})}
+                        'pages': sorted({source['page'] for source in question['sources'] if source['report_id'] == report_id}),
+                        'prior_pages': sorted({source['page'] for source in question['sources'] if source['report_id'] != report_id})}
                        for question in reading['questions']]}
 
 
-def decision_context(announcements, verification, report):
+def decision_context(announcements, verification, report, *, checked_case=None):
     announcements = announcements or {}
     supplemental = None
     if verification and verification['status'] == 'checked' and verification['facts']:
@@ -120,12 +124,13 @@ def decision_context(announcements, verification, report):
     return {'as_of': announcements.get('as_of'), 'since': announcements.get('since'),
             'announcement_coverage': announcements.get('status', 'not_available'),
             'announcements': announcements.get('sources', []), 'supplemental_filing': supplemental,
-            'operating_cycle': operating_case(report)}
+            'operating_cycle': checked_case if checked_case is not None else operating_case(report)}
 
 
 DECISION_PROMPT = '''
 另返回 judgments 数组（只写最重要的一至三条）。不要复述财报，把注意力放在现在最关键的经营矛盾、风险与判断条件。
 decision_context.operating_cycle 是本期核算和待检验的假设，不是管理层原话或行业结论。先用同口径证据比较主解释与最强的替代解释，说清当前更支持哪一个、反证是什么；证据打平就保留分歧。若有后续可比材料，说明它使原判断增强还是减弱。不能把累计数拿来解释单季。
+checks 的 pages 对应本期，prior_pages 对应同公司上年年报。挑一项最能改变判断的对照：若应付对现金的贡献不变，增长还在吗？费用不再下降，毛利还能留下吗？周转天数和期末余额是否支持同一解释？购建支出不增加，缺口还在吗？区分估算与实绩，不把应付当拖欠、毛利减四费当营业利润、权益倍数当有息杠杆，或把周转加快当旧账已收回。不要复述整套指标。
 按业务选一条因果链：实物量先分出货与动销，再查产销差、库存、回款；资源和化工把实现售价、原料合同与旧库存成本时滞、单位价差分开，短暂停产不是产能退出；扩张看现金投入能否换成交付与收现。不要把敏感性测算当售价预测，缺少跨期行业供需和同业成本时不推断周期顶底或成本领先。
 把过往投资研究经验用作解释框架：如增长能否兑现为回款、库存增长是订单准备还是积压、毛利变化来自结构还是定价、单季波动是否可能来自季节性。只选与本公司已核实材料相关的框架，不罗列经验，不假装有个人投资经历。
 建议先回答「基于手头证据，现在该如何看待这家公司」：明确哪些亮点可以认可、哪些说法不宜当真、目前最大的风险是什么，择与本主题最有关的一项说清。不要把跟踪计划当作建议；仅当有鉴别价值时，再补一个能推翻当前判断的条件。不要让读者自行找资料，不给交易指令、仓位、目标价或收益承诺。区分事实、推断与证据不足，报告期事实不是实时现状。不要生成未经输入支持的公司、行业、竞争、政策、行情或数字。

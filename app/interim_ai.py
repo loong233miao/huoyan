@@ -73,6 +73,6 @@ def run_interim_model(report, llm, timeout, verification=None, *, market_context
 def reading_key(view, llm):
     provider = getattr(llm, 'cache_id', '')
     model_key = f'agentarts:{provider}' if provider else getattr(llm, 'model', '')
-    body = json.dumps(['interim-ai-v6-operating-cycle', model_key, view['reading'], view['risky']],
+    body = json.dumps(['interim-ai-v7-operating-lenses', model_key, view['reading'], view['risky'], view.get('cumulative')],
                       ensure_ascii=True, sort_keys=True)
     return hashlib.sha256(body.encode()).hexdigest()
