@@ -40,7 +40,7 @@ assert.match(cockpit, /rs-spark rs-down/);
 assert.equal(cockpit.match(/class="kpi-bars"/g).length, 2);
 assert.doesNotMatch(cockpit, /report-opinion/);
 
-const detailed = {...report, cycle_reading: {scope: '全年', title: '收入和利润', detail: '核对毛利', watch: '关注收现',
+const detailed = {...report, analysis: {pattern: '增长分化'}, cycle_reading: {scope: '全年', title: '收入和利润', detail: '核对毛利', watch: '关注收现',
   questions: [], market_reference: {profit_yuan: '100'}}, diagnosis: {...report.diagnosis, facts: [
     fact('revenue', '营业收入', '38000000000', '23700000000'), fact('profit', '归母净利润', '11000000000', '6000000000'),
     {...fact('deducted_profit', '扣非归母净利润', '10700000000', '5000000000'), baseline: '表内比较期',
@@ -52,7 +52,8 @@ Object.assign(ctx, {scanPanel: () => '', analystDesk: () => '<section id="analys
   readingGuide: () => '年报速读', evidencePanel: () => '原文', workspacePanelContent: () => '', tabButton: () => ''});
 vm.runInContext(fs.readFileSync('web/app.js', 'utf8').match(/function reportView\(\) \{[\s\S]*?\n\}/)[0], ctx);
 const home = vm.runInContext('researchWorkspace()', ctx);
-assert.match(home, /class="cockpit [\s\S]*kpi-grid[\s\S]*report-coordinates[\s\S]*lens-strip[\s\S]*cockpit-lower[\s\S]*cockpit-note[\s\S]*id="report-opinion"[\s\S]*id="analyst-desk"/);
+assert.match(home, /class="cockpit [\s\S]*kpi-grid[\s\S]*report-coordinates[\s\S]*lens-strip[\s\S]*cockpit-lower[\s\S]*cockpit-note[\s\S]*id="report-opinion"[\s\S]*id="workspace-panel"/);
+assert.doesNotMatch(home, /analyst-desk|report-reading|研判结论|报告期事实与解读/);
 assert.match(home, /data-nav="report-opinion"/);
 assert.doesNotMatch(home, /年报速读|公司简介|退市风险核查|旧版问答|关键事实与问答|速读顺序|rs-metrics/);
 assert.equal(home.match(/class="rs-spark /g).length, 4);
@@ -65,6 +66,11 @@ ctx.openModal = (title, body) => { ctx.detail = title + body; };
 ctx.periodSources = () => '原文';
 vm.runInContext('researchAction("research-metric", "deducted_profit")', ctx);
 assert.match(ctx.detail, /扣非归母净利润.*107.00 亿元/);
+ctx.state.research.tab = 'analyst';
+const separate = vm.runInContext('researchWorkspace()', ctx);
+assert.match(separate, /data-action="research-tab" data-id="deep"[^>]*>返回完整核查/);
+assert.match(separate, /id="analyst-desk"/);
+assert.doesNotMatch(separate, /kpi-grid|report-opinion|rs-ask/);
 ctx.state.research.tab = 'sources';
 assert.match(vm.runInContext('researchWorkspace()', ctx), /原文.*公司简介.*退市风险核查/s);
 ctx.state.report = {...detailed, id: 'q3', interim_view: {year: 2025, quarter: 3, rows: [], cumulative: []}};

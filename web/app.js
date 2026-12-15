@@ -280,7 +280,7 @@ function reportView() {
   if (report.interim_view) return interimReportView();
   const legacy = !report.diagnosis ? `<div class="report-banner real">${icon("file")}<span>${esc(report.description)}</span></div>${report.automatic ? automaticSummary() : ""}` : "";
   return `<div id="report-top">${scanPanel(report)}${typeof reportNav === "function" ? reportNav() : ""}${report.synthetic ? `<div class="report-banner">${icon("alert")}<span>当前为合成演示：公司、数字、陈述和页码均为自拟，不代表真实企业。</span></div>` : ""}
-    ${reportCockpit()}${researchOpinion(report)}${typeof analystDesk === "function" ? analystDesk() : ""}${legacy}
+    ${reportCockpit()}${researchOpinion(report)}${legacy}
     <section class="workspace-panel" id="workspace-panel"><div class="tabs" role="tablist" aria-label="核查内容">${tabButton("diagnosis", "经营诊断", report.diagnosis?.attention_count ?? "")}${tabButton("explain", "管理层解释", report.narrative?.explanations.length || "")}${tabButton("bridge", "利润→现金", report.bridge?.status === "balanced" ? "✓" : "")}${tabButton("claim", "观点验真", "")}${tabButton("changes", "变化账本", "")}${tabButton("evidence", "全文检索", "")}${tabButton("automatic", "三项初筛", report.automatic?.items.length || "")}</div><div role="tabpanel">${workspacePanelContent()}</div><div class="panel-note">${icon("eye")}自动初筛与经营诊断由规则复算和财报原文支撑，可调用 AI 分析师深化解读。不预测股价，不构成投资建议。</div></section></div>`;
 }
 

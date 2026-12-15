@@ -15,9 +15,9 @@ ctx.state.report = {name: '新易盛_300502_2024年年度报告', profile: {shor
   analysis, narrative: {brief: {}}, findings: [], claims: [], automatic: {}};
 
 let html = vm.runInContext('reportNav()', ctx);
-for (const label of ['概览', '火眼观点', '研判结论', '原文研读', '深入核查']) assert.match(html, new RegExp(label));
-assert.doesNotMatch(html, /report-guide|brief-desk|关键事实与问答|速读顺序/);
-assert.match(html, /data-nav="report-reading"/);
+for (const label of ['概览', '火眼观点', '深入核查']) assert.match(html, new RegExp(label));
+assert.doesNotMatch(html, /report-guide|brief-desk|关键事实与问答|速读顺序|研判结论|原文研读|data-nav="(?:analyst-desk|report-reading)"/);
+assert.match(html, /class="rn-menu"[\s\S]*data-action="research-tab" data-id="analyst"/);
 assert.match(html, /data-action="copy-digest"/);
 assert.match(html, /data-action="export"/);
 assert.match(html, /data-action="automatic"/, 'the existing rerun action stays reachable');
@@ -32,13 +32,13 @@ assert.doesNotMatch(digest, /存货增速能否回落|下一期看什么/);
 assert.match(digest, /不预测股价/);
 assert.ok(!/<|&lt;/.test(digest), 'plain text, not HTML');
 
-// Without validated semantic readings the reading entry is hidden instead of pointing at an empty section.
 ctx.state.report.analysis = {...analysis, semantic: {status: 'no_valid_evidence', disclosures: []}};
 html = vm.runInContext('reportNav()', ctx);
 assert.ok(!html.includes('data-nav="report-reading"'));
 ctx.state.report.analysis = null;
 assert.equal(vm.runInContext('analystDigest()', ctx), '');
 assert.ok(!vm.runInContext('reportNav()', ctx).includes('copy-digest'));
+assert.doesNotMatch(vm.runInContext('reportNav()', ctx), /data-id="analyst"/);
 
 assert.equal(vm.runInContext("engineLabel({model_configured: true})", ctx), '本地规则引擎 · 已就绪');
 assert.equal(vm.runInContext("engineLabel({model_configured: false})", ctx), '本地规则引擎 · 已就绪');

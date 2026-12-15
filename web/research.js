@@ -357,13 +357,19 @@ function researchWorkspace() {
   const {name, code} = reportTitle(report);
   const industry = report.company_brief?.industry?.value;
   const panels = {summary: researchSummary, numbers: researchFigures, history: item => researchTrends(item, desk.key), sources: researchSources, deep: reportView};
+  if (!report.interim_view && report.analysis) {
+    panels.analyst = () => `<div class="rs-periods"><button data-action="research-tab" data-id="deep">返回完整核查</button></div>${analystDesk()}`;
+  } else if (desk.tab === 'analyst') {
+    desk.tab = 'deep';
+  }
+  const fullCheck = desk.tab === 'deep' || desk.tab === 'analyst';
   const exportButton = report.interim_view ? `<a download href="/api/reports/${encodeURIComponent(report.id)}/export?format=json">导出</a>` : '<button data-action="export">导出</button>';
   return `<div class="rs-wrap rs-page"><header class="rs-line rs-identity"><div><h1>${esc(name)}</h1><span>${esc(code)}</span>${industry ? `<small>${esc(industry)}</small>` : ''}</div>
     <div class="rs-actions"><button data-action="research-period">${esc(researchPeriod(report))} ▾</button>${trackingButton(code, name, '跟踪')}${exportButton}</div></header>
     <nav class="rs-tabs" aria-label="研究内容">${Object.entries(researchTabs).map(([key, title]) => `<button data-action="research-tab" data-id="${key}" aria-pressed="${desk.tab === key}">${title}</button>`).join('')}
-    <button data-action="research-tab" data-id="deep" aria-pressed="${desk.tab === 'deep'}">完整核查</button></nav>
+    <button data-action="research-tab" data-id="deep" aria-pressed="${fullCheck}">完整核查</button></nav>
     ${report.synthetic && desk.tab !== 'deep' ? '<p class="rs-warning">合成演示 · 数字、公司和页码均为虚构。</p>' : ''}
-    <div class="rs-body">${panels[desk.tab](report)}</div>${desk.tab === 'deep' ? '' : researchAsk(desk)}</div>`;
+    <div class="rs-body">${panels[desk.tab](report)}</div>${fullCheck ? '' : researchAsk(desk)}</div>`;
 }
 
 function researchAction(action, id) {
