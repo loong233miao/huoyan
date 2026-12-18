@@ -582,10 +582,6 @@ document.addEventListener("change", e => {
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
     closeSidebar();
-    if (!modal.open && $('.rs-answer-toggle[aria-expanded="true"]')) {
-      researchAction('research-toggle');
-      $('#research-query')?.focus({preventScroll: true});
-    }
   }
   // "/" jumps to the most relevant search box, like many research tools.
   if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "") && !modal.open) {

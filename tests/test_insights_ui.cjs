@@ -52,10 +52,9 @@ Object.assign(ctx, {scanPanel: () => '', analystDesk: () => '<section id="analys
   readingGuide: () => '年报速读', evidencePanel: () => '原文', workspacePanelContent: ctx.diagnosisPanel, tabButton: () => ''});
 vm.runInContext(fs.readFileSync('web/app.js', 'utf8').match(/function reportView\(\) \{[\s\S]*?\n\}/)[0], ctx);
 const home = vm.runInContext('researchWorkspace()', ctx);
-assert.equal(home.match(/id="research-query"/g).length, 1);
-assert.match(home, /rs-ask-dock[\s\S]*问火眼[\s\S]*查原文/);
+assert.doesNotMatch(home, /rs-ask-dock|rs-with-dock|id="research-query"/);
 ctx.state.report.question_model_configured = true;
-assert.match(vm.runInContext('researchWorkspace()', ctx), /value="model"[^>]*>AI 分析/);
+assert.doesNotMatch(vm.runInContext('researchWorkspace()', ctx), /rs-ask-dock|id="research-query"/);
 ctx.state.report.question_model_configured = false;
 assert.doesNotMatch(vm.runInContext('researchWorkspace()', ctx), /value="model"/);
 assert.match(home, /class="cockpit [\s\S]*kpi-grid[\s\S]*report-coordinates[\s\S]*lens-strip[\s\S]*cockpit-lower[\s\S]*cockpit-note[\s\S]*id="workspace-panel"[\s\S]*mt-grid[\s\S]*id="report-opinion"/);
