@@ -34,6 +34,32 @@ def third_quarter_with_statement():
 
 
 class PeriodicTest(unittest.TestCase):
+    def test_deducted_profit_uses_verified_quarters_including_split_label(self):
+        current = report('第三季度报告', Q3 + '\n归属于上市公司股东的扣除非经常性损益的净利润（元） 12.00 20.00% 40.00 25.00%')
+        annual = {'id': 'annual', 'profile': {'code': {'value': '002685'}, 'year': {'value': '2025'}},
+                  'diagnosis': {'facts': [{'id': 'deducted_profit', 'current': '50.00', 'period': '2025年度', 'unit': '元', 'status': 'consistent'}]},
+                  'evidence': [{'id': 'p8', 'page': 8, 'text': '分季度主要财务指标\n单位：元\n项目 第一季度 第二季度 第三季度 第四季度\n'
+                                '归属于上市公司股东 9.00 13.00 10.00 18.00'},
+                               {'id': 'p9', 'page': 9, 'text': '测试股份有限公司 2025 年年度报告全文\n- 9 -\n的扣除非经常性损益\n的净利润\n经营活动产生的现金'}]}
+
+        def amounts():
+            view = assess(current, [], annuals=[annual])
+            return [next(row for row in view[section] if row['key'] == 'deducted_profit') for section in ('rows', 'cumulative')]
+
+        single, total = amounts()
+        self.assertEqual((single['yoy_previous'], total['previous']), ('10.00', '32.00'))
+        self.assertEqual([ref['page'] for ref in total['sources']], [2, 8, 9])
+        current['evidence'][1]['text'] = current['evidence'][1]['text'].replace('12.00 20.00%', '12.00 30.00%')
+        self.assertIsNone(amounts()[0]['yoy_previous'])
+        self.assertIsNone(amounts()[1]['previous'])
+        current['evidence'][1]['text'] = current['evidence'][1]['text'].replace('12.00 30.00%', '12.00 20.00%')
+        annual['evidence'][1]['page'] = 10
+        self.assertIsNone(amounts()[1]['previous'])
+        annual['evidence'][0]['text'] = annual['evidence'][0]['text'].replace('股东 ', '股东的扣除非经常性损益的净利润 ')
+        self.assertEqual(amounts()[1]['previous'], '32.00')
+        annual['diagnosis']['facts'][0]['current'] = '51.00'
+        self.assertIsNone(amounts()[1]['previous'])
+
     def test_consolidated_profit_comparison_keeps_both_pages_and_separate_periods(self):
         current = third_quarter_with_statement()
         view = assess(current, [])
