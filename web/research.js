@@ -372,7 +372,7 @@ function researchMast(page = state.view === 'workspace' && state.report ? 'libra
 function researchWorkspace() {
   const report = state.report;
   if (state.research?.id !== (report?.id || '')) {
-    const initial = report && !report.interim_view ? 'deep' : 'summary';
+    const initial = report ? 'deep' : 'summary';
     state.research = {id: report?.id || '', tab: initial, key: 'revenue', query: ''};
   }
   const desk = state.research;

@@ -92,8 +92,8 @@ assert.match(sources, /原文.*公司简介.*退市风险核查/s);
 assert.doesNotMatch(sources, /rs-ask-dock/);
 assert.equal(sources.match(/id="research-query"/g).length, 1);
 ctx.state.report = {...detailed, id: 'q3', interim_view: {year: 2025, quarter: 3, rows: [], cumulative: []}};
-ctx.periodLabel = () => '三季报';
-assert.match(vm.runInContext('researchWorkspace()', ctx), /class="rs-metrics"/);
+vm.runInContext(fs.readFileSync('web/periodic.js', 'utf8'), ctx);
+assert.match(vm.runInContext('researchWorkspace()', ctx), /class="cockpit .*解析季报.*kpi-grid.*workspace-panel/s);
 ctx.state.report = report;
 
 ctx.state.reports = [

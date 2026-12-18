@@ -63,6 +63,7 @@ async function task(message, action) {
 }
 
 async function loadChanges() {
+  if (state.report?.interim_view) return;
   const id = state.report?.id;
   if (!id || state.changes?.for === id) return;
   state.changes = null;
@@ -274,8 +275,7 @@ function confirmDeleteReport(id) {
 
 function reportView() {
   const report = state.report;
-  if (report.interim_view) return interimReportView();
-  const legacy = !report.diagnosis ? `<div class="report-banner real">${icon("file")}<span>${esc(report.description)}</span></div>` : "";
+  const legacy = !report.diagnosis && !report.interim_view ? `<div class="report-banner real">${icon("file")}<span>${esc(report.description)}</span></div>` : "";
   const content = workspacePanelContent();
   return `<div id="report-top">${scanPanel(report)}${typeof reportNav === "function" ? reportNav() : ""}${report.synthetic ? `<div class="report-banner">${icon("alert")}<span>当前为合成演示：公司、数字、陈述和页码均为自拟，不代表真实企业。</span></div>` : ""}
     ${reportCockpit()}${legacy}
@@ -287,12 +287,13 @@ function scanPanel(report) {
   const {checked, recognized} = report.scan_preview;
   const rows = report.ocr_candidates || [];
   const originalText = state.research?.tab === 'sources' ? ['focus-search', 'evidence-search']
-    : report.interim_view ? ["period-jump", "period-source"] : ["open-tab", "evidence"];
+    : ["open-tab", "evidence"];
   const amounts = rows.map(r => `<tr><th scope="row">${esc(r.metric)}</th><td>${esc(r.unit)}</td><td><strong>${esc(r.current)}</strong><small>${esc(r.current_period)}</small></td><td><strong>${esc(r.prior)}</strong><small>${esc(r.prior_period)}</small></td><td>${esc(Math.round(r.confidence * 100))}%</td><td>${srcLink(r.evidence_id, r.page)}</td></tr>`).join("");
   return `<details class="period-section ocr-panel"${rows.length ? " open" : ""}><summary>扫描件识别 · ${rows.length} 项金额待核对</summary><p class="subtle">检查 ${esc(checked)} 个无文字页，识别到 ${esc(recognized)} 页。OCR 金额仅供对照原件，经营诊断和风险提示使用可核验数据。</p>${rows.length ? `<div class="table-scroll"><table><thead><tr><th>财务指标</th><th>单位</th><th>本期金额</th><th>比较期金额</th><th>识别置信度</th><th>原文</th></tr></thead><tbody>${amounts}</tbody></table></div>` : '<p>未识别到期间、单位与金额列均清晰的主要指标表。</p>'}<button class="btn-text" data-action="${originalText[0]}" data-id="${originalText[1]}">在识别文字中搜索 ${icon("arrow")}</button></details>`;
 }
 
 function workspacePanelContent() {
+  if (state.report.interim_view) return periodWorkspacePanel(state.report);
   const panels = {diagnosis: diagnosisPanel, bridge: bridgePanel, claim: claimPanel, explain: explainPanel, changes: changesPanel, evidence: evidencePanel};
   if (!Object.hasOwn(panels, state.tab)) state.tab = "diagnosis";
   return panels[state.tab]();
@@ -416,16 +417,9 @@ function evidenceRows() {
 function openReportSearch(query) {
   if (!state.report) return;
   state.search = String(query ?? "").trim();
-  const interim = !!state.report.interim_view;
-  const section = document.getElementById(interim ? "period-source" : "workspace-panel");
-  if (interim) {
-    if (section) section.open = true;
-    const list = $("#evidence-list");
-    if (list) list.innerHTML = evidenceRows();
-  } else {
-    state.tab = "evidence";
-    renderWorkspacePanel();
-  }
+  const section = document.getElementById("workspace-panel");
+  state.tab = "evidence";
+  renderWorkspacePanel();
   const field = $("#evidence-search");
   if (field) {
     field.value = state.search;
@@ -662,6 +656,10 @@ document.addEventListener("click", async event => {
   else if (action === "report-search") openReportSearch(element.dataset.query);
   else if (action === 'focus-search') document.getElementById(id)?.focus();
   else if (action === "period-jump") {
+    if (!document.getElementById(id) && state.report?.interim_view) {
+      state.tab = id === 'period-ai' ? 'explain' : 'changes';
+      renderWorkspacePanel();
+    }
     const section = document.getElementById(id);
     if (section?.tagName === "DETAILS") section.open = true;
     section?.scrollIntoView({block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
@@ -681,7 +679,7 @@ document.addEventListener("click", async event => {
   else if (action === "print") window.print();
   else if (action === "page") openSourceReader(Number(element.dataset.page));
   else if (action === "jump-signal") {
-    const detail = diagnosisDetail(id);
+    const detail = state.report.interim_view ? periodSignalDetail(state.report.interim_view, id) : diagnosisDetail(id);
     if (detail) openModal("诊断依据", `<div class="modal-body signal-detail">${detail}</div>`);
     else toast("这项诊断暂无明细。");
   }
