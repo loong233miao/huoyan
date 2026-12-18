@@ -91,12 +91,25 @@ const sources = vm.runInContext('researchWorkspace()', ctx);
 assert.match(sources, /原文.*公司简介.*退市风险核查/s);
 assert.doesNotMatch(sources, /rs-ask-dock/);
 assert.equal(sources.match(/id="research-query"/g).length, 1);
+Object.assign(ctx, {$: () => null, window: {scrollTo() {}}, render: () => { ctx.rendered = ctx.researchWorkspace(); }});
+function checkSummaryReturn() {
+  ctx.state.tab = 'claim';
+  ctx.researchAction('research-tab', 'history');
+  assert.match(ctx.rendered, /data-id="history" aria-pressed="true"/);
+  ctx.researchAction('research-tab', 'summary');
+  assert.equal(ctx.state.tab, 'diagnosis');
+  assert.match(ctx.rendered, /data-id="summary" aria-pressed="true".*class="cockpit .*stage-line.*kpi-grid.*lens-strip.*workspace-panel.*report-opinion/s);
+  assert.doesNotMatch(ctx.rendered, /rs-ask|rs-questions|class="rs-metrics"/);
+  assert.equal(ctx.rendered.match(/id="report-opinion"/g).length, 1);
+}
+checkSummaryReturn();
 ctx.state.report = {...detailed, id: 'q3', interim_view: {year: 2025, quarter: 3, rows: [], cumulative: []}};
 vm.runInContext(fs.readFileSync('web/periodic.js', 'utf8'), ctx);
 assert.match(vm.runInContext('researchWorkspace()', ctx), /class="cockpit .*解析季报.*kpi-grid.*workspace-panel/s);
 for (const quarter of [1, 2, 3]) {
   Object.assign(ctx.state.report.interim_view, {quarter, half_year: quarter === 2});
   ctx.state.report.interim = ctx.state.report.interim_view;
+  checkSummaryReturn();
   for (const tab of ['deep', 'summary', 'numbers', 'history', 'sources']) {
     ctx.state.research.tab = tab;
     assert.doesNotMatch(vm.runInContext('researchWorkspace()', ctx), /问火眼|rs-ask|research-query/, `Q${quarter} ${tab}`);

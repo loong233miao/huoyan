@@ -3,12 +3,6 @@
 const researchTabs = {summary: '综合解读', numbers: '财务数据', history: '历史趋势', sources: '原文与公告'};
 const researchKeys = ['revenue', 'profit', 'cash', 'margin'];
 const annualOverviewKeys = ['revenue', 'profit', 'deducted_profit', 'cash'];
-const researchQuestions = {
-  cash: '账上的利润，有多少变成了经营现金？', working_capital: '备货、回款和付款，哪一项占用了现金？',
-  growth: '收入和利润，谁跑得更快？', margin: '每卖出一元钱，能留下多少毛利？',
-  receivables: '客户欠的钱变多了吗？', inventory: '仓库里多出来的货，能说明什么？',
-  management: '管理层的解释和数字对得上吗？',
-};
 
 function researchNumber(value) {
   return value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
@@ -192,14 +186,6 @@ function researchCycleAnswer(report, query) {
     ${card.id === 'cycle' ? `<p>${esc(report.cycle_reading.detail)}</p>` : ''}${researchBasis(card)}</div>`;
 }
 
-function researchMetricButton(report, row) {
-  const points = researchPoints(report, row);
-  const scope = points[0]?.label === '上季' ? '上季 → 本季' : row.scope;
-  return `<button data-action="research-metric" data-id="${row.key}">
-    <span>${row.label} ${icon('arrow')}</span><strong>${researchAmount(row)}</strong><small>${scope} · ${researchDelta(row)}</small>
-    ${researchSpark(points, row)}</button>`;
-}
-
 function researchLead(report) {
   const cards = report.reading_summary?.cards || [];
   const cash = cards.find(card => card.id === 'cash');
@@ -251,21 +237,6 @@ function researchOpinion(report, lead = researchLead(report)) {
       ? `<button type="button" class="rs-more rs-basis-button" data-action="research-basis" aria-haspopup="dialog">${cards.length === 1 ? '查看判断依据' : `查看全部 ${cards.length} 条依据`} ${icon('arrow')}</button>`
       : `<button type="button" class="rs-more" data-action="research-tab" data-id="sources">回到原文 ${icon('arrow')}</button>`}
     ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>`;
-}
-
-function researchSummary(report) {
-  const cards = report.reading_summary?.cards || [];
-  const lead = researchLead(report);
-  const metrics = researchMetrics(report);
-  const candidates = researchCycleCards(report);
-  const primary = candidates.filter(card => card.id !== 'cycle');
-  const questions = report.cycle_reading ? [...primary, ...candidates.filter(card => card.id === 'cycle')].slice(0, 3) : cards.filter(card => card !== lead).slice(0, 3);
-  if (questions.length < 3 && cards.includes(lead)) questions.push(lead);
-  return `${researchOpinion(report, lead)}
-    ${researchSwitch(report, metrics)}<div class="rs-metrics">${metrics.map(row => researchMetricButton(report, row)).join('')}</div>
-    <section class="rs-questions"><div class="rs-line"><h2>${questions.length === 3 ? '三个关键问题' : '本期关键问题'}</h2></div>
-    ${questions.map((card, index) => `<details><summary><em>0${index + 1}</em>${esc(researchQuestions[card.id] || card.title)}</summary>
-      <div>${researchBasis(card)}</div></details>`).join('') || '<p>暂无带原文页码的判断，可以在「原文与公告」查找相关披露。</p>'}</section>`;
 }
 
 function annualFigureDetails(report) {
@@ -379,20 +350,22 @@ function researchWorkspace() {
   if (!report) return `<div class="rs-wrap rs-home">${homeView()}</div>`;
   const {name, code} = reportTitle(report);
   const industry = report.company_brief?.industry?.value;
-  const panels = {summary: researchSummary, numbers: researchFigures, history: item => researchTrends(item, desk.key), sources: researchSources, deep: reportView};
+  const panels = {summary: reportView, numbers: researchFigures, history: item => researchTrends(item, desk.key), sources: researchSources, deep: reportView};
   if (!report.interim_view && report.analysis) {
     panels.analyst = () => `<div class="rs-periods"><button data-action="research-tab" data-id="deep">返回完整核查</button></div>${analystDesk()}`;
   } else if (desk.tab === 'analyst') {
     desk.tab = 'deep';
   }
   const fullCheck = desk.tab === 'deep' || desk.tab === 'analyst';
+  const overview = desk.tab === 'summary' || desk.tab === 'deep';
+  const showAsk = !report.interim_view && !overview && desk.tab !== 'analyst';
   const exportButton = report.interim_view ? `<a download href="/api/reports/${encodeURIComponent(report.id)}/export?format=json">导出</a>` : '<button data-action="export">导出</button>';
   return `<div class="rs-wrap rs-page"><header class="rs-line rs-identity"><div><h1>${esc(name)}</h1><span>${esc(code)}</span>${industry ? `<small>${esc(industry)}</small>` : ''}</div>
     <div class="rs-actions"><button data-action="research-period">${esc(researchPeriod(report))} ▾</button>${trackingButton(code, name, '跟踪')}${exportButton}</div></header>
     <nav class="rs-tabs" aria-label="研究内容">${Object.entries(researchTabs).map(([key, title]) => `<button data-action="research-tab" data-id="${key}" aria-pressed="${desk.tab === key}">${title}</button>`).join('')}
     <button data-action="research-tab" data-id="deep" aria-pressed="${fullCheck}">完整核查</button></nav>
-    ${report.synthetic && desk.tab !== 'deep' ? '<p class="rs-warning">合成演示 · 数字、公司和页码均为虚构。</p>' : ''}
-    <div class="rs-body">${panels[desk.tab](report)}</div>${fullCheck || report.interim_view ? '' : researchAsk(desk)}</div>`;
+    ${report.synthetic && !overview ? '<p class="rs-warning">合成演示 · 数字、公司和页码均为虚构。</p>' : ''}
+    <div class="rs-body">${panels[desk.tab](report)}</div>${showAsk ? researchAsk(desk) : ''}</div>`;
 }
 
 function researchAction(action, id) {
@@ -411,11 +384,15 @@ function researchAction(action, id) {
   } else if (['research-tab','research-chart','research-scope'].includes(action)) {
     if (action === 'research-chart') desk.key = id;
     else if (action === 'research-scope') desk.basis = id;
-    else desk.tab = id;
+    else {
+      desk.tab = id;
+      if (id === 'summary') state.tab = 'diagnosis';
+    }
     desk.query = $('#research-query')?.value ?? desk.query;
     render();
     $(`button[data-action="${action}"][data-id="${id}"]`)?.focus({preventScroll: true});
-    if (action === 'research-tab') window.scrollTo(0, 0);
+    if (action === 'research-tab' && id === 'deep') $('#workspace-panel')?.scrollIntoView({block: 'start'});
+    else if (action === 'research-tab') window.scrollTo(0, 0);
   } else if (action === 'research-basis') {
     const {cards} = researchBasisList(report);
     if (!cards.length) return;
