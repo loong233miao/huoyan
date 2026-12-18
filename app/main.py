@@ -59,6 +59,7 @@ from app.reading_ranker import current_weights, topics_for
 from app.filing_verification import ORDER as FILING_ORDER, check_filing, filing_ref, identity, select_companion, select_filing
 from app.ocr import scan_pages, SCAN_LIMIT
 from app.periodic import assess as assess_interim, extract as extract_interim, headline as interim_headline, product_signals, product_contributions, VERSION as INTERIM_VERSION
+from app.periodic import missing_trend_bases, trend_bases
 from decimal import Decimal
 from fastapi import Path as PathParam
 
@@ -297,8 +298,10 @@ class Store:
                                   FROM reports
                               WHERE owner=? AND coalesce(CASE WHEN json_extract(body,'$.disclosure.kind') IN ('q1','h1','q3')
                                   THEN json_extract(body,'$.disclosure.code') END, json_extract(body,'$.interim.code'))=?
-                                AND json_extract(body,'$.interim.year')=?""",
-                              (self.owner, item["code"], item["year"])).fetchall()
+                                AND (json_extract(body,'$.interim.year')=? OR
+                                    (json_extract(body,'$.interim.year')=? AND json_extract(body,'$.interim.quarter')=?))
+                                AND json_extract(body,'$.synthetic') IS NOT 1""",
+                              (self.owner, item["code"], item["year"], item['year'] - 1, item['quarter'])).fetchall()
         return [{"id": rid, "interim": json.loads(data) | {"code": item["code"]}, "evidence": json.loads(evidence) if evidence else []}
                 for rid, data, evidence in rows if data]
 
@@ -324,7 +327,7 @@ class Store:
 
 def tracking_facts(period, report_id):
     facts = {}
-    for section, keys in [('cumulative', ('revenue', 'profit', 'cashflow', 'cost')),
+    for section, keys in [('cumulative', ('revenue', 'profit', 'deducted_profit', 'cashflow', 'cost')),
                           ('balance', ('inventory', 'receivables'))]:
         for key in keys:
             row = period.get(section, {}).get(key)
@@ -633,6 +636,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     catalog = Catalog(catalog_path or ROOT / "data/runtime/catalog.db")
     import_lock = Lock()
     company_brief_slots = BoundedSemaphore(2)
+    trend_slots = BoundedSemaphore(2)
     company_brief_cache = {}
     company_brief_lock = Lock()
     public_brief_cache = {}
@@ -701,7 +705,49 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
         if result.get('provider') == 'agentarts':
             agentarts.connected = True
 
-    def readout(report, store):
+    def compare_prior_period(report, view, related, *, fetch_prior=False):
+        if report.get('synthetic') or not missing_trend_bases(view):
+            return None
+        prior_year = view['year'] - 1
+        local = [entry['interim'] for entry in related if entry['interim']['year'] == prior_year
+                 and entry['interim']['quarter'] == view['quarter']]
+        if local:
+            if len(local) != 1:
+                return {'status': 'conflict'}
+            return trend_bases(view, local[0])
+        kind = {1: 'q1', 2: 'h1', 3: 'q3'}.get(view['quarter'])
+        if not kind or report.get('source_type') != 'pdf' or not re.fullmatch(r'\d{6}', view['code']):
+            return {'status': 'not_available'}
+        candidates = [row for row in catalog.companions(view['code'], prior_year) if row['kind'] == kind]
+        if len(candidates) != 1:
+            return {'status': 'conflict' if candidates else 'not_available'}
+        row = candidates[0]
+        current = catalog.companions(view['code'], view['year'])
+        if any(item['issuer'] != row['issuer'] for item in current):
+            return {'status': 'conflict'}
+        prior = catalog.cached_trend_period(row['id'], INTERIM_VERSION)
+        if prior is None:
+            if not fetch_prior:
+                return {'status': 'pending'}
+            if not trend_slots.acquire(blocking=False):
+                return {'status': 'unavailable'}
+            try:
+                parsed = parse_upload(download_annual(row), 'official-filing.pdf')
+                prior = parsed.get('interim')
+                if (not prior or prior['code'] not in (row['code'], row['disclosed_code'])
+                        or prior['year'] != prior_year or prior['quarter'] != view['quarter']
+                        or prior['half_year'] != view['half_year'] or prior['risky']):
+                    return {'status': 'conflict'}
+                prior = prior | {'code': row['code']}
+                if prior['direct'] or prior['cumulative']:
+                    catalog.cache_trend_period(row['id'], INTERIM_VERSION, prior)
+            except (MarketUnavailable, HTTPException):
+                return {'status': 'unavailable'}
+            finally:
+                trend_slots.release()
+        return trend_bases(view, prior, official=row)
+
+    def readout(report, store, *, fetch_prior=False):
         interim_ai = report.pop('ai_interim', None)
         report['listing_risk'] = report_signals(report)
         report['question_model_configured'] = question_configured
@@ -721,6 +767,8 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             elif item['code'] and item['quarter'] == 3 and not item['risky']:
                 context = store.company_context(item['code'], item['year'] - 1, annual_only=True)
             view = assess_interim(report | {"interim": item}, related, annuals=context)
+            if comparisons := compare_prior_period(report, view, related, fetch_prior=fetch_prior):
+                view['trend_bases'] = comparisons
             if len(info) < 3 and item['code']:
                 def period_order(r):
                     i, p = r.get('interim') or {}, r.get('profile') or {}
@@ -1128,6 +1176,14 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     @app.get("/api/reports/{rid}")
     def get_report(rid: str, store: Store = workspace):
         return readout(store.get(rid), store)
+
+    @app.get('/api/reports/{rid}/trend-bases')
+    def report_trend_bases(rid: str, store: Store = workspace):
+        report = store.get(rid)
+        if not report.get('interim'):
+            return {'status': 'not_available'}
+        view = readout(report, store, fetch_prior=True)['interim_view']
+        return view.get('trend_bases', {'status': 'not_available'})
 
     @app.get('/api/reports/{rid}/listing-rules')
     def report_listing_rules(rid: str, store: Store = workspace):

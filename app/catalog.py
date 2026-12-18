@@ -1,5 +1,6 @@
 """Persistent, paged index of public A-share periodic filings."""
 
+import json
 import re
 import sqlite3
 from contextlib import closing, contextmanager
@@ -81,6 +82,8 @@ class Catalog:
                 CREATE INDEX IF NOT EXISTS interim_document ON interim_disclosures(document_id);
                 CREATE INDEX IF NOT EXISTS interim_search ON interim_disclosures(kind, year, date DESC);
                 CREATE INDEX IF NOT EXISTS interim_company ON interim_disclosures(code, year);
+                CREATE TABLE IF NOT EXISTS interim_trend_bases (
+                    document_id TEXT PRIMARY KEY, parser TEXT NOT NULL, amounts TEXT NOT NULL);
                 CREATE VIEW IF NOT EXISTS periodic_disclosures AS
                     SELECT annual.*, 'annual' AS kind FROM annual UNION ALL SELECT * FROM interim_disclosures;
                 CREATE TABLE IF NOT EXISTS windows (name TEXT PRIMARY KEY, finished TEXT NOT NULL);
@@ -191,6 +194,21 @@ class Catalog:
         with self.connection() as db:
             rows = db.execute("SELECT *, document_id AS id FROM interim_disclosures WHERE code=? AND year=? ORDER BY kind", (code, year))
             return [dict(r) for r in rows]
+
+    def cached_trend_period(self, document_id, parser):
+        with self.connection() as db:
+            row = db.execute('SELECT amounts FROM interim_trend_bases WHERE document_id=? AND parser=?',
+                             (document_id, parser)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def cache_trend_period(self, document_id, parser, period):
+        data = {field: period[field] for field in ('code', 'year', 'quarter', 'half_year', 'risky')}
+        for scope in ('direct', 'cumulative'):
+            data[scope] = {key: {'value': item['value'], 'sources': [{'page': item['sources'][0]['page']}]}
+                           for key, item in period[scope].items() if item.get('sources')}
+        with self.connection() as db:
+            db.execute('INSERT OR REPLACE INTO interim_trend_bases(document_id,parser,amounts) VALUES(?,?,?)',
+                       (document_id, parser, json.dumps(data)))
 
     def company_filings(self, code, since):
         with self.connection() as db:

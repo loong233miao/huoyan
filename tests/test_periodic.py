@@ -34,6 +34,26 @@ def third_quarter_with_statement():
 
 
 class PeriodicTest(unittest.TestCase):
+    def test_trends_do_not_infer_missing_amounts_or_mix_periods(self):
+        from app.periodic import missing_trend_bases, trend_bases
+        current = report('第三季度报告', Q3.replace('80.00 -10.00%', '80.00 -20.00%').replace('290.00 15.00%', '290.00 45.00%'))
+        view = assess(current, [])
+        prior = extract(report('第三季度报告', Q3.replace('80.00 -10.00%', '100.00 不适用').replace('290.00 15.00%', '200.00 不适用'), 'prior'))
+        prior['year'] -= 1
+        result = trend_bases(view, prior)
+        self.assertEqual(result['rows']['revenue']['value'], '100.00')
+        self.assertEqual(result['cumulative']['revenue']['value'], '200.00')
+        self.assertNotIn('profit', result['rows'])
+        self.assertIsNone(view['cumulative'][0]['previous'])
+        for change in ({'year': 2024}, {'quarter': 1}, {'code': '000001'}, {'risky': True}, {'half_year': True}):
+            with self.subTest(change=change):
+                self.assertEqual(trend_bases(view, prior | change)['cumulative'], {})
+        self.assertFalse(missing_trend_bases(view | {'risky': True}))
+        view['cumulative'][0]['previous'] = '199.00'
+        self.assertEqual(trend_bases(view, prior)['rows'], {})
+        view['cumulative'][0].update(previous=None, yoy_na=True)
+        self.assertNotIn('revenue', trend_bases(view, prior)['cumulative'])
+
     def test_deducted_profit_uses_verified_quarters_including_split_label(self):
         current = report('第三季度报告', Q3 + '\n归属于上市公司股东的扣除非经常性损益的净利润（元） 12.00 20.00% 40.00 25.00%')
         annual = {'id': 'annual', 'profile': {'code': {'value': '002685'}, 'year': {'value': '2025'}},

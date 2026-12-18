@@ -242,6 +242,7 @@ function render() {
   if (typeof watchReportNav === "function") watchReportNav();
   if (state.view === "workspace" && state.report && typeof loadReportRisk === "function") loadReportRisk();
   if (state.view === "workspace" && state.report && typeof loadCompanyOverview === "function") loadCompanyOverview();
+  if (state.view === 'workspace' && state.report?.interim_view) loadTrendBases(state.report);
   if (state.view === 'workspace' && state.analystJob?.status === 'running' && state.report?.analysis) pollAnalyst(state.report.id);
   if (state.view === 'workspace' && state.report?.interim_view?.ai?.job?.status === 'running') updatePeriodAnalysis(state.report.id);
   if (state.view === 'tracking') refreshTracking();

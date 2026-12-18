@@ -161,6 +161,56 @@ class CatalogTest(unittest.TestCase):
                     self.assertEqual(client.post('/api/market/interim', json={'id': ident}).status_code, 200)
                 self.assertEqual(client.get(route).json()['interim_view']['rows'][0]['qoq'], '-20.00')
 
+    def test_prior_filing_supplies_missing_trend_points_without_importing_it(self):
+        from app.main import Store, parse_upload
+        from app.market import MarketUnavailable
+        from app.periodic import VERSION
+        from test_periodic import report
+
+        def filing(year, amounts):
+            table = ('单位：千元 币种：人民币\n项目 本报告期 本报告期比上年同期增减变动幅度(%) '
+                     '年初至报告期末 年初至报告期末比上年同期增减变动幅度(%)\n'
+                     '归属于上市公司股东的扣除非经常性损益的净利润 ' + amounts)
+            text = '\n'.join(page['text'] for page in report('第三季度报告', table)['evidence'])
+            return parse_upload(text.replace('2026年', f'{year}年').encode(), 'test.txt') | {'source_type': 'pdf'}
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            catalog = Catalog(root / 'catalog.db')
+            catalog.save('q3', [annual(15, '2025年第三季度报告', '2025-10-30', '002685', '华东重机')], {}, kind='q3')
+            current = filing(2026, '300 50.0 1,100 10.0')
+            prior = filing(2025, '200 不适用 1,000 不适用')
+            store = Store(root / 'reports.db')
+            store.save(current)
+            route = '/api/reports/' + current['id']
+            with TestClient(create_app(root / 'reports.db', catalog_path=root / 'catalog.db')) as client, \
+                    patch('app.main.download_annual', return_value=b'%PDF-test') as download, \
+                    patch('app.main.parse_upload', return_value=prior) as parse:
+                self.assertEqual(client.get(route).json()['interim_view']['trend_bases']['status'], 'pending')
+                download.assert_not_called()
+                download.side_effect = MarketUnavailable('offline')
+                self.assertEqual(client.get(route + '/trend-bases').json()['status'], 'unavailable')
+                download.side_effect = None
+                parse.return_value = current
+                self.assertEqual(client.get(route + '/trend-bases').json()['status'], 'conflict')
+                self.assertIsNone(catalog.cached_trend_period('15', VERSION))
+                parse.return_value = prior
+                result = client.get(route + '/trend-bases').json()
+                self.assertEqual(result['status'], 'checked')
+                self.assertEqual(result['rows']['deducted_profit']['value'], '200000.00')
+                total = result['cumulative']['deducted_profit']
+                self.assertEqual(total['value'], '1000000.00')
+                self.assertEqual(total['source'], {'page': 1, 'year': 2025, 'url': 'https://static.cninfo.com.cn/finalpage/2025-10-30/15.PDF'})
+                self.assertNotIn('quote', str(catalog.cached_trend_period('15', VERSION)))
+                self.assertIsNone(catalog.cached_trend_period('15', 'old-parser'))
+                download.reset_mock()
+                self.assertEqual(client.get(route).json()['interim_view']['trend_bases'], result)
+                self.assertEqual(len(client.get('/api/reports').json()), 1)
+                store.save(prior)
+                local = client.get(route).json()['interim_view']['trend_bases']
+                self.assertEqual(local['cumulative']['deducted_profit']['source']['report_id'], prior['id'])
+                download.assert_not_called()
+
     def test_official_interim_import_validates_identity_and_recovers_existing_report(self):
         from test_periodic import Q3, report
         with TemporaryDirectory() as tmp:

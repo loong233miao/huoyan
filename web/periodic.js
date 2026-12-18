@@ -12,8 +12,10 @@ function marginCheckPanel(checks) {
 }
 
 function periodSources(sources, label) {
-  const locations = new Map((sources || []).map(s => [`${s.report_id}:${s.page}`, s]));
-  return [...locations.values()].map(s => s.report_id === state.report.id
+  const locations = new Map((sources || []).map(s => [`${s.report_id || s.url}:${s.page}`, s]));
+  return [...locations.values()].map(s => s.url && officialPdf(s.url) && Number.isInteger(s.page) && s.page > 0
+    ? `<a class="evidence-tag" href="${officialPdf(s.url)}#page=${s.page}" target="_blank" rel="noopener noreferrer">${esc(s.year)} 年同期原文 · 第 ${s.page} 页 ↗</a>`
+    : s.report_id === state.report.id
     ? `<button class="evidence-tag" data-action="evidence" data-id="${esc(s.evidence_id)}">${esc(label)} · ${esc(s.page)} ${locationLabel()}</button>`
     : /^[a-f0-9]{32}$/.test(s.report_id || "") ? `<button type="button" class="evidence-tag" data-action="paired-evidence" data-id="${esc(s.evidence_id)}" data-report="${s.report_id}">${esc(label)} · 配对报告原文 ${esc(s.page)} 页</button>` : "").join("");
 }

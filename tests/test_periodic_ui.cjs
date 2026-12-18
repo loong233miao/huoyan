@@ -95,4 +95,45 @@ period.rows = [{key: 'cashflow', current: '300000000', prior: '200000000', sourc
 ctx.state.research = {basis: 'single'};
 assert.match(render(), /上季 2.00 亿元 → 本期 3.00 亿元/);
 assert.doesNotMatch(render(), /上年同期 2.00 亿元/);
-console.log('Interim view: PASS');
+async function checkTrendRecovery() {
+  ctx.state.research = {basis:'total',tab:'deep'};
+  ctx.state.view = 'workspace';
+  period.half_year = false;
+  period.quarter = 3;
+  const deducted = period.cumulative.find(row => row.key === 'deducted_profit');
+  deducted.previous = null;
+  period.trend_bases = {status: 'pending'};
+  assert.match(render(), /核对上年同期中/);
+  const url = 'https://static.cninfo.com.cn/finalpage/2025-10-30/12345.PDF';
+  const source = {url, year:2025, page:1};
+  const grid = {};
+  ctx.$ = selector => selector === '.cockpit .kpi-grid' ? grid : null;
+  let calls = 0;
+  ctx.api = async path => {
+    assert.equal(path, '/api/reports/report/trend-bases');
+    calls++;
+    return {status:'checked',cumulative:{deducted_profit:{value:'100000000',source}}};
+  };
+  await Promise.all([ctx.loadTrendBases(ctx.state.report), ctx.loadTrendBases(ctx.state.report)]);
+  assert.equal(calls, 1);
+  assert.equal(grid.innerHTML.match(/class="rs-spark /g).length, 4);
+  assert.match(grid.innerHTML, /data-id="deducted_profit".*上年同期 1.00 亿元 → 本期 2.00 亿元/s);
+  ctx.openModal = (title, html) => {ctx.modalBody = html;};
+  ctx.researchAction('research-metric', 'deducted_profit');
+  assert.ok(ctx.modalBody.includes(url + '#page=1'));
+  assert.match(ctx.modalBody, /2025 年同期原文/);
+  period.trend_bases = {status:'conflict'};
+  assert.match(render(), /同期数据未通过核对/);
+  period.trend_bases = {status:'pending'};
+  ctx.api = async () => {throw new Error('offline');};
+  await ctx.loadTrendBases(ctx.state.report);
+  assert.match(grid.innerHTML, /同期原文暂不可用/);
+  const original = ctx.state.report;
+  period.trend_bases = {status:'pending'};
+  ctx.api = async () => {ctx.state.report = {id:'another'};return {status:'checked'};};
+  grid.innerHTML = 'new report';
+  await ctx.loadTrendBases(original);
+  assert.equal(grid.innerHTML, 'new report');
+  console.log('Interim view: PASS');
+}
+checkTrendRecovery().catch(error => {console.error(error);process.exitCode=1;});

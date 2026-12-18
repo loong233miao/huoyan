@@ -54,10 +54,12 @@ function kpiTile(report, row) {
   const max = Math.max(Math.abs(value), Math.abs(previous ?? 0)) || 1;
   const bar = (amount, cls) => amount === null ? '' : `<i class="${cls}${amount < 0 ? ' negative' : ''}" style="--w:${Math.max(4, Math.abs(amount) / max * 100).toFixed(1)}%"></i>`;
   const trend = researchSpark(researchPoints(report, row), row);
+  const unavailable = !trend && trendGap(report, row);
   const curve = trend ? `<button type="button" class="kpi-trend" data-action="research-metric" data-id="${key}" aria-label="查看${esc(label)}趋势">${trend}</button>` : '';
   return `<article class="kpi"${pair}><span class="kpi-label">${esc(label)}</span><strong>${fixed(value / YI)}<small>亿元</small>${curve}</strong>
     <div class="kpi-delta ${change === null ? '' : change >= 0 ? 'up' : 'down'}">${change === null ? '同比不适用' : `${period ? '同比 ' : ''}${change >= 0 ? '▲' : '▼'} ${fixed(Math.abs(change))}%`}<span>${previous === null ? '' : `${sequential ? '上季' : period ? '上年同期' : '上期'} ${fixed(previous / YI)} 亿元`}</span></div>
     <div class="kpi-bars" aria-hidden="true">${bar(previous, 'prev')}${bar(value, 'curr')}</div>
+    ${unavailable ? `<span class="kpi-gap">${esc(unavailable)}</span>` : ''}
     ${fact?.evidence_id ? `<button class="kpi-source" data-action="evidence" data-id="${esc(fact.evidence_id)}">第 ${esc(fact.page)} 页 · 原文</button>` : ''}${period && row.sources.length > 1 ? `<button class="kpi-source" data-action="research-metric" data-id="${key}">全部依据</button>` : ''}</article>`;
 }
 

@@ -29,13 +29,18 @@ function researchMetrics(report, basis = state.research?.basis, keys = researchK
     const base = {key, label: key === 'deducted_profit' ? '扣非归母净利润' : trackingNames[key], unit: key === 'margin' ? '%' : '元'};
     if (interim) {
       const row = records.find(item => item.key === field);
+      const comparison = interim.trend_bases;
+      const previous = researchNumber(single ? row?.yoy_previous : row?.previous);
+      const extra = previous == null && !interim.risky && !row?.yoy_na && !row?.note && row?.yoy != null
+        ? comparison?.[single ? 'rows' : 'cumulative']?.[field] : null;
       return {...base, scope: single ? '单季' : interim.half_year ? '半年累计' : '年初至期末',
+        comparisonStatus: comparison?.status, comparisonSource: extra?.source, blocked: !!row?.yoy_na || !!row?.note,
         prior: single && !interim.risky && !row?.note ? researchNumber(row?.prior) : null,
         priorSources: single ? row?.prior_sources : [],
         value: researchNumber(single ? row?.current : row?.value),
-        previous: interim.risky || row?.yoy_na ? null : researchNumber(single ? row?.yoy_previous : row?.previous),
+        previous: interim.risky || row?.yoy_na ? null : previous ?? researchNumber(extra?.value),
         change: interim.risky || row?.yoy_na ? null : researchNumber(row?.yoy),
-        sources: [...(row?.sources || []), ...(row?.yoy_sources || []), ...(row?.yoy_previous_sources || [])]};
+        sources: [...(row?.sources || []), ...(row?.yoy_sources || []), ...(row?.yoy_previous_sources || []), ...(extra?.source ? [extra.source] : [])]};
     }
     const underlying = key === 'margin' ? [annual.revenue, annual.statement_revenue, annual.cost] : [fact];
     const sources = underlying.filter(item => item?.evidence_id && item.page).map(item => ({
@@ -120,6 +125,7 @@ function researchPoints(report, row) {
   if (row.previous != null && row.sources.length) points.unshift({label: '上年同期', value: row.previous});
   if (row.scope === '单季' && points.length === 1 && row.prior != null) return [{label: '上季', value: row.prior}, ...points];
   if (row.scope === '单季') return points;
+  if (interim && (row.blocked || points.length < 2)) return points;
   const year = Number(reportTitle(report).year);
   if (!year) return points;
   const third = !interim && points.length === 2 ? researchThirdYear(report, row) : null;
@@ -129,13 +135,47 @@ function researchPoints(report, row) {
   for (const item of history) {
     if (peers.filter(peer => reportTitle(peer).year === reportTitle(item).year).length !== 1) break;
     const distance = year - Number(reportTitle(item).year);
-    const value = row.key === 'deducted_profit' ? factValue(factMap(item).deducted_profit) : researchNumber(trackedMetrics(item, [row.key])[0]?.value);
+    const value = row.key === 'deducted_profit' ? (interim ? researchNumber(item.interim?.tracking?.deducted_profit?.value) : factValue(factMap(item).deducted_profit)) : researchNumber(trackedMetrics(item, [row.key])[0]?.value);
     if (value == null || distance > points.length || points.length >= 5) break;
     if (distance < points.length) {
       if (Math.abs(value - points.at(-1 - distance).value) > .005) break;
     } else points.unshift({label: `${year - distance} 年同期`, value, report: item.id});
   }
   return points;
+}
+
+function trendGap(report, row) {
+  if (report.synthetic) return '';
+  if (report.interim_view?.risky || row.blocked) return '口径不可比';
+  if (row.change == null) return '暂无可比基数';
+  const messages = {pending: '核对上年同期中…', conflict: '同期数据未通过核对', unavailable: '同期原文暂不可用'};
+  return messages[row.comparisonStatus] || '缺上年同期金额';
+}
+
+const pendingTrendReports = new WeakSet();
+async function loadTrendBases(report) {
+  const period = report?.interim_view;
+  if (period?.trend_bases?.status !== 'pending' || pendingTrendReports.has(report)) return;
+  pendingTrendReports.add(report);
+  try {
+    period.trend_bases = await api(`/api/reports/${encodeURIComponent(report.id)}/trend-bases`);
+  } catch {
+    period.trend_bases = {status: 'unavailable'};
+  } finally {
+    pendingTrendReports.delete(report);
+  }
+  if (state.view !== 'workspace' || state.report !== report) return;
+  const grid = $('.cockpit .kpi-grid');
+  if (grid) {
+    const metrics = researchMetrics(report, state.research.basis, annualOverviewKeys);
+    grid.innerHTML = metrics.map(row => kpiTile(report, row)).join('');
+  } else if (state.research.tab === 'history') {
+    const panel = $('.rs-body');
+    if (panel) panel.innerHTML = researchTrends(report, state.research.key);
+  } else if (state.research.tab === 'numbers') {
+    const table = $('.rs-body .rs-scroll');
+    if (table) table.outerHTML = researchFigureTable(researchMetrics(report));
+  }
 }
 
 function researchSpark(points, row) {
@@ -266,13 +306,17 @@ function interimFigureDetails(period) {
     ${balancePanel(period.balance)}</div>`;
 }
 
+function researchFigureTable(rows) {
+  return `<div class="rs-scroll"><table><thead><tr><th>指标</th><th>本期</th><th>上年同期</th><th>变化</th></tr></thead>
+    <tbody>${rows.map(row => `<tr><td><button class="rs-more" data-action="research-metric" data-id="${row.key}">${row.label}</button></td>
+      <td>${researchAmount(row)}</td><td>${researchAmount(row, row.previous)}</td><td>${researchDelta(row)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
 function researchFigures(report) {
   const rows = researchMetrics(report);
   const interim = report.interim_view;
   return `<section class="rs-panel"><div class="rs-line"><h2>财务数据</h2><small>${rows[0].scope} · 点击指标核对依据</small></div>${researchSwitch(report, rows)}
-    <div class="rs-scroll"><table><thead><tr><th>指标</th><th>本期</th><th>上年同期</th><th>变化</th></tr></thead>
-    <tbody>${rows.map(row => `<tr><td><button class="rs-more" data-action="research-metric" data-id="${row.key}">${row.label}</button></td>
-      <td>${researchAmount(row)}</td><td>${researchAmount(row, row.previous)}</td><td>${researchDelta(row)}</td></tr>`).join('')}</tbody></table></div>
+    ${researchFigureTable(rows)}
     <p>${interim?.risky ? '本期存在口径变化，暂不计算同比。' : '未取得可比金额时保留空缺。毛利率的变动以百分点表示。'}</p>
     ${interim ? interimFigureDetails(interim) : annualFigureDetails(report)}</section>`;
 }
@@ -297,7 +341,7 @@ function researchTrends(report, selected) {
     <div class="rs-choice">${researchKeys.map(key => `<button data-action="research-chart" data-id="${key}" aria-pressed="${selected === key}">${trackingNames[key]}</button>`).join('')}</div>
     ${series.map(row => `<button class="rs-bar" data-action="${row.id ? 'open-report' : 'research-prior'}" data-id="${esc(row.id || selected)}" ${row.id === report.id ? 'disabled' : ''}>
       <span>${esc(row.period)}${row.id ? '' : '<small> · 比较列</small>'}</span><span class="rs-track"><i class="${row.value < 0 ? 'rs-loss' : ''}" style="width:${Math.abs(row.value || 0) / max * 100}%"></i></span><strong>${researchAmount(row)}</strong></button>`).join('')}
-    <p>${missing ? '同口径数据不足两期，暂不判断趋势。' : '条长表示绝对值，负值单独标色。'}${priorInReport ? '比较列来自本期报告披露的上年同期数，点击核对原文。' : ''}${interim ? '只比较历年同期累计，不混入单季。' : ''}</p>
+    <p>${missing ? '同口径数据不足两期，暂不判断趋势。' : '条长表示绝对值，负值单独标色。'}${priorInReport ? '点击比较列核对上年同期金额来源。' : ''}${interim ? '只比较历年同期累计，不混入单季。' : ''}</p>
     <button class="rs-more" data-action="upload">补传同公司财报 ${icon('plus')}</button></section>`;
 }
 
@@ -407,7 +451,8 @@ function researchAction(action, id) {
       <p>${points.length >= 2 ? '趋势：' + points.map(point => {
         const label = esc(`${point.label} ${researchAmount(row, point.value)}`);
         return point.report ? `<button data-action="market-open" class="btn-text" data-id="${esc(point.report)}">${label} ↗</button>` : label;
-      }).join(' → ') : '同口径数值不足两期，不绘制趋势。'}</p>
+      }).join(' → ') : `${trendGap(report, row) || '同口径数值不足两期'}，不绘制趋势。`}</p>
+      ${row.comparisonSource ? '<p>上年同期金额取自同公司上年同期财报，已与本期披露同比核对，未按增幅倒推。</p>' : ''}
       ${id === 'margin' ? '<p>毛利率 =（营业收入 − 营业成本）÷ 营业收入。两期毛利率相减得到百分点变化。</p>' : ''}
       ${periodSources([...row.sources, ...(row.priorSources || [])], '核对原文') || '<p>暂无可定位的原文，不能把缺失值当作零。</p>'}</div>`);
   } else if (action === 'research-period') {

@@ -599,6 +599,45 @@ def supplement_quarter_comparisons(current, rows, totals, annuals):
             row['yoy_sources'] = references
 
 
+def missing_trend_bases(view):
+    if not view.get('code') or view['risky']:
+        return []
+    missing = []
+    for group, field in (('rows', 'yoy_previous'), ('cumulative', 'previous')):
+        for row in view[group]:
+            if (row['key'] in KEY_ROWS and row.get(field) is None and row.get('sources')
+                    and row.get('yoy_basis') == 'disclosed' and dec(row.get('yoy')) is not None
+                    and not row.get('yoy_na') and not row.get('note') and not row.get('derived')):
+                missing.append((group, row))
+    return missing
+
+
+def trend_bases(view, prior, *, official=None):
+    result = {'status': 'conflict', 'rows': {}, 'cumulative': {}}
+    if (not prior or prior.get('risky') or prior.get('code') != view['code'] or prior.get('year') != view['year'] - 1
+            or prior.get('quarter') != view['quarter'] or prior.get('half_year') != view['half_year']):
+        return result
+    for row in view['cumulative']:
+        peer = prior['cumulative'].get(row['key'])
+        if peer and row.get('previous') is not None and dec(peer['value']) != dec(row['previous']):
+            return result
+    result['status'] = 'checked'
+    for group, row in missing_trend_bases(view):
+        scope = 'direct' if group == 'rows' and view['quarter'] > 1 else 'cumulative'
+        peer = prior[scope].get(row['key'])
+        if not peer or not peer.get('sources'):
+            continue
+        amount = row['current'] if group == 'rows' else row['value']
+        if not matches_disclosed_change(amount, peer['value'], row['yoy']):
+            result['status'] = 'conflict'
+            continue
+        reference = peer['sources'][0]
+        if official:
+            reference = {'url': official['url'], 'year': prior['year'], 'page': reference['page']}
+        result[group][row['key']] = {'value': peer['value'], 'source': reference}
+    return result
+
+
 def assess(report, related, *, annuals=()):
     current = report.get("interim") or extract(report)
     if not current:
