@@ -265,7 +265,7 @@ function researchSummary(report) {
     ${researchSwitch(report, metrics)}<div class="rs-metrics">${metrics.map(row => researchMetricButton(report, row)).join('')}</div>
     <section class="rs-questions"><div class="rs-line"><h2>${questions.length === 3 ? '三个关键问题' : '本期关键问题'}</h2></div>
     ${questions.map((card, index) => `<details><summary><em>0${index + 1}</em>${esc(researchQuestions[card.id] || card.title)}</summary>
-      <div>${researchBasis(card)}</div></details>`).join('') || '<p>暂无带原文页码的判断，可以在下方查找相关披露。</p>'}</section>`;
+      <div>${researchBasis(card)}</div></details>`).join('') || '<p>暂无带原文页码的判断，可以在「原文与公告」查找相关披露。</p>'}</section>`;
 }
 
 function annualFigureDetails(report) {
@@ -392,7 +392,7 @@ function researchWorkspace() {
     <nav class="rs-tabs" aria-label="研究内容">${Object.entries(researchTabs).map(([key, title]) => `<button data-action="research-tab" data-id="${key}" aria-pressed="${desk.tab === key}">${title}</button>`).join('')}
     <button data-action="research-tab" data-id="deep" aria-pressed="${fullCheck}">完整核查</button></nav>
     ${report.synthetic && desk.tab !== 'deep' ? '<p class="rs-warning">合成演示 · 数字、公司和页码均为虚构。</p>' : ''}
-    <div class="rs-body">${panels[desk.tab](report)}</div>${fullCheck ? '' : researchAsk(desk)}</div>`;
+    <div class="rs-body">${panels[desk.tab](report)}</div>${fullCheck || report.interim_view ? '' : researchAsk(desk)}</div>`;
 }
 
 function researchAction(action, id) {
