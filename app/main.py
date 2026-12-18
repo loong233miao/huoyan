@@ -134,6 +134,7 @@ class ReviewRequest(BaseModel):
 
 class FilingQuestion(ReviewRequest):
     text: str = Field(min_length=2, max_length=500)
+    provider: Literal['agentarts', 'direct'] | None = None
 
 
 class PassageQuery(BaseModel):
@@ -617,7 +618,11 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     agentarts_gateway_verified = agentarts.configured and os.getenv('HUOYAN_AGENTARTS_GATEWAY_VERIFIED') == '1'
     analysis_model = agentarts if agentarts.configured else llm
     analysis_configured = agentarts.configured or llm.enabled
-    agentarts_questions = os.getenv('HUOYAN_AGENTARTS_QUESTIONS') == '1'
+    question_mode = os.getenv('HUOYAN_AGENTARTS_QUESTIONS')
+    if question_mode not in (None, '0', '1'):
+        raise ValueError('HUOYAN_AGENTARTS_QUESTIONS must be 0 or 1')
+    agentarts_questions = (agentarts.configured or bool(os.getenv('HUOYAN_AGENTARTS_URL'))) if question_mode is None else question_mode == '1'
+    question_provider = 'agentarts' if agentarts_questions else 'direct'
     question_configured = agentarts.configured if agentarts_questions else llm.enabled
     reviews = ReviewService()
     analysts = AnalystService()
@@ -698,7 +703,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
         interim_ai = report.pop('ai_interim', None)
         report['listing_risk'] = report_signals(report)
         report['question_model_configured'] = question_configured
-        report['question_model_provider'] = ('agentarts' if agentarts_questions else 'direct') if question_configured else None
+        report['question_model_provider'] = question_provider if question_configured else None
         info = dict((report.get('profile') or {}).get('company_brief', {}))
         report['company_brief'] = info
         if item := report.get("interim"):
@@ -985,6 +990,8 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             if agentarts_questions and model.model:
                 agentarts.connected = True
                 result.update(provider='agentarts', model=model.model)
+                if model.question_id:
+                    result['question_id'] = model.question_id
             return result
         except (HTTPError, OSError, ValueError, TypeError, KeyError, AttributeError, IndexError) as error:
             logging.getLogger(__name__).warning('Report question failed (%s)', type(error).__name__)
@@ -994,6 +1001,8 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
 
     @app.post('/api/reports/{rid}/question')
     def report_question(rid: str, body: FilingQuestion, store: Store = workspace):
+        if body.provider is not None and body.provider != question_provider:
+            raise HTTPException(409, '问答服务已切换，请刷新页面后重新确认。')
         return run_filing_question(store.get(rid), body.text, store)
 
     @app.post('/api/reports/{rid}/passages')

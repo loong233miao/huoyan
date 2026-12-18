@@ -343,12 +343,21 @@ function researchAnswers(desk) {
   return `${toggle}<div class="rs-answers" id="research-results" ${dock && desk.collapsed ? 'hidden' : ''}>${desk.results}</div>`;
 }
 
+function researchQuestionRoute(report, desk) {
+  if (!report.question_model_configured) return state.status?.ask === 'agentarts' ? 'AgentArts 未配置 · 仅查原文' : '仅查原文 · 未配置模型';
+  if (report.question_model_provider !== 'agentarts') return '模型直连 · 未经 AgentArts';
+  const status = desk.asking ? '正在分析' : desk.cloudStatus || (state.status?.agentarts_gateway_verified ? '网关已验证' : '待验证');
+  return `华为云 AgentArts · ${status}`;
+}
+
 function researchAsk(desk) {
   const dock = desk.tab === 'deep';
-  const model = dock && state.report.question_model_configured;
+  const model = state.report.question_model_configured;
   const answers = `<div class="rs-answer-host" aria-live="polite">${researchAnswers(desk)}</div>`;
-  return `<div class="rs-ask${dock ? ' rs-ask-dock' : ''}">${dock ? answers : ''}<form data-form="research"><label for="research-query">${icon('eye')} 问火眼</label>
-    <input id="research-query" name="query" maxlength="300" minlength="2" required autocomplete="off" value="${esc(desk.query)}" placeholder="${dock ? '想了解什么？' : '客户欠的钱拖了多久？'}">
+  return `<div class="rs-ask${dock ? ' rs-ask-dock' : ''}">${dock ? answers : ''}<form data-form="research">
+    <div class="rs-ask-heading"><label for="research-query">${icon('eye')} 问火眼</label>
+      <small id="research-route" role="status">${esc(researchQuestionRoute(state.report, desk))}</small></div>
+    <input id="research-query" name="query" aria-describedby="research-route" maxlength="300" minlength="2" required autocomplete="off" value="${esc(desk.query)}" placeholder="${dock ? '想了解什么？' : '客户欠的钱拖了多久？'}">
     <button type="submit" value="local" aria-label="在本报告里查原文">查原文${model ? '' : ' ' + icon('arrow')}</button>
     ${model ? `<button type="submit" value="model" ${desk.asking ? 'disabled' : ''}>AI 分析 ${icon('arrow')}</button>` : ''}</form>${dock ? '' : answers}</div>`;
 }
@@ -454,6 +463,8 @@ function updateResearchAnswers(desk) {
   const host = $('.rs-answer-host');
   if (!host) return;
   host.innerHTML = researchAnswers(desk);
+  const route = $('#research-route');
+  if (route) route.textContent = researchQuestionRoute(state.report, desk);
   const button = $('.rs-ask button[value="model"]');
   if (button) button.disabled = Boolean(desk.asking);
   if (desk.tab !== 'deep') host.scrollIntoView({block: 'nearest'});
@@ -476,10 +487,14 @@ async function researchSearch(form, model = false) {
     desk.results = '<p role="status">正在结合本期财报和原文分析…</p>';
     updateResearchAnswers(desk);
     try {
-      const result = await api(`/api/reports/${encodeURIComponent(report.id)}/question`, {method: 'POST', body: JSON.stringify({text: query, consent: true})});
+      const result = await api(`/api/reports/${encodeURIComponent(report.id)}/question`, {method: 'POST', body: JSON.stringify({text: query, consent: true, provider: report.question_model_provider})});
+      if (result.provider === 'agentarts') desk.cloudStatus = result.status === 'answered' ? '上次问答成功' : '已返回 · 证据不足';
+      else if (result.status === 'model_failed') desk.cloudStatus = '上次调用失败';
+      else if (result.status === 'not_configured') desk.cloudStatus = '待配置';
       desk.results = filingQuestionResult(result);
-    } catch {
-      desk.results = filingQuestionResult({status: 'model_failed'});
+    } catch (error) {
+      desk.cloudStatus = error.status === 409 ? '通道已变更' : '上次调用失败';
+      desk.results = filingQuestionResult({status: error.status === 409 ? 'route_changed' : 'model_failed'});
     } finally {
       activeFilingQuestions.delete(report);
       desk.asking = false;

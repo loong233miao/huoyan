@@ -115,11 +115,12 @@ function claimPanel() {
 }
 
 function filingQuestionResult(result) {
-  const notes = {model_failed: '调用模型功能暂时失效，本次未生成分析。', not_configured: '当前服务未配置提问模型。', busy: '模型请求较多，请稍后重试。'};
+  const notes = {model_failed: '调用模型功能暂时失效，本次未生成分析。', not_configured: '当前服务未配置提问模型。', busy: '模型请求较多，请稍后重试。', route_changed: '问答服务已切换，请刷新页面后重新确认。'};
   if (notes[result.status]) return `<div class="claim-result filing-answer" role="alert"><p>${notes[result.status]}</p></div>`;
   const analysis = (result.findings || []).filter(f => f.answer && f.source);
   const label = analysis.length ? 'AI 大模型分析' : '财报问答 · 证据不足';
-  const provider = result.status === 'answered' && result.provider === 'agentarts' ? ` · AgentArts${result.model ? ` · ${esc(result.model)}` : ''}` : '';
+  const receipt = /^[a-f0-9]{16}$/.test(result.question_id) ? ` · 核对编号 ${esc(result.question_id)}` : '';
+  const provider = result.status === 'answered' && result.provider === 'agentarts' ? ` · AgentArts${result.model ? ` · ${esc(result.model)}` : ''}${receipt}` : '';
   return `<section class="claim-result filing-answer"><span class="ledger-kicker">${label}${provider}</span><h3>${esc(result.question)}</h3>${analysis.length ? analysis.map(f => `<article><p>${esc(f.answer)}</p><blockquote>${esc(f.source.quote)}</blockquote>${periodSources([f.source], '查看原文')}</article>`).join('') : '<p>本次未生成有原文支持的模型分析。</p>'}${result.conclusion ? `<article><h4>可核实的事实</h4><p class="filing-answer-conclusion">${esc(result.conclusion)}</p>${periodSources(result.sources, '复算依据')}</article>` : ''}</section>`;
 }
 
@@ -147,13 +148,13 @@ async function submitFilingQuestion(form, text, model) {
   output.innerHTML = `<p class="filing-answer-loading" role="status">${model ? '正在查找财报原文并分析整句话…' : '正在对照财报数据…'}</p>`;
   try {
     const result = await api(`/api/reports/${encodeURIComponent(report.id)}/${model ? 'question' : 'claim'}`, {
-      method: 'POST', body: JSON.stringify(model ? {text, consent: true} : {text, rules_only: true}),
+      method: 'POST', body: JSON.stringify(model ? {text, consent: true, provider: report.question_model_provider} : {text, rules_only: true}),
     });
     if (state.report !== report) return;
     state.claim = model ? {kind: 'filing_question', result} : result;
     if (active()) output.innerHTML = claimResult(state.claim);
-  } catch {
-    if (model && state.report === report) state.claim = {kind: 'filing_question', result: {status: 'model_failed'}};
+  } catch (error) {
+    if (model && state.report === report) state.claim = {kind: 'filing_question', result: {status: error.status === 409 ? 'route_changed' : 'model_failed'}};
     if (!active()) return;
     output.innerHTML = model ? claimResult(state.claim) : '<p class="filing-answer-loading" role="alert">观点核对暂不可用，请稍后重试。</p>';
   } finally {

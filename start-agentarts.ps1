@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$CheckOnly,
-    [switch]$Questions,
+    [switch]$Questions = $true,
     [switch]$Background,
     [ValidateRange(1024,65535)]
     [int]$Port = 8767,

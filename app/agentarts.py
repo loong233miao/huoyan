@@ -138,10 +138,17 @@ class AgentArtsQuestion:
     def __init__(self, runtime, kind):
         self.runtime, self.kind = runtime, kind
         self.model = ''
+        self.question_id = None
 
     def chat(self, system, user, max_tokens=5000, timeout=None):
+        question_id = uuid4().hex[:16]
         data = self.runtime._invoke({'protocol': PROTOCOL, 'phase': 'question', 'report_kind': self.kind,
+                                     'question_id': question_id,
                                      'facts': json.loads(user), 'instructions': system, 'max_tokens': max_tokens},
                                     timeout or 65, uuid4().hex)
+        if 'question_id' in data:
+            if data['question_id'] != question_id:
+                raise ValueError('Mismatched AgentArts question receipt')
+            self.question_id = question_id
         text, self.model = _model_result(data)
         return text

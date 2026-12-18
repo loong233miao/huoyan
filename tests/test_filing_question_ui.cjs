@@ -53,17 +53,40 @@ async function checkDock() {
   const desk = {id:'sample', tab:'deep', query:''};
   Object.assign(ctx.state, {view:'workspace', research:desk, claimDraft:'独立草稿'});
   ctx.state.report.question_model_configured = true;
+  ctx.state.report.question_model_provider = 'agentarts';
+  ctx.state.status = {ask:'agentarts', agentarts_configured:true, agentarts_connected:true};
+  for (const tab of ['summary','numbers','history','sources','deep']) {
+    const bar = ctx.researchAsk({...desk, tab});
+    assert.match(bar, /华为云 AgentArts · 待验证/);
+    assert.match(bar, /value="local"[\s\S]*value="model"/);
+    assert.doesNotMatch(bar, /问答成功|网关已验证/);
+  }
+  ctx.state.status.agentarts_gateway_verified = true;
+  assert.match(ctx.researchAsk(desk), /AgentArts · 网关已验证/);
+  assert.match(ctx.researchQuestionRoute({question_model_configured:true, question_model_provider:'direct'}, desk), /模型直连 · 未经 AgentArts/);
+  assert.match(ctx.researchQuestionRoute({question_model_configured:false}, desk), /仅查原文/);
   ctx.$ = () => null;
-  ctx.confirm = () => false;
-  ctx.api = async (path, options) => { calls.push([path, JSON.parse(options.body)]); return ctx.q; };
+  ctx.confirm = message => { assert.match(message, /华为云 AgentArts/); return false; };
+  ctx.api = async (path, options) => {
+    calls.push([path, JSON.parse(options.body)]);
+    return {...ctx.q, provider:'agentarts', model:'cloud-model', question_id:'1234567890abcdef'};
+  };
   const form = {elements: {query: {value:'为什么？'}}};
   await ctx.researchSearch(form, true);
   assert.equal(calls.length, 0);
   ctx.confirm = () => true;
   await ctx.researchSearch(form, true);
-  assert.deepEqual(calls, [['/api/reports/sample/question',{text:'为什么？',consent:true}]]);
-  assert.match(desk.results, /AI 大模型分析/);
+  assert.deepEqual(calls, [['/api/reports/sample/question',{text:'为什么？',consent:true,provider:'agentarts'}]]);
+  assert.match(desk.results, /AI 大模型分析.*AgentArts · cloud-model.*核对编号.*1234567890abcdef/s);
+  assert.match(ctx.researchAsk(desk), /AgentArts · 上次问答成功/);
   assert.equal(ctx.state.claimDraft, '独立草稿');
+  ctx.api = async () => ({status:'model_failed'});
+  await ctx.researchSearch(form, true);
+  assert.match(ctx.researchAsk(desk), /AgentArts · 上次调用失败/);
+  assert.doesNotMatch(ctx.researchAsk(desk), /1234567890abcdef|上次问答成功/);
+  ctx.api = async () => ({status:'no_evidence', findings:[]});
+  await ctx.researchSearch(form, true);
+  assert.doesNotMatch(ctx.researchAsk(desk), /核对编号|上次问答成功/);
   ctx.api = async () => { ctx.state.report = {id:'another'};ctx.state.research = {id:'another',tab:'deep'};return ctx.q; };
   await ctx.researchSearch(form, true);
   assert.equal(ctx.state.research.results, undefined);
