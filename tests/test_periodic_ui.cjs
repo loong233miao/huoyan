@@ -31,10 +31,28 @@ assert.match(render(), /id="period-claim".*输入你的观点/s);
 ctx.state.report.interim_view.diagnosis = [{id: 'cash', title: '利润与现金', scope: '单季', detail: '每 1 元归母净利润对应 0.80 元经营现金流。', sources: [{report_id: 'report', page: 2, evidence_id: 'p2'}]}];
 assert.match(render(), /经营诊断.*0\.80 元经营现金流.*data-id="p2"/s);
 assert.doesNotMatch(render(), /id="period-products"|id="period-balance"/);
+for (const name of ['insights', 'tracking', 'research']) vm.runInContext(fs.readFileSync(`web/${name}.js`, 'utf8'), ctx);
+const figures = () => vm.runInContext('researchFigures(state.report)', ctx);
+const financial = figures();
+assert.doesNotMatch(financial, /data-id="deep"|利润现金调节表|class="period-report"/);
+assert.match(financial, /<summary>经营诊断.*0\.80 元经营现金流.*data-id="p2"/s);
+assert.match(financial, /<summary>单季明细.*单季同比.*paired-evidence.*data-id="p54"/s);
+assert.match(financial, /id="period-cumulative".*30%.*-2.00 个百分点/s);
+assert.doesNotMatch(financial, /id="period-products"|id="period-balance"|产品结构/);
+const period = ctx.state.report.interim_view;
+const product = {name: '设备甲', revenue: '300', margin: '30', report_id: 'report', evidence_id: 'p6', page: 6};
+period.product_reference = {period: '2026 年半年报', products: [product]};
+assert.match(figures(), /产品结构.*半年报参考.*不用于解释三季度单季变化.*设备甲.*data-id="p6"/s);
+delete period.product_reference;
+period.quarter = 1;
+assert.doesNotMatch(figures(), /period-cumulative/);
 ctx.state.report.interim_view.half_year = true;
 ctx.state.report.interim_view.quarter = 2;
 ctx.state.report.interim_view.rows = [];
 assert.match(render(), /<details[^>]+id="period-cumulative"[^>]+open/);
+period.products = [product];
+assert.match(figures(), /半年累计不是第二季度.*period-cumulative.*period-products.*设备甲/s);
+assert.doesNotMatch(figures(), /id="period-cumulative" open/);
 ctx.state.report.interim_view.ai = {model_configured: true, job: {status: 'idle'}};
 ctx.state.report.interim_view.reading = [{id: 'cash', title: '利润兑现与现金投入', notes: [], facts: [
   {key: 'cashflow', label: '经营现金流净额', current: '12.00', prior: '-3.00', delta: '15.00', qoq: null, unit: '元'}

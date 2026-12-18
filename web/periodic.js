@@ -122,16 +122,39 @@ function balancePanel(rows) {
   return `<details id="period-balance" class="period-section"><summary>期末资产与负债</summary><p class="subtle">资产负债表是时点数据：本期末对比上年末，不是单季环比。货币资金不一定都能自由支配。</p><div class="table-scroll" tabindex="0" role="region" aria-label="期末资产负债对比表"><table class="period-table period-balance-table"><thead><tr><th scope="col">指标</th><th scope="col">本期末</th><th scope="col">上年末</th><th scope="col">来源</th></tr></thead><tbody>${rows.map(row => `<tr><th scope="row">${esc(row.label)}</th><td>${esc(periodValue(row.value, row.unit))}</td><td>${esc(periodValue(row.previous, row.unit))}</td><td>${periodSources(row.sources, "原文")}</td></tr>`).join("")}</tbody></table></div></details>`;
 }
 
+function periodDiagnosisGrid(cards) {
+  return `<div class="period-diagnosis-grid">${cards.map((card, index) => `<article class="period-driver"><div class="period-diagnosis-kicker"><span>${String(index + 1).padStart(2, "0")}</span><span>${esc(card.scope)}</span></div><h3>${esc(card.title)}</h3><p class="period-diagnosis-detail">${esc(card.detail)}</p><details><summary>查看说明与原文</summary>${card.note ? `<p class="subtle">${esc(card.note)}</p>` : ""}${periodSources(card.sources, "原文依据")}</details></article>`).join("")}</div>`;
+}
+
 function periodDiagnosis(cards) {
   if (!cards?.length) return "";
-  return `<section class="period-section period-observations" id="period-diagnosis"><div class="mini-head"><h2>经营诊断</h2><span>按可比口径 · 有依据才下判断</span></div><div class="period-diagnosis-grid">${cards.map((card, i) => `<article class="period-driver"><div class="period-diagnosis-kicker"><span>${String(i + 1).padStart(2, "0")}</span><span>${esc(card.scope)}</span></div><h3>${esc(card.title)}</h3><p class="period-diagnosis-detail">${esc(card.detail)}</p><details><summary>查看说明与原文</summary>${card.note ? `<p class="subtle">${esc(card.note)}</p>` : ""}${periodSources(card.sources, "原文依据")}</details></article>`).join("")}</div></section>`;
+  return `<section class="period-section period-observations" id="period-diagnosis"><div class="mini-head"><h2>经营诊断</h2><span>按可比口径 · 有依据才下判断</span></div>${periodDiagnosisGrid(cards)}</section>`;
+}
+
+function periodSingleDetails(period, companions = '') {
+  const missing = period.missing || [];
+  const message = period.quarter === 1 ? '一季度暂不自动与上年第四季度配对；可先看单季同比。'
+    : !period.code ? '未从原文确认证券代码，暂不自动配对。'
+    : missing.length ? `补传同公司 ${period.year} 年${missing.map(quarter => quarter === 1 ? '一季报' : quarter === 2 ? '半年报' : '三季报').join('、')}后，重新打开本页补算可比数据。`
+    : period.rows.some(row => row.prior == null) || !period.rows.length ? '部分指标未取得可比数据，缺项不填零。' : '已配对本库同公司、同年相邻财报。';
+  return `<p class="subtle">${esc(message)}</p>${companions}${period.risky ? '<p class="period-warning">报告存在追溯调整或合并范围变化，暂停自动环比。</p>' : ''}${periodComparison(period)}
+    ${period.note ? `<p class="period-warning">${esc(period.note)}</p>` : ''}<details class="period-method"><summary>怎么算</summary><p>有单季披露优先用披露值，否则用本期累计减上期累计。毛利率和归母净利率按对应单季金额复算，不拿两个累计比率相减。归母净利率＝归母净利润 ÷ 营业收入。自由现金流估算＝经营现金流净额 − 购建固定资产、无形资产和其他长期资产支付的现金。基期不为正时只显示可比金额差，不算环比百分比。</p></details>`;
+}
+
+function periodCumulative(period, expanded = false) {
+  if (!period.cumulative.length || period.quarter === 1) return '';
+  return `<details class="period-section" id="period-cumulative"${expanded ? ' open' : ''}><summary>年初至报告期末累计（非单季）</summary><div class="product-rows">${period.cumulative.map(row => `<div><b>${esc(row.label)}</b><span>${esc(periodValue(row.value, row.unit))}</span>${row.yoy != null ? `<span>同比 ${periodYoy(row)}</span>` : ''}${periodSources(row.sources, '累计')}</div>`).join('')}</div></details>`;
+}
+
+function periodProducts(period) {
+  const reference = period.product_reference;
+  return productMarginPanel(period.products, true, period.product_attribution) +
+    (reference ? productMarginPanel(reference.products, true, [], reference.period) : '');
 }
 
 function interimReportView() {
   const r = state.report, d = r.interim_view;
   const title = r.disclosure?.name || r.interim?.name || r.name;
-  const missing = d.quarter === 1 ? "一季度暂不自动与上年第四季度配对；可先看单季同比。" : !d.code ? "未从原文确认证券代码，暂不自动配对。" : d.missing.length ? `补传同公司 ${d.year} 年${d.missing.map(q => q === 1 ? "一季报" : q === 2 ? "半年报" : "三季报").join("、")}后，重新打开本页补算可比数据。` : d.rows.some(row => row.prior == null) || !d.rows.length ? "部分指标未取得可比数据，缺项不填零。" : "已配对本库同公司、同年相邻财报。";
-  const cumulative = d.cumulative.length && d.quarter > 1 ? `<details class="period-section" id="period-cumulative"${!d.rows.length ? " open" : ""}><summary>年初至报告期末累计（非单季）</summary><div class="product-rows">${d.cumulative.map(row => `<div><b>${esc(row.label)}</b><span>${esc(periodValue(row.value, row.unit))}</span>${row.yoy != null ? `<span>同比 ${periodYoy(row)}</span>` : ""}${periodSources(row.sources, "累计")}</div>`).join("")}</div></details>` : "";
   const links = [["period-guide", "速读顺序", true], ["company-overview", "公司简介", !r.synthetic && !!r.company_brief], ["listing-risk", "上市风险", !r.synthetic && !!r.listing_risk], ["period-overview", "概览", d.rows.length || d.cumulative.length], ["period-ai", "AI 研判", d.reading?.length && !!d.ai], ["period-diagnosis", "经营诊断", d.diagnosis?.length], ["period-margin-check", "毛利分析", d.margin_check?.length], ["period-claim", "观点验真", true], ["period-reading", "本期看点", d.reading?.length || d.insights.length],
     ["period-single", "单季明细", true], ["period-cumulative", "累计", d.quarter > 1 && d.cumulative.length],
     ["period-products", "产品结构", d.products?.length], ["period-product-reference", "半年报产品参考", d.product_reference?.products.length], ["period-balance", "期末资产", d.balance?.length], ["period-source", "原文", true]];
@@ -140,7 +163,6 @@ function interimReportView() {
     ${scanPanel(r)}${readingGuide(r)}${periodOverview(d)}${r.company_brief ? companyOverview(r) : ''}${r.listing_risk ? listingRiskPanel(r) : ''}${periodAiPanel(d)}${marginCheckPanel(d.margin_check)}${periodDiagnosis(d.diagnosis)}
     <section id="period-claim" aria-label="观点验真">${claimPanel()}</section>
     ${d.reading?.length ? periodReading(d) : d.insights.length ? `<section class="period-section period-observations" id="period-reading"><h2>这一期值得留意</h2><ul class="period-insights">${d.insights.map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>` : ''}
-    <section class="period-section" id="period-single"><div class="mini-head"><h2>单季表现</h2><span>比率差值用百分点</span></div><p class="subtle">${esc(missing)}</p>${periodCompanions(d)}${d.risky ? '<p class="period-warning">报告存在追溯调整或合并范围变化，暂停自动环比。</p>' : ""}${periodComparison(d)}
-    ${d.note ? `<p class="period-warning">${esc(d.note)}</p>` : ""}<details class="period-method"><summary>怎么算</summary><p>有单季披露优先用披露值，否则用本期累计减上期累计。毛利率和归母净利率按对应单季金额复算，不拿两个累计比率相减。归母净利率＝归母净利润 ÷ 营业收入。自由现金流估算＝经营现金流净额 − 购建固定资产、无形资产和其他长期资产支付的现金。基期不为正时只显示可比金额差，不算环比百分比。</p></details></section>
-    ${cumulative}${productMarginPanel(d.products, true, d.product_attribution)}${d.product_reference ? productMarginPanel(d.product_reference.products, true, [], d.product_reference.period) : ''}${balancePanel(d.balance)}<details class="period-section" id="period-source"><summary>在原文中搜索</summary>${evidencePanel()}</details></div>`;
+    <section class="period-section" id="period-single"><div class="mini-head"><h2>单季表现</h2><span>比率差值用百分点</span></div>${periodSingleDetails(d, periodCompanions(d))}</section>
+    ${periodCumulative(d, !d.rows.length)}${periodProducts(d)}${balancePanel(d.balance)}<details class="period-section" id="period-source"><summary>在原文中搜索</summary>${evidencePanel()}</details></div>`;
 }

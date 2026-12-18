@@ -282,6 +282,19 @@ function annualFigureDetails(report) {
       ${financialBridgeTable(bridge)}</details></div>`;
 }
 
+function interimFigureDetails(period) {
+  const cards = period.diagnosis || [];
+  const products = periodProducts(period);
+  return `${periodCompanions(period)}<div class="rs-financial-details rs-interim-details">
+    <details class="period-section" id="period-diagnosis"><summary>经营诊断<small>${cards.length ? `${cards.length} 项 · 查看依据` : '暂无诊断'}</small></summary>
+      ${cards.length ? periodDiagnosisGrid(cards) : '<p class="subtle">本期可核对的数据不足，暂不判断。</p>'}</details>
+    <details class="period-section" id="period-single"><summary>单季明细<small>${period.rows.length ? `第 ${period.quarter} 季度 · ${period.rows.length} 项指标` : '暂无单季数据'}</small></summary>
+      ${periodSingleDetails(period)}</details>
+    ${periodCumulative(period)}
+    ${products ? `<details><summary>产品结构<small>${period.products?.length ? '收入与毛利率' : '半年报参考'}</small></summary>${products}</details>` : ''}
+    ${balancePanel(period.balance)}</div>`;
+}
+
 function researchFigures(report) {
   const rows = researchMetrics(report);
   const interim = report.interim_view;
@@ -290,8 +303,7 @@ function researchFigures(report) {
     <tbody>${rows.map(row => `<tr><td><button class="rs-more" data-action="research-metric" data-id="${row.key}">${row.label}</button></td>
       <td>${researchAmount(row)}</td><td>${researchAmount(row, row.previous)}</td><td>${researchDelta(row)}</td></tr>`).join('')}</tbody></table></div>
     <p>${interim?.risky ? '本期存在口径变化，暂不计算同比。' : '未取得可比金额时保留空缺。毛利率的变动以百分点表示。'}</p>
-    ${interim ? `${periodCompanions(interim)}${balancePanel(interim.balance)}
-      <button class="rs-more" data-action="research-tab" data-id="deep">查看单季、累计与产品结构 ${icon('arrow')}</button>` : annualFigureDetails(report)}</section>`;
+    ${interim ? interimFigureDetails(interim) : annualFigureDetails(report)}</section>`;
 }
 
 function researchTrends(report, selected) {
