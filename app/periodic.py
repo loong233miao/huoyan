@@ -7,7 +7,7 @@ from app.automatic import AMOUNT, compact_with_positions
 from app.core import UNITS
 from app.profile import IDENTITY_LABEL, IDENTITY_REVERSED, IDENTITY_TABLE, profile
 
-VERSION = "interim-v10"
+VERSION = "interim-v11"
 TITLES = {"一": 1, "二": 2, "三": 3, "四": 4}
 LABELS = {"revenue": "营业收入", "profit": "归母净利润", "cashflow": "经营现金流净额",
           "deducted_profit": "扣非归母净利润",
@@ -17,8 +17,12 @@ KEY_ROWS = {"revenue": "营业收入", "profit": "归属于上市公司股东的
             "deducted_profit": "归属于上市公司股东的扣除非经常性损益的净利润",
             "cashflow": "经营活动产生的现金流量净额"}
 EMPTY = r"(?:[-—–－]{1,2}|不适用)"
-CELL = rf"(?:{AMOUNT}|{EMPTY})"
-PCT = rf"(?:{AMOUNT}\s*[%％]|{EMPTY})"
+PERIOD_AMOUNT = r"(?:[-+−]\s*)?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?"
+PERIOD_UNITS = UNITS | {"千元": Decimal(1000), "百万元": Decimal(1_000_000)}
+UNIT_NAME = "|".join(sorted(PERIOD_UNITS, key=len, reverse=True))
+CELL = rf"(?:{PERIOD_AMOUNT}|{EMPTY})"
+PCT = rf"(?:{PERIOD_AMOUNT}\s*[%％]|{EMPTY})"
+HEADER_PCT = rf"(?:{PERIOD_AMOUNT}(?:\s*[%％])?|{EMPTY})"
 PERIOD = re.compile(r"(20\d{2})年?(?:第?([一二三四1234])季度报告|半年度报告|半年报|第?([一二三四1234])季报)")
 PCT_HEAD = r"(?:增减(?:变动幅度)?|变动幅度)(?:[（(][%％][）)])?"
 HEAD_PAIR = re.compile(rf"本报告期(?:[（(]1[-—–－至]6月[）)])?上年同期本报告期比上年同期{PCT_HEAD}")
@@ -32,10 +36,8 @@ MERGER_PROFIT = re.compile(rf"本期发生同一控制下企业合并的[^。]{{
 STATEMENT_HEAD = re.compile(r"(?m)^[ \t]*(?:[\d一二三四五六七八九十]+[、.．][ \t]*)?(?:(合并|母公司)(年初(?:到|至)报告期末|本报告期)?(利润表|现金流量表|资产负债表|所有者权益变动表)|财务报表附注)[ \t]*(?=\n|$)")
 BALANCE_LABELS = {"assets": "资产总计", "liabilities": "负债合计", "money": "货币资金", "receivables": "应收账款", "inventory": "存货", "equity": "归母净资产"}
 CAPEX_LABEL = "购建固定资产、无形资产和其他长期资产支付的现金"
-REPORT_UNIT = re.compile(r"单位[:：](?:人民币)?(亿元|万元|元)(?:币种[:：]人民币)?(?=项目|本报告期|审计类型|主要会计数据|$)")
+REPORT_UNIT = re.compile(rf"单位[:：](?:人民币)?({UNIT_NAME})(?:币种[:：]人民币)?(?=项目|本报告期|审计类型|主要会计数据|$)")
 COVER_ID = re.compile(r"(?m)^[ \t]*(?:证券|股票)代码[:：][ \t]*([036489]\d{5})[ \t]+(?:证券|股票)简称[:：][ \t]*([*＊\w·]{2,16})[ \t]*(?=\n|$)")
-DATED_AMOUNT = r"(?:[-−]\s*)?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?"
-DATED_UNITS = UNITS | {"百万元": Decimal(1_000_000)}
 
 
 def text_evidence(report):
@@ -132,7 +134,7 @@ def key_data(report, pages, period):
                 continue
             unit = REPORT_UNIT.search(t[head.end():table.start()+8])
             unit = unit[1] if unit else None
-            pct = rf"(?:{AMOUNT}(?:\s*[%％])?|{EMPTY})" if unit and re.search(r"[（(][%％][）)]", table[0]) else PCT
+            pct = HEADER_PCT if unit and re.search(r"[（(][%％][）)]", table[0]) else PCT
             style = (bool(both), bool(restated and not both), unit, pct)
             table_page = e["page"]
             start = table.end()
@@ -149,7 +151,7 @@ def key_data(report, pages, period):
         patterns = (CELL, pct, CELL, pct) if both else (CELL, CELL, CELL, pct) if restated else (CELL, CELL, pct)
         cells = r"\s*" + r"\s+".join(f"({p})" for p in patterns) + r"[ \t\r]*(?=\n|$)"
         for key, label in KEY_ROWS.items():
-            for row in re.finditer(re.escape(label) + r"(?:[（(](元|万元|亿元)[）)])?", t[start:end]):
+            for row in re.finditer(re.escape(label) + rf"(?:[（(](?:人民币)?({UNIT_NAME})[）)])?", t[start:end]):
                 row_unit = row[1] or unit
                 if not row_unit:
                     continue
@@ -163,7 +165,7 @@ def key_data(report, pages, period):
                 src = source(report, e, raw[left:offset + parsed.end()])
                 vals = [dec(cell) for cell in parsed.groups()]
                 na = lambda i: re.sub(r'\s+', '', parsed.groups()[i]) == '不适用'
-                factor = UNITS[row_unit]
+                factor = PERIOD_UNITS[row_unit]
                 money = lambda i: vals[i] * factor if vals[i] is not None else None
                 if both and period["quarter"] > 1 and not period["half_year"]:
                     collect(direct, key, money(0), src, vals[1], yoy_na=na(1))
@@ -195,15 +197,14 @@ def dated_key_data(report, e, text, positions, start, period, direct, cumulative
     raw = e["text"]
     origin = positions[header.end()-1] + 1
     block = re.split(r"基本每股收益|非经常性损益项目", raw[origin:], maxsplit=1)[0]
-    amt = rf"(?:{DATED_AMOUNT}|{EMPTY})"
-    pct = rf"(?:{DATED_AMOUNT}|[（(]\d+(?:\.\d+)?[）)]|{EMPTY})(?:[%％])?"
-    cells = r"\s+".join(rf"({part})" for part in (amt, amt, pct) * (2 if q == 3 else 1))
+    pct = rf"(?:{PERIOD_AMOUNT}|[（(]\d+(?:\.\d+)?[）)]|{EMPTY})(?:[%％])?"
+    cells = r"\s+".join(rf"({part})" for part in (CELL, CELL, pct) * (2 if q == 3 else 1))
     for key, label in KEY_ROWS.items():
         names = (label, "归属于母公司股东的净利润") if key == "profit" else (label,)
         label_expr = "|".join(r"\s*".join(map(re.escape, name)) for name in names)
-        for row in re.finditer(rf"(?m)^[ \t]*(?:{label_expr})\s*[（(]人民币(百万元|亿元|万元|元)[）)]\s+{cells}[ \t\r]*$", block):
+        for row in re.finditer(rf"(?m)^[ \t]*(?:{label_expr})\s*[（(]人民币({UNIT_NAME})[）)]\s+{cells}[ \t\r]*$", block):
             src = source(report, e, row[0])
-            factor = DATED_UNITS[row[1]]
+            factor = PERIOD_UNITS[row[1]]
             vals = [dec(cell) for cell in row.groups()[1:]]
             for offset, target in ((0, direct), (3, cumulative)) if q == 3 else ((0, cumulative),):
                 value, prior, yoy = vals[offset:offset+3]
@@ -262,14 +263,14 @@ def statement_pairs(report, pages, period):
                     date_ok = context["marker"] or period["half_year"] or period["quarter"] == 1 or re.search(rf"{y}年{span}|{year_cols}", head)
                 if not (unit and cols and date_ok) or re.search(r"调整前|调整后|重述", head[:cols.end()]):
                     continue
-                context["unit"] = UNITS[unit[1]]
+                context["unit"] = PERIOD_UNITS[unit[1]]
             for key, label in fields[kind].items():
                 words = r"\s*".join(map(re.escape, label))
                 if key == 'profit':
                     prefix = r'(?:1[.．、]\s*)?'
                     loss = r'(?:\s*[（(]净亏损以[“"「]?[-−－][”"」]?号填列[）)])?'
                     words = prefix + words + loss
-                for row in re.finditer(rf"(?m)^[ \t]*(?:(?:其中|减)[:：][ \t]*)?{words}[ \t]+({AMOUNT})[ \t]+({AMOUNT})[ \t\r]*$", part):
+                for row in re.finditer(rf"(?m)^[ \t]*(?:(?:其中|减)[:：][ \t]*)?{words}[ \t]+({PERIOD_AMOUNT})[ \t]+({PERIOD_AMOUNT})[ \t\r]*$", part):
                     c, p = (dec(row[n]) * context["unit"] for n in (1, 2))
                     collect(context["rows"], key, c, source(report, e, row[0]), previous=p)
     return [(table["kind"], unique(table["rows"])) for table in tables]
@@ -290,7 +291,8 @@ def matches_disclosed_change(value, previous, yoy):
 def balance_anchor(report, pages, key="assets"):
     candidates = {}
     unit = None
-    label = "总资产" if key == "assets" else r"归属于(?:上市公司|母公司)股东\s*的(?:所有者权益|净资产)"
+    names = ['总资产'] if key == 'assets' else [f'归属于{company}股东的{field}' for company in ('上市公司', '母公司') for field in ('所有者权益', '净资产')]
+    label = '(?:' + '|'.join(r'\s*'.join(name) for name in names) + ')'
     for e in pages[:24]:
         raw = e["text"]
         t, pos = compact_with_positions(raw)
@@ -300,10 +302,10 @@ def balance_anchor(report, pages, key="assets"):
         if not head or FOREIGN.search(t[:head.start()]):
             continue
         start = pos[head.end()-1] + 1
-        pct = rf"(?:{AMOUNT}(?:\s*[%％])?|{EMPTY})" if unit and re.search(r"[（(][%％][）)]", head[0]) else PCT
-        row = re.search(rf"(?m)^[ \t]*{label}(?:[（(](元|万元|亿元)[）)])?\s+({AMOUNT})\s+({AMOUNT})\s+{pct}[ \t\r]*$", raw[start:start + 400])
+        pct = HEADER_PCT if unit and re.search(r"[（(][%％][）)]", head[0]) else PCT
+        row = re.search(rf"(?m)^[ \t]*{label}(?:[（(](?:人民币)?({UNIT_NAME})[）)])?\s+({PERIOD_AMOUNT})\s+({PERIOD_AMOUNT})\s+{pct}[ \t\r]*$", raw[start:start + 400])
         if row and (row[1] or unit):
-            factor = UNITS[row[1] or unit]
+            factor = PERIOD_UNITS[row[1] or unit]
             collect(candidates, key, dec(row[2]) * factor, source(report, e, row[0]), previous=dec(row[3]) * factor)
     return unique(candidates).get(key)
 

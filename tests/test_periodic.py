@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.periodic import assess, extract, product_signals
+from app.periodic import assess, extract, headline, product_signals
 
 
 def report(kind, table, rid='r1', code='002685'):
@@ -179,6 +179,45 @@ class PeriodicTest(unittest.TestCase):
         self.assertEqual((item['direct']['revenue']['value'], item['direct']['revenue']['yoy']), ('150000000.00', '-25.00'))
         self.assertEqual(item['cumulative']['profit']['previous'], '8000000.00')
         self.assertNotIn('cashflow', item['direct'])
+
+    def test_thousand_yuan_integer_amounts_and_header_percentages(self):
+        data = report('第三季度报告', '单位：千元 币种：人民币\n项目 本报告期 本报告期比上年同期增减变动幅度(%) '
+                      '年初至报告期末 年初至报告期末比上年同期增减变动幅度(%)\n'
+                      '营业收入 1,205 20.5 3,300 10\n归属于上市公司股东的净\n利润 125 25 225 12.5\n'
+                      '归属于上市公司股东的扣\n除非经常性损益的净利润 110 10 210 5\n'
+                      '经营活动产生的现金流量\n净额 不适用 不适用 240 20.0\n基本每股收益')
+        data['evidence'].append({'id': 'p3', 'page': 3, 'text': '本报告期末 上年度末 本报告期末比上年度末增减变动幅度(%)\n'
+                                 '总资产 6,600 6,000 10\n归属于上市公司股东的所\n有者权益 3,300 3,000 10\n'
+                                 '合并资产负债表\n单位：千元 币种：人民币 审计类型：未经审计\n项目 2026年9月30日 2025年12月31日\n'
+                                 '存货 800 600\n资产总计 6,600 6,000\n负债合计 3,300 3,000\n'
+                                 '合并利润表\n单位：千元 币种：人民币\n项目 2026年前三季度（1-9月） 2025年前三季度（1-9月）\n'
+                                 '其中：营业收入 3,300 3,000\n其中：营业成本 2,000 1,800\n'
+                                 '1.归属于母公司股东的净利润\n（净亏损以“-”号填列） 225 200\n'
+                                 '合并现金流量表\n单位：千元 币种：人民币\n项目 2026年1—9月 2025年1—9月\n'
+                                 '经营活动产生的现金流量净额 240 200\n购建固定资产、无形资产和其他长期资产支付的现金 50 40'})
+        period = extract(data)
+        self.assertEqual(headline(period), {'basis': '单季', 'revenue': '1205000.00', 'revenue_yoy': '20.50', 'profit_yoy': '25.00'})
+        self.assertNotIn('cashflow', period['direct'])
+        self.assertEqual(period['direct']['deducted_profit']['value'], '110000.00')
+        total = period['cumulative']
+        self.assertEqual(total['revenue']['previous'], '3000000.00')
+        self.assertEqual(total['profit']['previous'], '200000.00')
+        self.assertEqual([src['page'] for src in total['profit']['sources']], [2, 3])
+        self.assertEqual(total['cashflow']['value'], '240000.00')
+        self.assertEqual(total['capex']['value'], '50000.00')
+        self.assertEqual(period['balance']['inventory']['previous'], '600000.00')
+        self.assertEqual(period['balance']['equity']['value'], '3300000.00')
+
+    def test_compact_amounts_require_valid_unit_currency_and_grouping(self):
+        table = '单位：千元 币种：人民币\n项目 本报告期 上年同期 本报告期比上年同期增减(%)\n营业收入 1,200 1,000 20.0'
+        for bad in (table.replace('人民币', '美元'), table.replace('千元', '千美元'), table.replace('1,200', '1,20'),
+                    table.replace('1,200', '1.200'), table.replace('1,200', '1,200 10'), table.replace('(%)', '')):
+            with self.subTest(table=bad):
+                self.assertNotIn('revenue', extract(report('第一季度报告', bad))['cumulative'])
+        first = extract(report('第一季度报告', table))
+        self.assertEqual(headline(first)['revenue'], '1200000.00')
+        half = extract(report('半年度报告', table.replace('千元', '百万元')))
+        self.assertEqual(headline(half)['revenue'], '1200000000.00')
 
     def test_shanghai_table_unit_header_and_continuation(self):
         r = report('第三季度报告', '')
