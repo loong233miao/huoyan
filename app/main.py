@@ -708,14 +708,18 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
                 # Import has verified the legacy cover code against the issuer's catalog entry.
                 item = item | {"code": disclosure["code"]}
             related = store.related_interims(item)
-            view = assess_interim(report | {"interim": item}, related)
+            context = []
+            if item['code'] and len(info) < 3:
+                context = store.company_context(item['code'], item['year'] - 2)
+            elif item['code'] and item['quarter'] == 3 and not item['risky']:
+                context = store.company_context(item['code'], item['year'] - 1, annual_only=True)
+            view = assess_interim(report | {"interim": item}, related, annuals=context)
             if len(info) < 3 and item['code']:
                 def period_order(r):
                     i, p = r.get('interim') or {}, r.get('profile') or {}
                     return (int(i.get('year') or (p.get('year') or {}).get('value') or (r.get('disclosure') or {}).get('year') or 0),
                             i.get('quarter', 4))
-                context = sorted(store.company_context(item['code'], item['year'] - 2), key=period_order, reverse=True)
-                for source in context:
+                for source in sorted(context, key=period_order, reverse=True):
                     year, quarter = period_order(source)
                     if source['id'] == report['id'] or (year, quarter) > (item['year'], item['quarter']):
                         continue

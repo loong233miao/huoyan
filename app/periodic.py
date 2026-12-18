@@ -7,7 +7,7 @@ from app.automatic import AMOUNT, compact_with_positions
 from app.core import UNITS
 from app.profile import IDENTITY_LABEL, IDENTITY_REVERSED, IDENTITY_TABLE, profile
 
-VERSION = "interim-v9"
+VERSION = "interim-v10"
 TITLES = {"一": 1, "二": 2, "三": 3, "四": 4}
 LABELS = {"revenue": "营业收入", "profit": "归母净利润", "cashflow": "经营现金流净额",
           "deducted_profit": "扣非归母净利润",
@@ -214,7 +214,7 @@ def dated_key_data(report, e, text, positions, start, period, direct, cumulative
 def statement_pairs(report, pages, period):
     """Only read explicit two-column consolidated statements, including adjacent continuations."""
     tables = []
-    fields = {"利润表": {"revenue": KEY_ROWS["revenue"], "cost": LABELS["cost"]},
+    fields = {"利润表": {"revenue": KEY_ROWS["revenue"], "cost": LABELS["cost"], "profit": "归属于母公司股东的净利润"},
               "现金流量表": {"cashflow": KEY_ROWS["cashflow"], "capex": CAPEX_LABEL},
               "资产负债表": BALANCE_LABELS}
     context = None
@@ -265,6 +265,10 @@ def statement_pairs(report, pages, period):
                 context["unit"] = UNITS[unit[1]]
             for key, label in fields[kind].items():
                 words = r"\s*".join(map(re.escape, label))
+                if key == 'profit':
+                    prefix = r'(?:1[.．、]\s*)?'
+                    loss = r'(?:\s*[（(]净亏损以[“"「]?[-−－][”"」]?号填列[）)])?'
+                    words = prefix + words + loss
                 for row in re.finditer(rf"(?m)^[ \t]*(?:(?:其中|减)[:：][ \t]*)?{words}[ \t]+({AMOUNT})[ \t]+({AMOUNT})[ \t\r]*$", part):
                     c, p = (dec(row[n]) * context["unit"] for n in (1, 2))
                     collect(context["rows"], key, c, source(report, e, row[0]), previous=p)
@@ -274,6 +278,13 @@ def statement_pairs(report, pages, period):
 def amount_ties(item, anchor):
     return item and anchor and item["value"] == anchor["value"] and (
         anchor["previous"] is None or item["previous"] == anchor["previous"])
+
+
+def matches_disclosed_change(value, previous, yoy):
+    if yoy is None:
+        return True
+    base = dec(previous)
+    return bool(base) and abs((dec(value) - base) / abs(base) * 100 - dec(yoy)) <= Decimal('0.05')
 
 
 def balance_anchor(report, pages, key="assets"):
@@ -316,7 +327,12 @@ def extract(report):
         for k, v in items.items():
             (balance if kind == "资产负债表" else fund).setdefault(k, []).append(v)
     for key, value in unique(fund).items():
-        if key not in ("revenue", "cashflow") and (key != "capex" or min(dec(value["value"]), dec(value["previous"])) >= 0):
+        if key == 'profit':
+            anchor = cumulative.get(key)
+            if (not amount_ties(value, anchor) or anchor.get('yoy_na') or
+                    not matches_disclosed_change(value['value'], value['previous'], anchor['yoy'])):
+                continue
+        if key not in ("revenue", "cashflow", "profit") and (key != "capex" or min(dec(value["value"]), dec(value["previous"])) >= 0):
             cumulative[key] = value
         elif key in cumulative and cumulative[key]["previous"] is None:
             cumulative[key] = cumulative[key] | {"previous": value["previous"], "sources": cumulative[key]["sources"] + value["sources"]}
@@ -517,7 +533,57 @@ def reading_cards(rows, cumulative, products, risky, quarter):
     return out
 
 
-def assess(report, related):
+def annual_quarter_amounts(report, year):
+    facts = {fact['id']: fact for fact in (report.get('diagnosis') or {}).get('facts', [])
+             if fact.get('period') == f'{year}年度' and fact.get('status') == 'consistent' and fact.get('unit') in UNITS}
+    header = r'分季度主要财务指标单位[:：](?:人民币)?(亿元|万元|元)(?:项目)?第一季度第二季度第三季度第四季度'
+    cells = r'[ \t]+'.join([rf'({AMOUNT})'] * 4)
+    for page in text_evidence(report)[:24]:
+        text, positions = compact_with_positions(page['text'])
+        match = re.search(header, text)
+        if not match:
+            continue
+        block = page['text'][positions[match.end() - 1] + 1:][:900]
+        for key in ('revenue', 'profit'):
+            fact = facts.get(key)
+            if not fact or dec(fact.get('current')) is None:
+                continue
+            label = r'\s*'.join(KEY_ROWS[key])
+            for row in re.finditer(rf'(?m)^[ \t]*{label}[ \t]+{cells}[ \t\r]*$', block):
+                amounts = tuple(dec(cell) * UNITS[match[1]] for cell in row.groups())
+                if sum(amounts) == dec(fact['current']) * UNITS[fact['unit']]:
+                    yield key, amounts, source(report, page, row[0])
+
+
+def supplement_quarter_comparisons(current, rows, annuals):
+    if not current['code'] or current['risky'] or current['quarter'] != 3:
+        return
+    year = current['year'] - 1
+    candidates = {}
+    for report in annuals:
+        profile_data = report.get('profile') or {}
+        disclosure = report.get('disclosure') or {}
+        if (report.get('synthetic') or report.get('interim') or
+                (profile_data.get('code') or {}).get('value') != current['code'] or
+                str((profile_data.get('year') or {}).get('value')) != str(year) or
+                disclosure.get('code', current['code']) != current['code'] or str(disclosure.get('year', year)) != str(year)):
+            continue
+        for key, amounts, reference in annual_quarter_amounts(report, year):
+            candidates.setdefault(key, {}).setdefault(amounts, reference)
+    for row in rows:
+        options = candidates.get(row['key'], {})
+        if len(options) != 1 or row['yoy_previous'] is not None or row['note'] or row['yoy_basis'] != 'disclosed':
+            continue
+        amounts, reference = next(iter(options.items()))
+        cumulative = current['cumulative'].get(row['key'])
+        if (cumulative and not cumulative.get('yoy_na') and sum(amounts[:3]) == dec(cumulative['previous']) and
+                matches_disclosed_change(row['current'], amounts[2], row['yoy'])):
+            row['yoy_previous'] = fmt(amounts[2])
+            row['yoy_previous_sources'] = [reference]
+            row['yoy_sources'] = [reference]
+
+
+def assess(report, related, *, annuals=()):
     current = report.get("interim") or extract(report)
     if not current:
         return None
@@ -565,6 +631,8 @@ def assess(report, related):
         if direct:
             if direct.get('previous') is not None and direct['previous'] != previous:
                 return direct, previous is not None
+            if key == 'profit' and previous is not None and not matches_disclosed_change(direct['value'], previous, direct.get('yoy')):
+                return direct, True
             return direct | {"previous": direct.get('previous') or previous,
                              "yoy_sources": sources if previous is not None else []}, False
         return {"value": fmt(amount), "previous": previous, "sources": sources, "derived": True}, False
@@ -610,12 +678,13 @@ def assess(report, related):
             yoy, yoy_basis = None, None
         rows.append({"key": key, "label": label, "unit": "%" if margin else "元", "current": c["value"],
                      "prior": p["value"] if p else None, "qoq": fmt(change) if not (inconsistent or prior_inconsistent) else None,
-                     "yoy": yoy, "yoy_basis": yoy_basis, "yoy_sources": c.get('yoy_sources', []) if yoy_basis == 'calculated' else [],
+                     "yoy": yoy, "yoy_basis": yoy_basis, "yoy_sources": c.get('yoy_sources', []) if yoy_basis else [],
                      "yoy_previous": c.get('previous') if not (current['risky'] or inconsistent or c.get('yoy_na')) else None,
                      "yoy_previous_sources": c.get('yoy_sources', []),
                      "derived": c.get("derived", False), "sources": c["sources"],
                      "prior_sources": p["sources"] if p else [], "note": note,
                      "delta": fmt(diff) if not (inconsistent or prior_inconsistent) else None})
+    supplement_quarter_comparisons(current, rows, annuals)
     ytd = []
     cumulative = current["cumulative"]
     for key, label in LABELS.items():

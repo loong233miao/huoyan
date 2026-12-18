@@ -515,7 +515,7 @@ async function openPairedEvidence(rid, eid, trigger) {
   trigger.disabled = true;
   try {
     const source = await api(`/api/reports/${encodeURIComponent(rid)}/evidence/${encodeURIComponent(eid)}`);
-    if (active() && !modal.open) showReportEvidence(source, eid);
+    if (active() && modal.open === modal.contains(trigger)) showReportEvidence(source, eid);
   } catch (error) {
     if (active()) toast(error.userSafe ? error.message : "配对原文暂不可用。", true);
   } finally {
