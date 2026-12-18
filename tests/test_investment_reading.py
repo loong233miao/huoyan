@@ -52,6 +52,20 @@ class InvestmentReadingTest(unittest.TestCase):
         self.assertIn('合同尚未履行', out['sources'][0]['excerpt'])
         self.assertEqual(market.query.call_args.kwargs['max_pages'], 1)
 
+    def test_question_search_uses_company_not_question_and_omits_current_pdf(self):
+        from app.investment_context import recent_disclosures
+        market = Mock()
+        market.company.return_value = {'code': '300502', 'orgId': 'org1'}
+        rows = [{'orgId': 'org1', 'secCode': '300502', 'announcementTitle': title,
+                 'adjunctUrl': f'finalpage/2026-11-19/{num}.PDF'} for num, title in enumerate(['三季度报告', '业绩预告', '回购股份'])]
+        market.query.return_value = rows, True
+        current = report() | {'source_type': 'pdf', 'disclosure': {'code': '300502', 'url': 'https://static.cninfo.com.cn/finalpage/2026-11-19/0.PDF'}}
+        with patch('app.investment_context.announcement_excerpt', return_value=(2, '公司披露业绩情况')):
+            result = recent_disclosures(current, market, date(2026, 11, 22), question='我的私人问题：利润能持续增长吗')
+        self.assertNotIn('我的私人问题', str(market.mock_calls))
+        self.assertEqual([item['title'] for item in result['sources']], ['业绩预告', '回购股份'])
+        self.assertEqual(result['sources'][0]['page'], 2)
+
     def test_no_later_filing_request_without_material_signal(self):
         from app.investment_context import later_focus
 

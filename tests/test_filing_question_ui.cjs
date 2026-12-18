@@ -19,7 +19,15 @@ for (const interim of [undefined, {quarter: 3}, {quarter: 2, half_year: true}]) 
 ctx.q = {status: 'answered', question: '为什么？', conclusion: '同比下降 6.05 个百分点。', findings: [{answer: '成本变化 <b>', source: {quote: '原话<script>'}}], sources: []};
 const answer = vm.runInContext('filingQuestionResult(q)', ctx);
 assert.match(answer, /AI 大模型分析/);
-assert.match(vm.runInContext('filingQuestionResult({...q, provider:"agentarts"})', ctx), /AgentArts/);
+assert.match(vm.runInContext('filingQuestionResult({...q, provider:"agentarts"})', ctx), /由 AI 大模型通过华为云 AgentArts 生成/);
+assert.doesNotMatch(vm.runInContext('filingQuestionResult({...q, findings:[], provider:"agentarts"})', ctx), /AgentArts/);
+ctx.publicResult = {...ctx.q, provider:'direct', findings: [
+  {section:'核心判断',answer:'不能只看增速',source:{kind:'check',quote:'复算内容',scope:'单季',sources:[]}},
+  {section:'公告交叉验证',answer:'仍需区分时点',source:{kind:'announcement',date:'2026-10-27',page:2,title:'<测试>',quote:'公告摘录',url:'https://invalid.test/test.pdf'}}
+],research:{methods:['增长分析'],public:{status:'partial',sources:[{title:'业绩预告',date:'2026-10-27',url:'https://static.cninfo.com.cn/finalpage/2026-10-27/123456.pdf'}]}}};
+const research = vm.runInContext('filingQuestionResult(publicResult)',ctx);
+assert.match(research,/模型直连.*核心判断.*程序复算 · 单季.*公告交叉验证.*&lt;测试>.*文章方法库.*增长分析.*仅检索部分公告.*static.cninfo.com.cn/s);
+assert.doesNotMatch(research,/invalid.test|AgentArts/);
 assert.doesNotMatch(answer, /AgentArts/);
 assert.match(answer, /成本变化 &lt;b>/);
 assert.match(answer, /为什么？/);
@@ -43,7 +51,7 @@ assert.doesNotMatch(vm.runInContext('agentArtsPreviewHint()', ctx), /127\.0\.0\.
 ctx.state.status.agentarts_configured = true;
 assert.match(vm.runInContext('modeBadge()', ctx), /问答由 AgentArts 处理/);
 const overview = vm.runInContext('askResult({...q, provider: "agentarts", model: "gpt-6.2-sol"})', ctx);
-assert.match(overview, /AgentArts · gpt-6\.2-sol/);
+assert.match(overview, /AgentArts 生成.*gpt-6\.2-sol/);
 assert.match(overview, /data-action="evidence"/);
 assert.doesNotMatch(vm.runInContext('askResult({status:"model_failed", question:"问题"})', ctx), /AgentArts/);
 assert.doesNotMatch(vm.runInContext('askResult({status:"no_evidence", findings:[], provider:"agentarts", model:"gpt-6.2-sol"})', ctx), /AgentArts/);
@@ -76,8 +84,8 @@ async function checkDock() {
   assert.equal(calls.length, 0);
   ctx.confirm = () => true;
   await ctx.researchSearch(form, true);
-  assert.deepEqual(calls, [['/api/reports/sample/question',{text:'为什么？',consent:true,provider:'agentarts'}]]);
-  assert.match(desk.results, /AI 大模型分析.*AgentArts · cloud-model.*核对编号.*1234567890abcdef/s);
+  assert.deepEqual(calls, [['/api/reports/sample/question',{text:'为什么？',consent:true,research:true,provider:'agentarts'}]]);
+  assert.match(desk.results, /由 AI 大模型通过华为云 AgentArts 生成.*cloud-model.*核对编号.*1234567890abcdef/s);
   assert.match(ctx.researchAsk(desk), /AgentArts · 上次问答成功/);
   assert.equal(ctx.state.claimDraft, '独立草稿');
   ctx.api = async () => ({status:'model_failed'});

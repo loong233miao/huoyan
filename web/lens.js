@@ -103,31 +103,57 @@ function claimPanel() {
   const draft = state.claimDraft ?? "";
   const interim = state.report?.interim_view;
   const model = state.report?.question_model_configured;
-  const help = '可以直接提问或输入观点。模型结合财报原文和复算指标判断整句话，区分哪些有证据、哪些推不出来。' + (interim
+  const route = !model ? '未配置模型' : state.report.question_model_provider === 'agentarts' ? '华为云 AgentArts' : '模型直连 · 未经过 AgentArts';
+  const help = '先核对你的前提，再分析经营原因、反证和下期验证条件。确认后结合财报、可用的文章方法卡和巨潮资讯近 90 天公司公告。' + (interim
     ? `未注明时，${interim.half_year ? "半年报按半年累计" : "季报按单季"}，默认对比上年同期。`
     : '只想核对指标，用「仅规则核对」。');
   const actions = `<button class="btn btn-orange" type="submit" name="mode" value="model">${icon("eye")}调用模型分析</button><button class="btn" type="submit" name="mode" value="rules">仅规则核对</button>`;
   return `<div class="lens-wrap">
-    <section class="claim-hero"><div><span class="ledger-kicker">观点验真</span><h2>输入你的观点</h2><p>${help}</p></div>
+    <section class="claim-hero"><div><span class="ledger-kicker">观点验真 · ${route}</span><h2>输入你的观点</h2><p>${help}</p></div>
       <form class="claim-form" data-form="claim"><textarea name="text" maxlength="500" rows="3" placeholder="例：毛利率下降是哪个产品拖累的？" aria-label="输入你的观点或问题">${esc(draft)}</textarea><div class="claim-form-foot"><div class="claim-examples">${claimExamples().map((t, i) => `<button type="button" class="chip" title="${esc(t)}" data-action="claim-example" data-id="${i}">${esc(t.length > 16 ? t.slice(0, 16) + "…" : t)}</button>`).join("")}</div><div class="market-actions">${actions}</div></div>${model === false ? '<small class="subtle">此服务尚未配置大模型。</small>' : ''}</form></section>
     <div data-claim-output aria-live="polite">${c ? claimResult(c) : ''}</div>
   </div>`;
+}
+
+function filingResearch(research) {
+  if (!research) return '';
+  const {methods = [], public: coverage = {}, checks = []} = research;
+  const announcements = coverage.sources || [];
+  const status = {checked: '已检索', partial: '仅检索部分公告', unavailable: '联网失败，本次仅用本地材料', not_available: '缺少可核对的公司或 PDF，未联网检索'};
+  const inspected = announcements.filter(item => item.page).length;
+  return `<aside class="filing-research"><div><b>文章方法库</b> ${methods.length ? `检索到：${methods.map(esc).join('、')}` : '未匹配到可用方法卡'}</div>
+    <div><b>巨潮资讯</b> ${esc(status[coverage.status] || '未检索')}${coverage.since ? ` · ${esc(coverage.since)} 至 ${esc(coverage.as_of)}` : ''}
+    ${['checked','partial'].includes(coverage.status) ? ` · 筛出 ${announcements.length} 份公告，提取 ${inspected} 份正文片段` : ''}</div>
+    ${announcements.length ? `<details><summary>查看公开披露（标题不作为归因依据）</summary>${announcements.map(item => `<p>${esc(item.date)} · ${esc(item.title)} · ${item.page ? `摘录第 ${esc(item.page)} 页` : '仅标题'} ${marketLink(item.url)}</p>`).join('')}</details>` : ''}</aside>
+    ${checks.length ? `<section class="filing-checks"><h4>财报复算与判断边界 · 本地核对</h4>${checks.map(item => `<div><b>${esc(item.title)} · ${esc(item.scope)}</b><p>${esc(item.text)}</p>${item.limit ? `<p class="subtle">${esc(item.limit)}</p>` : ''}${periodSources(item.sources, '复算依据')}</div>`).join('')}</section>` : ''}`;
+}
+
+function filingParagraph(finding) {
+  const source = finding.source;
+  const announcement = source.kind === 'announcement';
+  const label = announcement ? `巨潮资讯 · ${esc(source.date)} · ${esc(source.title)} · 第 ${esc(source.page)} 页` : source.kind === 'check' ? `程序复算 · ${esc(source.scope)}` : `财报原文${source.page ? ` · 第 ${esc(source.page)} 页` : ''}`;
+  return `<article>${finding.section ? `<h4>${esc(finding.section)}</h4>` : ''}<p>${esc(finding.answer)}</p>
+    <details><summary>${label}</summary><blockquote>${esc(source.quote)}</blockquote>${announcement ? marketLink(source.url) : periodSources(source.sources || [source], source.kind === 'check' ? '复算依据' : '查看原文')}</details></article>`;
 }
 
 function filingQuestionResult(result) {
   const notes = {model_failed: '调用模型功能暂时失效，本次未生成分析。', not_configured: '当前服务未配置提问模型。', busy: '模型请求较多，请稍后重试。', route_changed: '问答服务已切换，请刷新页面后重新确认。'};
   if (notes[result.status]) return `<div class="claim-result filing-answer" role="alert"><p>${notes[result.status]}</p></div>`;
   const analysis = (result.findings || []).filter(f => f.answer && f.source);
-  const label = analysis.length ? 'AI 大模型分析' : '财报问答 · 证据不足';
-  const receipt = /^[a-f0-9]{16}$/.test(result.question_id) ? ` · 核对编号 ${esc(result.question_id)}` : '';
-  const provider = result.status === 'answered' && result.provider === 'agentarts' ? ` · AgentArts${result.model ? ` · ${esc(result.model)}` : ''}${receipt}` : '';
-  return `<section class="claim-result filing-answer"><span class="ledger-kicker">${label}${provider}</span><h3>${esc(result.question)}</h3>${analysis.length ? analysis.map(f => `<article><p>${esc(f.answer)}</p><blockquote>${esc(f.source.quote)}</blockquote>${periodSources([f.source], '查看原文')}</article>`).join('') : '<p>本次未生成有原文支持的模型分析。</p>'}${result.conclusion ? `<article><h4>可核实的事实</h4><p class="filing-answer-conclusion">${esc(result.conclusion)}</p>${periodSources(result.sources, '复算依据')}</article>` : ''}</section>`;
+  const answered = result.status === 'answered' && analysis.length;
+  const cloud = answered && result.provider === 'agentarts';
+  const label = !answered ? '财报问答 · 证据不足' : cloud ? '由 AI 大模型通过华为云 AgentArts 生成' : 'AI 大模型分析 · 模型直连';
+  const receipt = cloud && /^[a-f0-9]{16}$/.test(result.question_id) ? ` · 核对编号 ${esc(result.question_id)}` : '';
+  return `<section class="claim-result filing-answer"><header><strong class="filing-byline">${label}</strong>${answered && result.model ? ` · ${esc(result.model)}` : ''}${receipt}<h3>${esc(result.question)}</h3></header>
+    ${answered ? analysis.map(filingParagraph).join('') : '<p>本次未生成有原文支持的模型分析。</p>'}
+    ${result.conclusion ? `<article><h4>可核实的事实</h4><p class="filing-answer-conclusion">${esc(result.conclusion)}</p>${periodSources(result.sources, '复算依据')}</article>` : ''}
+    ${filingResearch(result.research)}</section>`;
 }
 
 const activeFilingQuestions = new WeakSet();
 function confirmFilingQuestion(report) {
   const target = report.question_model_provider === 'agentarts' ? '华为云 AgentArts 及其配置的模型' : '已配置的模型服务';
-  return confirm(`将发送这句话、相关财报指标和少量原文摘录给${target}，可能产生 API 费用。不发送整份文件。是否继续？`);
+  return confirm(`将按证券代码在巨潮资讯检索近 90 天同公司公告，不向搜索站点发送你的问题。将问题、相关指标、财报与公告摘录、匹配的文章方法摘要发送给${target}，可能产生 API 费用。不发送整份文件。是否继续？`);
 }
 
 async function submitFilingQuestion(form, text, model) {
@@ -145,10 +171,10 @@ async function submitFilingQuestion(form, text, model) {
   activeFilingQuestions.add(report);
   form.setAttribute('aria-busy', 'true');
   buttons.forEach(button => { button.disabled = true; });
-  output.innerHTML = `<p class="filing-answer-loading" role="status">${model ? '正在查找财报原文并分析整句话…' : '正在对照财报数据…'}</p>`;
+  output.innerHTML = `<p class="filing-answer-loading" role="status">${model ? '正在核对财报、检索方法卡和公开披露，分析判断与反证…' : '正在对照财报数据…'}</p>`;
   try {
     const result = await api(`/api/reports/${encodeURIComponent(report.id)}/${model ? 'question' : 'claim'}`, {
-      method: 'POST', body: JSON.stringify(model ? {text, consent: true, provider: report.question_model_provider} : {text, rules_only: true}),
+      method: 'POST', body: JSON.stringify(model ? {text, consent: true, research: true, provider: report.question_model_provider} : {text, rules_only: true}),
     });
     if (state.report !== report) return;
     state.claim = model ? {kind: 'filing_question', result} : result;

@@ -75,6 +75,16 @@
 .filing-answer blockquote{border-inline-start:2px solid var(--line);padding-inline-start:12px;color:var(--muted);font-size:var(--text-sm);white-space:pre-line}
 .filing-answer-conclusion{font-weight:650}
 .filing-answer-loading{padding:12px 0;color:var(--muted)}
+.filing-answer.claim-result{display:block;max-width:960px;margin:20px auto;line-height:1.75}
+.filing-answer header,.filing-answer details,.filing-research{font-size:var(--text-sm);color:var(--muted)}
+.filing-byline{color:var(--cinnabar);font-size:var(--text-md,16px)}
+.filing-answer h3{color:var(--ink);font-size:clamp(19px,2vw,24px);line-height:1.5}
+.filing-answer h4{margin:8px 0;font-size:17px;color:var(--ink)}
+.filing-answer article>p{line-height:1.95;white-space:pre-line}
+.filing-answer summary{cursor:pointer;overflow-wrap:anywhere}
+.filing-research,.filing-checks{border-top:1px solid var(--line);padding-top:16px;margin-top:18px}
+.filing-research b{margin-right:8px;color:var(--ink)}
+.filing-checks>div{margin-top:14px;font-size:var(--text-sm);padding-left:14px;border-left:2px solid var(--line)}
 .claim-examples{display:flex;flex-wrap:wrap;gap:6px}
 .chip{border:1px solid #e0e4d4;background:#f6f7ef;border-radius:999px;padding:4px 11px;font-size:var(--text-xs);color:#6f7c5e}.chip:hover{border-color:var(--orange);color:var(--orange)}
 .claim-placeholder{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}

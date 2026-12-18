@@ -476,7 +476,7 @@ async function researchSearch(form, model = false) {
     desk.results = '<p role="status">正在结合本期财报和原文分析…</p>';
     updateResearchAnswers(desk);
     try {
-      const result = await api(`/api/reports/${encodeURIComponent(report.id)}/question`, {method: 'POST', body: JSON.stringify({text: query, consent: true, provider: report.question_model_provider})});
+      const result = await api(`/api/reports/${encodeURIComponent(report.id)}/question`, {method: 'POST', body: JSON.stringify({text: query, consent: true, research: true, provider: report.question_model_provider})});
       if (result.provider === 'agentarts') desk.cloudStatus = result.status === 'answered' ? '上次问答成功' : '已返回 · 证据不足';
       else if (result.status === 'model_failed') desk.cloudStatus = '上次调用失败';
       else if (result.status === 'not_configured') desk.cloudStatus = '待配置';

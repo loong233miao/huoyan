@@ -54,6 +54,7 @@ from app.company_search import company_initials
 from app.listing_sources import ListingScreen
 from app.public_company import lookup_public_profile
 from app.report_question import answer_report, retrieve_question
+from app.question_research import question_research
 from app.reading_ranker import current_weights, topics_for
 from app.filing_verification import ORDER as FILING_ORDER, check_filing, filing_ref, identity, select_companion, select_filing
 from app.ocr import scan_pages, SCAN_LIMIT
@@ -135,6 +136,7 @@ class ReviewRequest(BaseModel):
 class FilingQuestion(ReviewRequest):
     text: str = Field(min_length=2, max_length=500)
     provider: Literal['agentarts', 'direct'] | None = None
+    research: bool = Field(default=False, strict=True)
 
 
 class PassageQuery(BaseModel):
@@ -970,7 +972,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             return {'kind': 'answer', 'answer': ask_question(report, body.text, prior, None if body.rules_only else llm)}
         return result
 
-    def run_filing_question(report, text, store):
+    def run_filing_question(report, text, store, *, research=False):
         text = text.strip()
         if len(text) < 2:
             raise HTTPException(422, '请输入完整的观点或问题。')
@@ -986,12 +988,16 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
         try:
             kind = 'interim' if report.get('interim') else 'annual'
             model = agentarts.for_question(kind) if agentarts_questions else llm
-            result = answer_report(readout(report, store), text, model)
-            if agentarts_questions and model.model:
+            def context(current, question):
+                return question_research(current, question, market, local=not guest_workspaces)
+            result = answer_report(readout(report, store), text, model, research=context if research else None)
+            if result['status'] == 'answered' and agentarts_questions and model.model:
                 agentarts.connected = True
                 result.update(provider='agentarts', model=model.model)
                 if model.question_id:
                     result['question_id'] = model.question_id
+            elif result['status'] == 'answered' and not agentarts_questions:
+                result.update(provider='direct', model=getattr(model, 'model', ''))
             return result
         except (HTTPError, OSError, ValueError, TypeError, KeyError, AttributeError, IndexError) as error:
             logging.getLogger(__name__).warning('Report question failed (%s)', type(error).__name__)
@@ -1003,7 +1009,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     def report_question(rid: str, body: FilingQuestion, store: Store = workspace):
         if body.provider is not None and body.provider != question_provider:
             raise HTTPException(409, '问答服务已切换，请刷新页面后重新确认。')
-        return run_filing_question(store.get(rid), body.text, store)
+        return run_filing_question(store.get(rid), body.text, store, research=body.research)
 
     @app.post('/api/reports/{rid}/passages')
     def report_passages(rid: str, body: PassageQuery, store: Store = workspace):

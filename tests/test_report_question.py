@@ -2,11 +2,12 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
 from app.report_question import answer_report, retrieve_question
+from app.question_research import checked_readings, question_research, reading_methods
 
 
 TEXT = '毛利率下降是因为哪个产品所以下降了呢'
@@ -34,6 +35,77 @@ class ReportQuestionTest(unittest.TestCase):
              'sources': [{'report_id': 'current', 'page': 7, 'evidence_id': 'p7'}]},
             {'scope': '前三季度累计同比', 'baseline': '30.89', 'margin': '27.92', 'change': '-2.97', 'contributors': []},
         ], 'product_reference': {'period': '2026 年半年报', 'products': [{'name': '产品甲'}]}}}
+
+    def test_growth_slowdown_needs_three_matching_annual_amounts(self):
+        fact = {'id': 'profit', 'label': '归母净利润', 'period': '2025年度', 'page': 4, 'evidence_id': 'p4',
+                'baseline': '表内比较期', 'current': '150', 'previous': '100', 'status': 'consistent',
+                'quote': '归母净利润 150 100 50.00% 40'}
+        report = {'id': 'annual', 'diagnosis': {'facts': [fact]}}
+        check = checked_readings(report, '利润增长，增速放缓？')[0]
+        self.assertIn('150.00% 变为本年的 50.00%，增速放缓', check['text'])
+        self.assertEqual(check['sources'][0]['page'], 4)
+        for invalid in ('150 100 50% 0', '150 100 60% 40', '170 100 50% 40', '150 100 50% (40)', '150 100 50%'):
+            fact['quote'] = invalid
+            self.assertEqual(checked_readings(report, '利润增速'), [])
+
+    def test_private_method_selection_and_guest_isolation(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('app.question_research.READING', Path(tmp)):
+            self.assertEqual(reading_methods({}, '回款'), [])
+            (Path(tmp) / '航哥逐篇研读.md').write_text('|01|回款质量|比较应收增速|留意账期变化|\n|02|煤电|观察现金|成本变化|', encoding='utf-8')
+            (Path(tmp) / '多来源方法卡.md').write_text('1. **现金判断** 示例作者 123456。区分应付账款与经营现金。关注付款节奏。', encoding='utf-8')
+            cards = reading_methods({}, '现金与回款')
+            self.assertEqual({card['title'] for card in cards}, {'现金判断', '回款质量'})
+            self.assertNotIn('示例作者', str(cards))
+            self.assertNotIn('123456', str(cards))
+            with patch('app.question_research.reading_methods') as read:
+                out = question_research(self.report, '回款', Mock(), local=False)
+                read.assert_not_called()
+                self.assertEqual(out['methods'], [])
+                self.assertEqual(out['public']['status'], 'not_available')
+
+    def test_research_references_distinguish_report_calculation_and_announcement(self):
+        check = {'id': 'c1', 'scope': '单季', 'title': '经营现金', 'text': '经营现金流净额实际增长了 10%。',
+                 'sources': [{'report_id': 'current', 'page': 2, 'evidence_id': 'p2'}]}
+        announcement = {'title': '业绩预告', 'date': '2026-10-28', 'id': 'a1', 'page': 2,
+                        'url': 'https://static.cninfo.com.cn/finalpage/2026-10-28/1234.pdf', 'excerpt': '后续订单交付仍存在不确定性。'}
+        research = Mock(return_value={'checks': [check], 'methods': [{'title': '资金去向', 'test': '私有方法摘要'}],
+                                      'public': {'status': 'partial', 'sources': [announcement, {'id': 'a2', 'title': '仅有标题'}]}})
+        def response(pack):
+            self.assertNotIn('sources', pack['checks'][0])
+            self.assertIn('私有方法摘要', str(pack['methods']))
+            item = pack['sources'][0]
+            return {'findings': [
+                {'section': '核心判断', 'answer': '报告显示收入增长。', 'source_id': item['id'], 'quote': item['text']},
+                {'section': '反证与替代解释', 'answer': '单期增长不足以判断行业周期。', 'source_id': item['id'], 'quote': item['text']},
+                {'section': '经营机制', 'answer': '经营现金增长 10%，还需要看回款。', 'source_id': 'c1', 'quote': check['text']},
+                {'answer': '交付风险还在。', 'source_id': 'a1', 'quote': announcement['excerpt']},
+                {'answer': '不得采用标题。', 'source_id': 'a2', 'quote': announcement['excerpt']},
+                {'answer': '回款增长 80%。', 'source_id': 'c1', 'quote': check['text']},
+                {'answer': '股价将下跌。', 'source_id': item['id'], 'quote': item['text']},
+            ]}
+        out = answer_report(self.report, '收入与利润增长能否持续', Model(response), research=research)
+        self.assertEqual(len(out['findings']), 4)
+        self.assertEqual(out['findings'][2]['source']['kind'], 'check')
+        self.assertEqual(out['findings'][3]['source']['url'], announcement['url'])
+        self.assertEqual(out['findings'][3]['source']['page'], 2)
+        self.assertNotIn('私有方法摘要', str(out))
+        self.assertNotIn('excerpt', str(out['research']))
+
+    def test_no_report_evidence_skips_research_and_model(self):
+        research, model = Mock(), Mock()
+        out = answer_report(self.report, '🧪🪁', model, research=research)
+        self.assertEqual(out['status'], 'no_evidence')
+        research.assert_not_called()
+        model.chat.assert_not_called()
+
+    def test_risky_view_keeps_only_current_amounts_and_no_cross_period_checks(self):
+        view = self.report['interim_view']
+        view.update(risky=True, rows=[{'label': '营业收入', 'unit': '元', 'current': 20, 'yoy': 50}],
+                    diagnosis=[{'title': '增长', 'detail': '同比增长', 'sources': [{'page': 2}]}])
+        model = Model(lambda pack: {'findings': []})
+        answer_report(self.report, '收入增长', model, research=lambda report, text: question_research(report, text, Mock(), local=False))
+        self.assertEqual(model.request['checks'], [])
+        self.assertNotIn('yoy', model.request['facts'][0])
 
     def test_scope_first_and_no_speculative_product_attribution(self):
         model = Model(lambda p: {'findings': [{'answer': '毛利率下滑是产品甲造成的。', 'source_id': 's1', 'quote': p['sources'][0]['text']}]})
@@ -98,10 +170,17 @@ class ReportQuestionTest(unittest.TestCase):
                 rid = client.post('/api/reports/upload', files={'file': ('report.txt', '本期营业成本上升，原材料价格有所波动。'.encode())}).json()['id']
                 url = f'/api/reports/{rid}/question'
                 self.assertEqual(client.post(url, json={'text': TEXT, 'consent': False}).status_code, 422)
+                self.assertEqual(client.post(url, json={'text': TEXT, 'consent': True, 'research': 'true'}).status_code, 422)
                 self.assertFalse(hasattr(model, 'request'))
                 result = client.post(url, json={'text': '营业成本为什么变了呢', 'consent': True}).json()
                 self.assertEqual(result['findings'][0]['source']['report_id'], rid)
                 self.assertEqual(model.request['question'], '营业成本为什么变了呢')
+                self.assertNotIn('methods', model.request)
+                with patch('app.question_research.reading_methods', return_value=[]), patch('app.question_research.recent_disclosures', return_value={'status':'unavailable','sources':[]}) as lookup:
+                    deep = client.post(url, json={'text': '营业成本为什么变了呢', 'consent': True, 'research': True}).json()
+                    self.assertEqual(deep['provider'], 'direct')
+                    self.assertEqual(deep['research']['public']['status'], 'unavailable')
+                    lookup.assert_called_once()
                 with patch.object(model, 'chat', side_effect=TimeoutError('raw provider message')):
                     response = client.post(url, json={'text': TEXT, 'consent': True}).json()
                 self.assertEqual(response, {'status': 'model_failed', 'question': TEXT})

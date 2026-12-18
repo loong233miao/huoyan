@@ -16,18 +16,29 @@ from app.periodic import dec
 MATERIAL = re.compile(r'重大合同|中标|订单|停产|复产|扩产|产能|重大诉讼|仲裁|重大资产|'
                       r'重组|业绩预告|业绩快报|风险警示|终止上市|对外担保|债务逾期|出口管制|监管措施|立案')
 EXCLUDE = re.compile(r'会议决议|会议通知|法律意见|独立财务顾问|核查意见')
+RESEARCH_DISCLOSURES = re.compile(r'投资者关系活动|业绩说明会|投资者交流|季度报告|半年度报告|年度报告|业绩预告|经营数据|项目进展|产能|投资建设|回购股份|应收账款|减值准备|问询函的回复')
 
 
-def announcement_excerpt(url):
-    """Read one bounded first-page excerpt from an already validated official PDF URL."""
+def announcement_excerpt(url, *, focus=None):
+    """Read a bounded excerpt from a validated official PDF, optionally scoring early pages."""
     try:
-        doc = PdfReader(BytesIO(fetch(url, 2 * 1024 * 1024)))
-        return re.sub(r'\s+', ' ', doc.pages[0].extract_text() or '').strip()[:650] if len(doc.pages) else ''
+        doc = PdfReader(BytesIO(fetch(url, (5 if focus else 2) * 1024 * 1024)))
+        if not focus:
+            return re.sub(r'\s+', ' ', doc.pages[0].extract_text() or '').strip()[:650] if len(doc.pages) else ''
+        best = None
+        for index in range(min(4, len(doc.pages))):
+            text = re.sub(r'\s+', ' ', doc.pages[index].extract_text() or '').strip()[:16000]
+            for start in range(0, len(text), 480):
+                excerpt = text[start:start + 650]
+                score = sum(term in excerpt for term in focus)
+                if score and (not best or score > best[0]):
+                    best = score, index + 1, excerpt
+        return best[1:] if best else None
     except (MarketUnavailable, PyPdfError, ValueError, OSError):
         return ''  # An excerpt is optional; the dated official title still has provenance.
 
 
-def recent_disclosures(report, market, today=None):
+def recent_disclosures(report, market, today=None, *, question=''):
     today = today or datetime.now(CHINA).date()
     result = {'as_of': today.isoformat(), 'status': 'not_available', 'sources': []}
     code, _, _ = identity(report)
@@ -39,19 +50,34 @@ def recent_disclosures(report, market, today=None):
         stock = market.company(code)
         if not stock:
             return result
-        rows, complete = market.query(stock, start, result['as_of'], max_pages=1)
+        rows, complete = market.query(stock, start, result['as_of'], max_pages=3 if question else 1)
     except MarketUnavailable:
         return result | {'status': 'unavailable'}
     sources = {}
     for raw in rows:
         row = disclosure_row(raw)
+        if row and question and (row['url'] == (report.get('disclosure') or {}).get('url') or '提示性公告' in row['title']):
+            continue
         if (row and belongs(raw, stock) and start <= row['date'] <= result['as_of']
-                and MATERIAL.search(row['title']) and not EXCLUDE.search(row['title'])):
+                and (MATERIAL.search(row['title']) or question and RESEARCH_DISCLOSURES.search(row['title']))
+                and not EXCLUDE.search(row['title'])):
             sid = 'a' + row['id']
             sources[sid] = {'id': sid, **{k: row[k] for k in ('title', 'date', 'url')}}
-    selected = sorted(sources.values(), key=lambda x: (x['date'], x['id']), reverse=True)[:6]
-    if selected and (excerpt := announcement_excerpt(selected[0]['url'])):
-        selected[0].update(excerpt=excerpt, page=1)
+    terms = set(re.findall(r'订单|产能|业绩|回购|应收|减值|投资|经营|合同|风险|诉讼|负债|担保|预告', question))
+    if re.search(r'收入|营收|利润|增速|周期|增长|现金|毛利', question):
+        terms.update(('季度报告', '年度报告', '业绩', '营业收入', '净利润', '经营活动', '毛利率'))
+    if question and not terms:
+        terms.update(('经营', '业绩', '风险'))
+    def priority(item):
+        hits = sum(term in item['title'] for term in terms)
+        return hits, item['date'], item['id']
+    selected = sorted(sources.values(), key=priority, reverse=True)[:6]
+    for item in selected[:2 if question else 1]:
+        if question:
+            if match := announcement_excerpt(item['url'], focus=terms):
+                item.update(excerpt=match[1], page=match[0])
+        elif excerpt := announcement_excerpt(item['url']):
+            item.update(excerpt=excerpt, page=1)
     return result | {'status': 'checked' if complete else 'partial', 'sources': selected}
 
 
