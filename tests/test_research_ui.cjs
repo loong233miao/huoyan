@@ -128,6 +128,12 @@ assert.doesNotMatch(marketAnswer + read('researchOpinion(state.report)'), /核�
 report.cycle_reading.questions.push({id:'profit_review', title:'复盘', detail:'核对上年判断', sources:[]});
 assert.match(read('researchCycleAnswer(state.report, "去年的判断兑现了吗？")'), /核对上年判断/);
 assert.match(read('researchOpinion(state.report)'), /research-basis/);
+report.cycle_reading.cross_check = '交叉结论<script>';
+assert.match(read('researchOpinion(state.report)'), /交叉核对.*交叉结论&lt;script>/);
+for (const [query, id] of [['净现比','cash_test'], ['应收增速','gap_receivables'], ['库存偏离','gap_inventory'], ['利润增量','profit_bridge']]) {
+  report.cycle_reading.questions.push({id, title: `核对-${id}`, detail:'分解', limit:'验证条件', sources:[]});
+  assert.match(read(`researchCycleAnswer(state.report, '${query}')`), new RegExp('核对-' + id));
+}
 delete report.cycle_reading;
 const earlier = {...report, id: 'earlier', disclosure: {code: '000001', year: 2024}};
 context.state.reports.push(earlier, {...earlier, id: 'duplicate'}, {...earlier, id: 'other', disclosure: {code: '000002', year: 2023}},

@@ -204,6 +204,10 @@ function researchCycleAnswer(report, query) {
     return '<div class="rs-local"><p>利润同比和市场预期是两回事。先比公告前的同口径预期，再看公告后相对行业的走势和成交量。</p></div>';
   }
   const topics = [
+    [/净现比|现金印证|现金验证/, ['cash_test']],
+    [/应收.*增速|应收.*偏离/, ['gap_receivables']],
+    [/(存货|库存).*(增速|偏离)/, ['gap_inventory']],
+    [/利润增量|非经常|扣非.*(变化|贡献|增量)/, ['profit_bridge','recurring']],
     [/上年.*(?:判断|利润)|去年.*(?:判断|利润)|兑现了吗|复盘/, ['profit_review']],
     [/下期利润|明年.*利|下年.*利|利润.*(?:明年|还能|下期|未来)|利润底线|保住利润|压力测试/, ['outlook']],
     [/增收不增利|议价|以价换量|成本转嫁|利润.*(?:不涨|不增|持平|跟不上|没变)|收入.*利润/, ['pricing','unit_margin','economics']],
@@ -272,6 +276,7 @@ function researchOpinion(report, lead = researchLead(report)) {
   return `<article class="rs-lead" id="report-opinion"><div class="rs-label">${icon('eye')} 火眼观点 <small>${cycle ? '经营周期 · ' : ''}${esc(lead?.scope || researchPeriod(report))}</small></div>
     <h2>${esc(lead?.title || noFacts)}</h2><p>${esc(lead?.detail || message)}</p>
     ${preview ? `<p class="rs-proof"><b>关键依据</b>${esc(preview)}</p>` : ''}
+    ${cycle?.cross_check ? `<p class="rs-watch"><b>交叉核对</b>${esc(cycle.cross_check)}</p>` : ''}
     ${cycle?.watch ? `<p class="rs-watch"><b>下期看什么</b>${esc(cycle.watch)}</p>` : ''}
     <div class="rs-lead-actions">${cards.length
       ? `<button type="button" class="rs-more rs-basis-button" data-action="research-basis" aria-haspopup="dialog">${cards.length === 1 ? '查看判断依据' : `查看全部 ${cards.length} 条依据`} ${icon('arrow')}</button>`

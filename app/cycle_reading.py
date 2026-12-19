@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app import operating_lenses, profit_outlook
+from app import financial_checks, operating_lenses, profit_outlook
 from app.core import UNITS
 from app.filing_verification import identity
 from app.narrative import money
@@ -594,7 +594,11 @@ def cycle_reading(report, prior_reports=(), *, products=()):
         questions.append(economics[2])
     if cash:
         questions.append(cash)
+    checks, summary = financial_checks.cross_checks(facts, bool(view))
+    questions.extend(_question(item.key, item.title, item.detail, item.limit, item.sources) for item in checks)
     reading = dict(scope=scope, title=title, detail=detail, questions=questions, watch=watch)
+    if summary:
+        reading['cross_check'] = summary
     if facts.get('profit'):
         reading['market_reference'] = {'profit_yuan': format(facts['profit'].now, 'f')}
     return reading
