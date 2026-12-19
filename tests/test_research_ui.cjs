@@ -143,6 +143,21 @@ assert.match(read('masterPerspectives({...state.report, synthetic: true})'), /�
 assert.doesNotMatch(read('masterPerspectives({...state.report, interim_view: {risky:true}})'), /芒格/);
 assert.match(read('masterPerspectives({})'), /暂不推演/);
 assert.match(read('researchOpinion(state.report)'), /交叉核对.*交叉结论&lt;script>/);
+report.cycle_reading.thesis = 'funding_test';
+report.cycle_reading.questions.push({id:'funding_test', title:'投入还是回款', finding:'回款<script>', evidence:'测算依据',
+  alternative:'保持支出不变', limit:'不代表回报', detail:'经营现金不足', sources:[], scenario:{cashflow:'100',capex:'95'}});
+report.cycle_reading.synthesis = {conclusion:'判断<script>', check:'关注收款', tests:['funding_test']};
+const debate = read('masterPerspectives(state.report)');
+assert.match(debate, /综合判断.*判断&lt;script>/);
+assert.match(debate, /改判条件.*不代表回报/);
+assert.match(debate, /type="range"/);
+assert.doesNotMatch(debate, /<script>/);
+assert.match(read('researchOpinion(state.report)'), /反过来算.*回款&lt;script>/);
+assert.match(read('researchCycleAnswer(state.report, "现金缺口")'), /投入还是回款/);
+assert.match(read('fundingBalance({cashflow:100,capex:95}, -20, 0)'), /缺口 15.00 元/);
+assert.match(read('fundingBalance({cashflow:100,capex:95}, 0, -20)'), /余量 24.00 元/);
+assert.match(read('fundingBalance({cashflow:-100,capex:95}, 20, 0)'), /缺口 175.00 元/);
+assert.equal(read('fundingBalance({cashflow:null,capex:95}, 0, 0)'), '');
 for (const [query, id] of [['净现比','cash_test'], ['应收增速','gap_receivables'], ['库存偏离','gap_inventory'], ['利润增量','profit_bridge']]) {
   report.cycle_reading.questions.push({id, title: `核对-${id}`, detail:'分解', limit:'验证条件', sources:[]});
   assert.match(read(`researchCycleAnswer(state.report, '${query}')`), new RegExp('核对-' + id));

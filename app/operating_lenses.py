@@ -36,7 +36,7 @@ def _values(row):
     return dec(row.get('current')), dec(row.get('previous'))
 
 
-def settlement(report, facts):
+def verified_bridge(report, facts):
     cash, profit = facts.get('cashflow'), facts.get('total_profit')
     bridge = report.get('bridge') or {}
     if not _complete(cash, profit) or bridge.get('status') != 'balanced' or bridge.get('unit') != '元':
@@ -61,7 +61,15 @@ def settlement(report, facts):
         amounts = [dec(row.get(side)) for row in rows if row.get(side) is not None]
         if None in amounts or abs(sum(amounts) - expected) > 1:
             return None
-    now, before = _values(by_key['payables'])
+    return {key: _values(row) for key, row in by_key.items()}, refs
+
+
+def settlement(facts, bridge):
+    if not bridge:
+        return None
+    amounts, refs = bridge
+    cash = facts['cashflow']
+    now, before = amounts['payables']
     if now is None or before is None:
         return None
     contribution = now - before

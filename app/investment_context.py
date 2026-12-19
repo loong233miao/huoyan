@@ -133,11 +133,12 @@ def operating_case(report):
 def case_from_reading(report_id, reading):
     if not reading:
         return None
+    questions = sorted(reading['questions'], key=lambda item: item['id'] != reading.get('thesis'))
     return {'scope': reading['scope'], 'hypothesis': reading['title'], 'falsifier': reading['watch'],
-            'checks': [{'test': question['title'], 'result': question['detail'], 'limit': question['limit'],
+            'checks': [{'test': question['title'], 'result': (question['finding'] + '。' if question.get('finding') else '') + question['detail'], 'limit': question['limit'],
                         'pages': sorted({source['page'] for source in question['sources'] if source['report_id'] == report_id}),
                         'prior_pages': sorted({source['page'] for source in question['sources'] if source['report_id'] != report_id})}
-                       for question in reading['questions']]}
+                       for question in questions]}
 
 
 def decision_context(announcements, verification, report, *, checked_case=None):

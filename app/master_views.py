@@ -5,10 +5,14 @@ from decimal import Decimal
 from app.narrative import money
 
 
-def _view(name, focus, title, detail, check, *pairs):
+def _sources(*pairs):
     pages = {(source['report_id'], source['page']): {key: source[key] for key in ('report_id', 'page', 'evidence_id')}
              for pair in pairs for source in pair.sources}
-    return dict(name=name, focus=focus, title=title, detail=detail, check=check, sources=list(pages.values()))
+    return list(pages.values())
+
+
+def _view(name, focus, title, detail, check, *pairs):
+    return dict(name=name, focus=focus, title=title, detail=detail, check=check, sources=_sources(*pairs))
 
 
 def _owner(facts):
@@ -97,10 +101,31 @@ def _downside(facts):
                  '20% 是假设，不是预测。若扩产可以推迟，压力会减轻；若短债同时到期，还要查可动用现金和再融资安排。', cash, capex)
 
 
-def perspectives(facts, checks, economics):
+def perspectives(facts, checks, economics, tests=()):
     views = [_owner(facts), _growth(facts), _inversion(facts, {item.key: item for item in checks}),
              _business(facts, economics), _defence(facts), _downside(facts)]
-    return [view for view in views if view]
+    tests_by_key = {item.key: item for item in tests}
+    roles = [('funding_test', 'conversion_test', 'cash_bridge_test'), ('earnings_test', 'margin_test'),
+             ('cash_bridge_test', 'earnings_test'), ('margin_test',), ('earnings_test',), ('funding_test',)]
+    result = []
+    for view, keys in zip(views, roles):
+        if not view:
+            continue
+        test = next((tests_by_key[key] for key in keys if key in tests_by_key), None)
+        if test:
+            view['test'] = test.key
+            if view['focus'] == '逆向排除' and test.key == 'cash_bridge_test':
+                view['title'] = test.finding
+                view['detail'] = test.alternative
+                view['check'] = test.reversal
+                view['sources'] = _sources(test)
+            elif view['focus'] == '盈利缓冲':
+                view['check'] = test.reversal.split('。')[0] + '。这不是估值安全边际，仍缺价格和资产折价核验。'
+            elif view['focus'] == '生意模式':
+                view['check'] = test.alternative + view['check']
+                view['sources'] = _sources(test)
+        result.append(view)
+    return result
 
 
 def contrast(facts):

@@ -101,6 +101,7 @@ function researchHistory(report) {
 
 function researchBasis(card) {
   return `${card.scope ? `<p class="rs-scope">${esc(card.scope)}</p>` : ''}<p>${esc(card.detail)}</p>
+    ${card.finding ? `<p><b>判断：</b>${esc(card.finding)}</p>` : ''}
     ${card.disclosure ? `<p>公司披露：${esc(card.disclosure)}</p>` : ''}
     ${card.limit ? `<p class="rs-limit">${esc(card.limit)}</p>` : ''}
     <div class="rs-links">${periodSources(card.sources, '原文')}</div>`;
@@ -204,6 +205,11 @@ function researchCycleAnswer(report, query) {
     return '<div class="rs-local"><p>利润同比和市场预期是两回事。先比公告前的同口径预期，再看公告后相对行业的走势和成交量。</p></div>';
   }
   const topics = [
+    [/每百元.*现金|现金.*跟得上|扣非.*现金|现金.*扣非/, ['conversion_test','cash_test']],
+    [/现金效率|现金缺口|投入.*(覆盖|缺口)|购建.*(覆盖|缺口)/, ['funding_test','investment']],
+    [/营运资金|结算节奏|应收.*应付/, ['cash_bridge_test','settlement']],
+    [/扣非.*(规模|利润率)|利润.*(靠什么|靠规模|来自哪里)/, ['earnings_test','profit_bridge']],
+    [/毛利率.*(退回|回到|恢复)/, ['margin_test','economics']],
     [/净现比|现金印证|现金验证/, ['cash_test']],
     [/应收.*增速|应收.*偏离/, ['gap_receivables']],
     [/(存货|库存).*(增速|偏离)/, ['gap_inventory']],
@@ -267,22 +273,66 @@ function researchBasisPreview(cards, lead) {
   return null;
 }
 
+function fundingBalance(scenario, cashChange, spendChange) {
+  const cash = researchNumber(scenario?.cashflow), spending = researchNumber(scenario?.capex);
+  if (cash == null || spending == null || spending < 0) return '';
+  const adjusted = cash + Math.abs(cash) * cashChange / 100;
+  const budget = spending * (1 + spendChange / 100);
+  const balance = Math.round((adjusted - budget) * 100) / 100;
+  const amount = value => researchAmount({unit:'元', value});
+  return `经营现金净额 ${amount(adjusted)}，购建 ${amount(budget)}，${balance < 0 ? '缺口' : '余量'} ${amount(Math.abs(balance))}。`;
+}
+
+function fundingControls(scenario) {
+  if (!scenario) return '';
+  const slider = (key, title) => `<label>${title}<output>0%</output><input type="range" min="-50" max="50" step="1" value="0" name="${key}" aria-label="${title}"></label>`;
+  return `<div class="rs-scenario"><b>换个假设算一遍</b>
+    ${slider('cash', '经营现金改善或恶化')}${slider('spend', '购建额增减')}
+    <p role="status">${esc(fundingBalance(scenario, 0, 0))}</p>
+    <small>相对本期调整。经营现金为负时，向右缩小净流出。仅作测算，不改报告。</small></div>`;
+}
+
+function updateFundingControls(element, scenario) {
+  const read = key => Number(element.querySelector(`[name="${key}"]`).value);
+  for (const input of element.querySelectorAll('input')) {
+    input.previousElementSibling.textContent = `${Number(input.value) > 0 ? '+' : ''}${input.value}%`;
+  }
+  element.querySelector('[role="status"]').textContent = fundingBalance(scenario, read('cash'), read('spend'));
+}
+
+function masterDebate(cycle, views) {
+  const tests = (cycle.questions || []).filter(item => item.finding && item.alternative && item.evidence);
+  if (!tests.length) return '';
+  const combined = cycle.synthesis;
+  const sources = combined ? tests.filter(item => combined.tests.includes(item.id)).flatMap(item => item.sources) : [];
+  const summary = combined ? `<div class="rs-synthesis"><b>综合判断</b>${esc(combined.conclusion)}。<p>${esc(combined.check)}</p>
+    <div class="rs-links">${periodSources(sources, '原文')}</div></div>` : '';
+  return `${summary}<section class="rs-debate"><h3>哪些假设会改变判断？</h3>${tests.map(item => {
+    const names = views.filter(view => view.test === item.id).map(view => view.name).join(' · ');
+    return `<details${item.id === cycle.thesis ? ' open' : ''}><summary><span><small>${esc(names || '火眼交叉核对')}</small></span>${esc(item.title)}</summary>
+      <p class="rs-synthesis">${esc(item.finding)}</p><p>${esc(item.evidence)}</p>
+      <p><b>换个假设</b>${esc(item.alternative)}</p><p class="rs-limit"><b>改判条件</b>${esc(item.limit)}</p>
+      <div class="rs-links">${periodSources(item.sources, '原文')}</div>${fundingControls(item.scenario)}</details>`;
+  }).join('')}</section><h3>各自怎么看</h3>`;
+}
+
 function masterPerspectives(report) {
   const cycle = report.cycle_reading;
   const finance = cycle?.questions?.find(item => item.id === 'finance');
   const blocked = report.synthetic || report.interim_view?.risky || finance;
   const views = blocked ? [] : cycle?.perspectives || [];
   const notice = '<p class="rs-limit">火眼按公开投资方法推演，不是本人发言或投资建议。只使用已核对的财报数据，缺少依据的视角不展示。</p>';
-  if (!views.length) {
+  if (!views.length && (blocked || !cycle?.thesis)) {
     const reason = report.synthetic ? '合成演示不用于投资方法推演。' : report.interim_view?.risky
       ? '本期有追溯调整或合并范围变化，暂不跨期推演。' : finance
         ? '银行和保险业务不套用一般企业的经营现金与存货判断。' : '缺少同口径数据或可定位的原文，暂不推演。';
     return `<div class="modal-body rs-basis">${notice}<h3>${reason}</h3>${finance && !report.synthetic && !report.interim_view?.risky ? researchBasis(finance) : ''}</div>`;
   }
+  const debate = masterDebate(cycle, views);
   return `<div class="modal-body rs-basis rs-masters">
     <div class="rs-scope">${esc(reportTitle(report).name)} · ${esc(cycle.scope)} · ${views.length} 个视角</div>${notice}
-    ${cycle.contrast || cycle.cross_check ? `<p class="rs-synthesis"><b>放在一起看</b>${esc(cycle.contrast || cycle.cross_check)}</p>` : ''}
-    ${views.map((view, index) => `<details${index === 0 ? ' open' : ''}>
+    ${debate || (cycle.contrast || cycle.cross_check ? `<p class="rs-synthesis"><b>放在一起看</b>${esc(cycle.contrast || cycle.cross_check)}</p>` : '')}
+    ${views.map((view, index) => `<details${!debate && index === 0 ? ' open' : ''}>
       <summary><span><strong>${esc(view.name)}</strong><small>${esc(view.focus)}</small></span>${esc(view.title)}</summary>
       <p>${esc(view.detail)}</p><p class="rs-limit"><b>再核实</b>${esc(view.check)}</p>
       <div class="rs-links">${periodSources(view.sources, '原文')}</div></details>`).join('')}</div>`;
@@ -290,14 +340,15 @@ function masterPerspectives(report) {
 
 function researchOpinion(report, lead = researchLead(report)) {
   const cycle = report.cycle_reading;
+  const thesis = !report.synthetic && !report.interim_view?.risky && cycle?.thesis && cycle.questions?.find(item => item.id === cycle.thesis);
   const {cards, preview} = researchBasisList(report, lead);
   const track = cycle?.watch && /^\d{6}$/.test(reportTitle(report).code);
   const noFacts = report.interim_view?.risky ? '本期口径有变，暂不比较' : '可核对的数据不足，暂不判断';
   const message = report.interim_view?.risky ? '存在追溯调整或合并范围变化，先核对披露口径。' : '未提取的项目不等于零。打开原文查看报表，或在完整核查中检查扫描文字与识别结果。';
   return `<article class="rs-lead" id="report-opinion"><div class="rs-label">${icon('eye')} 火眼观点 <small>${cycle ? '经营周期 · ' : ''}${esc(lead?.scope || researchPeriod(report))}</small></div>
     <h2>${esc(lead?.title || noFacts)}</h2><p>${esc(lead?.detail || message)}</p>
-    ${preview ? `<p class="rs-proof"><b>关键依据</b>${esc(preview)}</p>` : ''}
-    ${cycle?.cross_check ? `<p class="rs-watch"><b>交叉核对</b>${esc(cycle.cross_check)}</p>` : ''}
+    ${thesis ? `<p class="rs-proof"><b>反过来算</b>${esc(thesis.finding)}。</p>` : preview ? `<p class="rs-proof"><b>关键依据</b>${esc(preview)}</p>` : ''}
+    ${cycle?.cross_check && !cycle.synthesis ? `<p class="rs-watch"><b>交叉核对</b>${esc(cycle.cross_check)}</p>` : ''}
     ${cycle?.watch ? `<p class="rs-watch"><b>下期看什么</b>${esc(cycle.watch)}</p>` : ''}
     <div class="rs-lead-actions">${cards.length
       ? `<button type="button" class="rs-more rs-basis-button" data-action="research-basis" aria-haspopup="dialog">${cards.length === 1 ? '查看判断依据' : `查看全部 ${cards.length} 条依据`} ${icon('arrow')}</button>`
@@ -466,6 +517,11 @@ function researchAction(action, id) {
     else if (action === 'research-tab') window.scrollTo(0, 0);
   } else if (action === 'research-masters') {
     openModal('大师视角', masterPerspectives(report));
+    const scenario = report.cycle_reading?.questions?.find(item => item.id === 'funding_test')?.scenario;
+    if (scenario) {
+      const controls = $('.rs-scenario');
+      controls?.addEventListener('input', () => updateFundingControls(controls, scenario));
+    }
   } else if (action === 'research-basis') {
     const {cards} = researchBasisList(report);
     if (!cards.length) return;

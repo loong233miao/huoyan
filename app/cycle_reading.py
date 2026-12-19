@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app import financial_checks, master_views, operating_lenses, profit_outlook
+from app import financial_checks, master_views, operating_lenses, profit_outlook, research_thesis
 from app.core import UNITS
 from app.filing_verification import identity
 from app.narrative import money
@@ -546,7 +546,8 @@ def cycle_reading(report, prior_reports=(), *, products=()):
         if unit_margin:
             questions.insert(1, unit_margin)
     spending = operating_lenses.investment(facts)
-    settlement = operating_lenses.settlement(report, facts) if not view else None
+    bridge = operating_lenses.verified_bridge(report, facts) if not view else None
+    settlement = operating_lenses.settlement(facts, bridge)
     expenses = operating_lenses.expenses(facts) if not view else None
     turnover = operating_lenses.turnover(facts, previous, recheck)
     returns = operating_lenses.returns(report, year, facts) if not view else None
@@ -597,8 +598,20 @@ def cycle_reading(report, prior_reports=(), *, products=()):
     checks, summary = financial_checks.cross_checks(facts, bool(view))
     questions.extend(_question(item.key, item.title, item.detail, item.limit, item.sources) for item in checks)
     reading = dict(scope=scope, title=title, detail=detail, questions=questions, watch=watch)
-    reading['perspectives'] = master_views.perspectives(facts, checks, economics)
+    tests = research_thesis.evaluate(facts, previous, bridge, economics, expenses)
+    reading['perspectives'] = master_views.perspectives(facts, checks, economics, tests)
     reading['contrast'] = master_views.contrast(facts)
+    for test in tests:
+        question = _question(test.key, test.question, test.evidence + test.alternative, test.reversal, test.sources)
+        question.update(finding=test.finding, evidence=test.evidence, alternative=test.alternative)
+        if test.key == 'funding_test':
+            question['scenario'] = {key: format(facts[key].now, 'f') for key in ('cashflow', 'capex')}
+        questions.append(question)
+    if tests:
+        reading['thesis'] = tests[0].key
+        reading['synthesis'] = research_thesis.synthesis(facts, tests)
+        if tests[0].priority >= 85 and not (gap or selected or recheck or lead or spending and spending.watch):
+            reading['watch'] = tests[0].reversal
     if summary:
         reading['cross_check'] = summary
     if facts.get('profit'):

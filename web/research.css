@@ -112,6 +112,12 @@
 .rs-masters .rs-synthesis{background:#f4eee1;border-left:3px solid var(--rs-red);padding:10px 14px;margin:14px 0}
 .rs-masters b{margin-right:10px;color:var(--rs-ink)}
 .rs-masters p{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.rs-masters h3{margin:20px 0 10px}
+.rs-scenario{background:#f7f4ec;padding:14px 16px;margin-top:14px;border-radius:8px}
+.rs-scenario label{display:grid;grid-template-columns:1fr auto;margin:10px 0;gap:4px;font-size:14px}
+.rs-scenario output{color:var(--rs-red);font-variant-numeric:tabular-nums}
+.rs-scenario input[type=range]{grid-column:1/-1;width:100%;margin:0;accent-color:var(--rs-red);cursor:pointer}
+.rs-scenario [role=status]{font-weight:600;margin-bottom:4px}
 .rs-lead-actions .rs-basis-button:focus-visible{outline:2px solid var(--rs-ink);outline-offset:3px}
 .rs-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:32px 0 37px}
 .rs-switch{display:flex;align-items:center;gap:8px;margin-top:20px;font-size:13px;color:var(--rs-muted)}
