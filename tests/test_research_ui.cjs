@@ -129,6 +129,19 @@ report.cycle_reading.questions.push({id:'profit_review', title:'复盘', detail:
 assert.match(read('researchCycleAnswer(state.report, "去年的判断兑现了吗？")'), /核对上年判断/);
 assert.match(read('researchOpinion(state.report)'), /research-basis/);
 report.cycle_reading.cross_check = '交叉结论<script>';
+report.cycle_reading.perspectives = [{name:'芒格', focus:'逆向排除', title:'标题<script>', detail:'试读', check:'核实<script>', sources:[]}];
+report.cycle_reading.contrast = '交叉分歧<script>';
+assert.match(read('researchOpinion(state.report)'), /data-action="research-masters" aria-haspopup="dialog">看看大师怎么说/);
+let dialog;
+context.openModal = (title, body) => {dialog = title + body;};
+read('researchAction("research-masters")');
+assert.match(dialog, /大师视角.*[\s\S]*不是本人发言/);
+assert.match(dialog, /<details open>[\s\S]*芒格/);
+assert.match(dialog, /交叉分歧&lt;script>/);
+assert.doesNotMatch(dialog, /<script>/);
+assert.match(read('masterPerspectives({...state.report, synthetic: true})'), /合成演示/);
+assert.doesNotMatch(read('masterPerspectives({...state.report, interim_view: {risky:true}})'), /芒格/);
+assert.match(read('masterPerspectives({})'), /暂不推演/);
 assert.match(read('researchOpinion(state.report)'), /交叉核对.*交叉结论&lt;script>/);
 for (const [query, id] of [['净现比','cash_test'], ['应收增速','gap_receivables'], ['库存偏离','gap_inventory'], ['利润增量','profit_bridge']]) {
   report.cycle_reading.questions.push({id, title: `核对-${id}`, detail:'分解', limit:'验证条件', sources:[]});

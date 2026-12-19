@@ -267,6 +267,27 @@ function researchBasisPreview(cards, lead) {
   return null;
 }
 
+function masterPerspectives(report) {
+  const cycle = report.cycle_reading;
+  const finance = cycle?.questions?.find(item => item.id === 'finance');
+  const blocked = report.synthetic || report.interim_view?.risky || finance;
+  const views = blocked ? [] : cycle?.perspectives || [];
+  const notice = '<p class="rs-limit">火眼按公开投资方法推演，不是本人发言或投资建议。只使用已核对的财报数据，缺少依据的视角不展示。</p>';
+  if (!views.length) {
+    const reason = report.synthetic ? '合成演示不用于投资方法推演。' : report.interim_view?.risky
+      ? '本期有追溯调整或合并范围变化，暂不跨期推演。' : finance
+        ? '银行和保险业务不套用一般企业的经营现金与存货判断。' : '缺少同口径数据或可定位的原文，暂不推演。';
+    return `<div class="modal-body rs-basis">${notice}<h3>${reason}</h3>${finance && !report.synthetic && !report.interim_view?.risky ? researchBasis(finance) : ''}</div>`;
+  }
+  return `<div class="modal-body rs-basis rs-masters">
+    <div class="rs-scope">${esc(reportTitle(report).name)} · ${esc(cycle.scope)} · ${views.length} 个视角</div>${notice}
+    ${cycle.contrast || cycle.cross_check ? `<p class="rs-synthesis"><b>放在一起看</b>${esc(cycle.contrast || cycle.cross_check)}</p>` : ''}
+    ${views.map((view, index) => `<details${index === 0 ? ' open' : ''}>
+      <summary><span><strong>${esc(view.name)}</strong><small>${esc(view.focus)}</small></span>${esc(view.title)}</summary>
+      <p>${esc(view.detail)}</p><p class="rs-limit"><b>再核实</b>${esc(view.check)}</p>
+      <div class="rs-links">${periodSources(view.sources, '原文')}</div></details>`).join('')}</div>`;
+}
+
 function researchOpinion(report, lead = researchLead(report)) {
   const cycle = report.cycle_reading;
   const {cards, preview} = researchBasisList(report, lead);
@@ -281,6 +302,7 @@ function researchOpinion(report, lead = researchLead(report)) {
     <div class="rs-lead-actions">${cards.length
       ? `<button type="button" class="rs-more rs-basis-button" data-action="research-basis" aria-haspopup="dialog">${cards.length === 1 ? '查看判断依据' : `查看全部 ${cards.length} 条依据`} ${icon('arrow')}</button>`
       : `<button type="button" class="rs-more" data-action="research-tab" data-id="sources">回到原文 ${icon('arrow')}</button>`}
+    <button type="button" class="rs-more rs-masters-button" data-action="research-masters" aria-haspopup="dialog">看看大师怎么说 ${icon('arrow')}</button>
     ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>`;
 }
 
@@ -442,6 +464,8 @@ function researchAction(action, id) {
     $(`button[data-action="${action}"][data-id="${id}"]`)?.focus({preventScroll: true});
     if (action === 'research-tab' && id === 'deep') $('#workspace-panel')?.scrollIntoView({block: 'start'});
     else if (action === 'research-tab') window.scrollTo(0, 0);
+  } else if (action === 'research-masters') {
+    openModal('大师视角', masterPerspectives(report));
   } else if (action === 'research-basis') {
     const {cards} = researchBasisList(report);
     if (!cards.length) return;
