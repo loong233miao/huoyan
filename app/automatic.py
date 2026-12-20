@@ -10,14 +10,14 @@ from decimal import InvalidOperation, ROUND_HALF_UP
 
 from app.core import UNITS, number
 
-VERSION = "annual-table-v4"
+VERSION = "annual-table-v5"
 TARGETS = (("revenue", "营业收入"), ("profit", "归属于上市公司股东的净利润"),
            ("cashflow", "经营活动产生的现金流量净额"))
 DISCLAIMER = "本地自动初筛，未经人工确认；仅检查已识别主要指标表的披露同比，不代表全文陈述已核查，不构成审计意见或投资建议。"
 # Two decimal places make wrapped monetary cells separable without guessing columns.
 CELL = re.compile(r"[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}[%％]?")
 SH_HEADER = re.compile(r"主要会计数据和财务指标[（(]一[）)]主要会计数据"
-                       r"单位[:：](亿元|万元|元)[.。;；]?币种[:：]人民币主要会计数据"
+                       r"单位[:：](亿元|万元|元)[.。;；]?币种[:：]人民币(?:主要财务指标)?主要会计数据"
                        r"(20\d{2})年(20\d{2})年本期比上年同期增减[（(][%％][）)](20\d{2})年")
 SH_COLUMNS = {"": (4, 1, 2), "调整后调整前": (5, 1, 3),
               "调整后调整前调整后调整前": (6, 1, 3)}
