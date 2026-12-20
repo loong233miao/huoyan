@@ -16,6 +16,18 @@ def annual(ident, title='2025年年度报告', day='2026-04-21', code='600519', 
 
 
 class CatalogTest(unittest.TestCase):
+    def test_interim_alias_needs_matching_issuer_and_no_third_party_or_notice(self):
+        with TemporaryDirectory() as tmp:
+            catalog = Catalog(Path(tmp) / 'catalog.db')
+            catalog.save(None, [annual(1, '南方示例材料股份有限公司2025年年度报告')], {})
+            rows = [annual(2, '南方示例材料股份有限公司2025年半年度报告', '2025-08-20'),
+                    annual(3, '南方示例材料股份有限公司2025年半年度报告', '2025-08-21') | {'orgId': 'other'},
+                    annual(4, '关于贵州茅台酒股份有限公司2025年半年度报告', '2025-08-23'),
+                    annual(5, '贵州茅台子公司2025年半年度报告', '2025-08-24'),
+                    annual(6, '上海示例电子股份有限公司2025年半年度报告', '2025-08-25', '600001', '*ST示例电子') | {'orgId': 'second'}]
+            self.assertEqual(catalog.save(None, rows, {}, kind='h1'), 2)
+            self.assertEqual({row['id'] for row in catalog.list('', None, '', 1, 10, kind='h1')['rows']}, {'2', '6'})
+
     def test_tracking_summary_contains_page_refs_not_quotes_or_year_end_comparators(self):
         from app.main import summary
         source = dict(report_id='doc', page=12, evidence_id='p12', quote='原文')

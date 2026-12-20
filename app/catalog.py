@@ -34,6 +34,22 @@ def stock_directory():
             if r.get("category") == "A股" and r.get("orgId") and r.get("code")}
 
 
+def issuer_name(name):
+    return re.sub(r'^(?:退市|\*?S?ST)', '', re.sub(r'\s+', '', name).replace('＊', '*'), flags=re.I)
+
+
+def matches_prefix(prefix, names):
+    name = issuer_name(prefix)
+    if not name or re.search('关于|参股|子公司|关联方|控股股东|转发|披露|提示|审议|摘要|意见', name):
+        return False
+    for candidate in names:
+        short = issuer_name(candidate)
+        if short and (name == short or (len(short) >= 2 and short in name and
+                                        re.fullmatch(r'[\w（）()]{2,45}(?:公司|集团)', name))):
+            return True
+    return False
+
+
 def scan_window(start, end, plate="", fetch=None, *, kind="annual"):
     fetch = fetch or (lambda fields: payload(QUERY, fields))
     filters = dict(stock="", column={"bj": "bjse", "sh": "sse"}.get(plate, "szse"), plate=plate,
@@ -106,6 +122,15 @@ class Catalog:
     def save(self, window, rows, directory, *, kind="annual"):
         result = []
         today = datetime.now(CHINA).date().isoformat()
+        aliases = {}
+        if kind != 'annual':
+            with self.connection() as db:
+                for prior in db.execute('SELECT issuer,code,title FROM annual'):
+                    title = re.sub(r'\s+', '', prior['title'])
+                    if match := ANNUAL.search(title):
+                        prefix = title[:match.start()].rstrip('：:').removeprefix(prior['code']).lstrip('：:')
+                        if prefix:
+                            aliases.setdefault((prior['issuer'], prior['code']), set()).add(prefix)
         for raw in rows:
             row = disclosure_row(raw)
             if not row:
@@ -121,13 +146,14 @@ class Catalog:
                     continue
             issuer, code = raw.get("orgId"), row["disclosed_code"]
             stock = directory.get(issuer, {})
+            if not isinstance(issuer, str) or not issuer:
+                continue
             if kind != "annual" and match.start():
                 prefix = title[:match.start()].rstrip("：:")
-                names = {re.sub(r"\s+", "", name).lstrip("*＊") for name in (plain(raw.get("secName")), stock.get("name") or "") if name}
-                name = prefix.lstrip("*＊")
-                if not any(name == n or (name.startswith(n) and re.fullmatch(r"[\w（）()]{0,32}(?:有限公司|集团)", name[len(n):])) for n in names):
+                names = [plain(raw.get('secName')), stock.get('name') or '']
+                if not matches_prefix(prefix.removeprefix(code).lstrip('：:'), names + list(aliases.get((issuer, code), ()))):
                     continue
-            if not isinstance(issuer, str) or not issuer or year < min(YEARS) or not code.startswith(("00", "30", "60", "68", "43", "83", "87", "88", "92")):
+            if year < min(YEARS) or not code.startswith(("00", "30", "60", "68", "43", "83", "87", "88", "92")):
                 continue
             after = f"{year}-{INTERIM_END.get(kind, '12-31')}"
             if (kind == "annual" and year not in YEARS) or row["date"] <= after or row["date"] > today:

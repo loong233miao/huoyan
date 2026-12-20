@@ -16,6 +16,7 @@ def reusable_window(finished, end, today):
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--kind", choices=KINDS, action="append", help="Repeat to sync selected kinds only")
+    parser.add_argument('--month', action='append', help='Only scan the specified disclosure months (YYYY-MM)')
     parser.add_argument("--force", action="store_true", help="Rescan previously verified windows")
     args = parser.parse_args()
     kinds = args.kind or tuple(KINDS)
@@ -42,7 +43,8 @@ def main():
                     raise
 
     peak = {"annual": 4, "q1": 4, "h1": 8, "q3": 10}
-    windows = sorted(((kind, *window) for kind in kinds for window in calendar_windows(today, kind)),
+    windows = sorted(((kind, *window) for kind in kinds for window in calendar_windows(today, kind)
+                      if not args.month or window[0].strftime('%Y-%m') in args.month),
                      key=lambda w: (-w[1].year, w[1].month != peak[w[0]], -w[1].month))
     failures = 0
     with ThreadPoolExecutor(max_workers=4) as pool:
