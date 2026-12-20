@@ -56,8 +56,9 @@ from app.company_search import company_initials
 from app.listing_sources import ListingScreen, closing_value, quote_day
 from app.public_company import lookup_public_profile
 from app.product_review import product_review
-from app.industry_evidence import capacity
+from app.industry_evidence import capacity_trend
 from app.operations import operations_review
+from app.business_evidence import forensic_review
 from app.report_question import answer_report, retrieve_question
 from app.question_research import question_research
 from app.reading_ranker import current_weights, topics_for
@@ -936,11 +937,17 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
         finally:
             public_research_slots.release()
 
+    @app.post('/api/market/forensics/{code}')
+    def forensic_checks(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                        period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        with public_research():
+            return forensic_review(catalog, code, period)
+
     @app.post('/api/market/operations/{code}')
     def operating_notices(code: str = PathParam(pattern=r'^[0-9]{6}$'),
                           period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
         with public_research():
-            return operations_review(catalog, market, code, period)
+            return operations_review(catalog, market, code, period, include_timeline=True)
 
     @app.post('/api/market/capacity/{code}')
     def sector_capacity(code: str = PathParam(pattern=r'^[0-9]{6}$'),
@@ -950,7 +957,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             filing = market_facts.matched_filing(catalog, key, None)
             if not filing or filing['code'] != code:
                 raise HTTPException(404, '本期未匹配公开三表，请重新打开公司。')
-            result = capacity(period, filing['industry'], filing['date'])
+            result = capacity_trend(period, filing['industry'], filing['date'])
             return dict(result, code=code, requested=period, document=filing['document_id'])
 
     @app.post('/api/market/products/{code}')

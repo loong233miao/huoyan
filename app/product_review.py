@@ -90,7 +90,8 @@ def filing_context(catalog, code, period):
     position = int(period[:4]) * 4 + int(period[-1]) - 1
     today = datetime.now(CHINA).date().isoformat()
     with catalog.connection() as db:
-        docs = db.execute('''SELECT docs.*, facts.org, facts.revenue, facts.industry FROM periodic_disclosures docs
+        docs = db.execute('''SELECT docs.*, facts.org, facts.revenue, facts.industry, facts.profit, facts.cash,
+            facts.inventory, facts.receivables FROM periodic_disclosures docs
             JOIN market_facts facts USING(issuer,year,kind,document_id)
             WHERE docs.code=? AND docs.date<=? AND facts.version=? AND docs.year BETWEEN ? AND ?''',
                           (code, today, VERSION, position // 4 - 2, position // 4)).fetchall()

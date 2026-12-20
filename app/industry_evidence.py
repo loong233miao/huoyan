@@ -92,3 +92,29 @@ def capacity(period, industry, cutoff):
     except (MarketUnavailable, KeyError, ValueError):
         return dict(status='missing', url=url)
     return dict(status='matched', sector=sector, published=published, period=period, rate=rate, delta=delta, url=url)
+
+
+def capacity_trend(period, industry, cutoff):
+    current = capacity(period, industry, cutoff)
+    if current['status'] != 'matched':
+        return current
+    position = int(period[:4]) * 4 + int(period[-1]) - 1
+    history = []
+    for number in range(position - 3, position):
+        key = f'{number // 4}Q{number % 4 + 1}'
+        history.append(dict(period=key) | capacity(key, industry, cutoff))
+    history.append(current)
+    deltas = [item.get('delta') for item in history]
+    phase = '历史缺口，暂不判断持续性'
+    if None not in deltas:
+        if all(value > 0 for value in deltas):
+            phase = '连续四季利用率同比上行，核对增产是否压低售价'
+        elif all(value < 0 for value in deltas):
+            phase = '连续四季利用率同比下行，核对低价竞争与扩产压力'
+        elif deltas[-1] > 0 >= deltas[-2]:
+            phase = '利用率同比刚转正，需订单和销量确认'
+        elif deltas[-1] < 0 <= deltas[-2]:
+            phase = '利用率同比刚转负，核查新增供给和去库存'
+        else:
+            phase = '利用率同比方向不连续，不能据此判定周期拐点'
+    return current | dict(history=history, phase=phase)

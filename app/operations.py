@@ -26,6 +26,8 @@ LINE = re.compile(rf'([^\s]{{1,42}})\s+({NUMBER})\s+({NUMBER})(?:\s+([+-]?{NUMBE
 CONTRACT = re.compile(rf'新签合同总额[（(](亿元|万元|元)\s*(?:RMB)?[）)]\s+({NUMBER})\s+([+-]?{NUMBER})[%％]')
 VOLUME = re.compile(r'产量[（(](万吨|吨|万件|件|万辆|辆|万台|台)[）)](?:\d{4}年[^销量]{0,16})?销量[（(]\1[）)]')
 DIRECT = {
+    'supply': re.compile('自给率|自有矿|自产原料|海外产能|海外供给|进口依赖|出口政策|出口配额|出口关税|出口限制|贸易壁垒|供应商集中|前五名供应商|长协价格|国际市场价格|原料单耗|单位耗用量'),
+    'moat': re.compile('前五名客户|客户集中|核心竞争力|客户认证|特许经营|提价|续约率|复购率|专利壁垒|市场占有率|研发投入占比|关联方占用|资金占用|内部控制缺陷'),
     'order': re.compile('新签合同|在手订单|合同金额|中标金额|签约金额|合同总价|订单金额|中标通知书|订单需求|合同履行|合同终止|签订.{0,12}合同|框架协议|已交付|已完成验收'),
     'project': re.compile('产能利用率|扩建|扩产|达产|投产|试生产|投资建设|项目总投资|设计产能|项目延期|项目终止|开工建设'),
     'prices': re.compile('市场均价|采购均价|销售均价|原材料价格|原料价格|均价.{0,12}元/|采购价格|产品价格|单位成本'),
@@ -290,7 +292,43 @@ def prior_operations(market, filing, source, prior, pages):
     source['prior_url'] = old['url']
 
 
-def operations_review(catalog, market, code, period):
+def event_timeline(rows, stock, start, end):
+    events = {}
+    for raw in rows:
+        item = disclosure_row(raw)
+        if not item or not belongs(raw, stock) or not start <= item['date'] <= end:
+            continue
+        title = compact(item['title'])
+        topic = classify(title)
+        if topic not in ('order', 'project'):
+            continue
+        name = re.search('《([^《》]{6,70}(?:合同|协议))》|关于([^，。]{5,60}?项目)(?:的|进展|延期|终止|投产|试生产|达产|开工)', title)
+        group = (name[1] or name[2]) if name else ''
+        if group and re.search('多个|部分|若干|重大项目$|及其他|两个|个项目|相关项目', group):
+            group = ''
+        if re.search('终止|暂停|延期|取消|解除|中止|延迟', title):
+            label = '变更或中止'
+        elif re.search('拟|意向|框架|候选|预计|计划|尚未', title):
+            label = '拟议或附条件'
+        else:
+            label = next((term for term in ('试生产', '试投产', '达产', '投产', '开工', '中标', '签订', '签署', '履行完毕', '验收', '回款') if term in title), '进展待查')
+        events[item['id']] = dict(item, group=group, label=label)
+    return sorted(events.values(), key=lambda event: (event['date'], int(event['id'])))
+
+
+def timeline(market, filing):
+    end = date.fromisoformat(filing['date'])
+    start = end - timedelta(days=730)
+    stock = dict(code=filing['code'], orgId=filing['issuer'])
+    try:
+        rows, complete = market.query(stock, start.isoformat(), end.isoformat(), max_pages=10)
+    except MarketUnavailable:
+        return dict(status='unavailable', events=[])
+    events = event_timeline(rows, stock, start.isoformat(), end.isoformat())
+    return dict(status='scanned' if complete and len(events) <= 60 else 'partial', events=events[-60:])
+
+
+def operations_review(catalog, market, code, period, *, include_timeline=False):
     docs = filing_context(catalog, code, period)
     filing = docs[max(docs)]
     selected, coverage, count = review_documents(market, filing)
@@ -318,4 +356,5 @@ def operations_review(catalog, market, code, period):
             if source['tables']['volume'] and coverage == 'scanned':
                 prior_operations(market, filing, source, docs.get(max(docs) - 4), pages)
     return dict(code=code, requested=period, document=filing['document_id'], cutoff=filing['date'],
+                timeline=timeline(market, filing) if include_timeline else None,
                 coverage=coverage, count=count, sources=sources)

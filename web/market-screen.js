@@ -196,6 +196,7 @@ function evidenceStatus(endpoint, data) {
     return `读到 ${read}/${data.sources.length} 份${incomplete}`;
   }
   if (endpoint === 'products') return `${data.period} ${data.rows.length} 项${data.period !== data.requested ? '（前期参考）' : ''}`;
+  if (endpoint === 'forensics') return `${data.tests.length} 项可核对`;
   return {matched:'已匹配', unmapped:'无可靠映射', later:'发布较晚，未用'}[data.status] || '缺表';
 }
 
@@ -205,7 +206,7 @@ async function investigateCompany(button) {
   if (!context || !panel || button.disabled) return;
   button.disabled = true;
   try {
-    for (const [endpoint, renderEvidence] of [['operations', operationsReading], ['capacity', capacityReading], ['products', productBreakdown]]) {
+    for (const [endpoint, renderEvidence] of [['products', productBreakdown], ['forensics', forensicReading], ['operations', operationsReading], ['capacity', capacityReading]]) {
       if (context !== activeMarketReview || !panel.isConnected || !modal.open) break;
       const target = panel.querySelector(`[data-action="screen-${endpoint}"]`);
       const partial = endpoint === 'operations' && (context.operations?.coverage !== 'scanned' || context.operations.sources.some(item => item.status !== 'read'));
@@ -262,9 +263,23 @@ function renderCostScenario(form) {
     `<small>D 级情景 · 其他因素不变，仅改变当期结转比例，不是实际单耗或已实现毛利。未计产品组合、库存计价和其他成本。</small>${operatingPage(source.url,sale.page,'售价')}${operatingPage(source.url,input.page,'原料')}`;
 }
 
+function timelineReading(timeline) {
+  if (!timeline) return '';
+  if (timeline.status === 'unavailable') return '<p>项目历史查询失败，不代表没有后续公告。</p>';
+  const grouped = new Map();
+  for (const event of timeline.events) {
+    const key = event.group || `未归组 · ${event.id}`;
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(event);
+  }
+  const groups = [...grouped].sort((left,right) => right[1].length - left[1].length);
+  const items = groups.map(([name, events]) => `<div class="ms-idea">${events.length > 1 ? `<b>同名线索 · ${esc(name)}</b>` : ''}${events.map(event => `<p>${esc(event.date)} · ${esc(event.label)} · ${esc(event.title)} ${marketLink(event.url)}</p>`).join('')}</div>`);
+  return `<details><summary>两年订单与项目时间线 · ${timeline.events.length} 条${timeline.status === 'partial' ? '（不完整）' : ''}</summary><small>仅根据公告标题归组，最多查 10 页并保留最近 60 条。项目名称相同不保证是同一合同，阶段须回到原文确认。</small>${items.join('')}</details>`;
+}
+
 function operationsReading(data) {
   const status = {unavailable:'公告查询失败，仅尝试定期报告。',partial:'分页未核全，仅显示已取得的线索。',scanned:'已扫描查询窗口，按标题择取原件。'};
-  const topics = {order:'订单',project:'项目与产能',prices:'价格与成本',demand:'供需'};
+  const topics = {order:'订单',project:'项目与产能',prices:'价格与成本',demand:'供需',supply:'原料与外部供给',moat:'竞争力与治理'};
   const documents = data.sources.map(source => {
     const {volume = [], purchase = [], sale = []} = source.tables;
     const page = number => operatingPage(source.url, number);
@@ -283,7 +298,7 @@ function operationsReading(data) {
       <div class="market-actions">${marketLink(source.url,'公告原件')}${marketLink(source.prior_url,'同期经营公告')}</div></details>`;
   });
   return `<p>截至 ${esc(data.cutoff)} 回看 183 天，命中 ${Number(data.count)} 条候选，选读最多 4 份及本期财报。${esc(status[data.coverage])}</p>
-    <p class="subtle">按各份公告标题和原表口径阅读，累计不是单季。B 级原文摘录经过空白整理和截短，阶段为关键词线索；D 级拆算不代表审计结论。采购价不等于耗用成本，产销差不等于库存变动。</p>${documents.join('')}`;
+    <p class="subtle">按各份公告标题和原表口径阅读，累计不是单季。B 级原文摘录经过空白整理和截短，阶段为关键词线索；D 级拆算不代表审计结论。采购价不等于耗用成本，产销差不等于库存变动。</p>${timelineReading(data.timeline)}${documents.join('')}`;
 }
 
 function operatingConflict(context, top, signed) {
@@ -357,15 +372,16 @@ function evidenceDebate(context) {
 function refreshEvidenceDebate(context) {
   const node = $('#ms-evidence-debate');
   if (!node || context !== activeMarketReview) return;
-  const labels = {operations:'巨潮', capacity:'行业产能', products:'产品分项'};
-  const status = Object.entries(labels).filter(([key]) => key !== 'capacity' || context.row.industrial)
+  const labels = {operations:'巨潮', capacity:'行业产能', products:'产品分项', forensics:'排雷'};
+  const status = Object.entries(labels).filter(([key]) => !['capacity','forensics'].includes(key) || context.row.industrial)
     .map(([key, label]) => `${label}：${context.evidenceStatus[key] || '未查'}`).join(' · ');
   node.innerHTML = `<p class="subtle">${esc(status)}</p>${evidenceDebate(context)}`;
 }
 
 function capacityReading(data, context) {
-  const link = /^https:\/\/www\.stats\.gov\.cn\/sj\/zxfb\/\d{6}\/t\d{8}_\d+\.html$/.test(data.url || '')
-    ? `<a class="btn" href="${esc(data.url)}" target="_blank" rel="noopener noreferrer">国家统计局原表 ↗</a>` : '';
+  const source = url => /^https:\/\/www\.stats\.gov\.cn\/sj\/zxfb\/\d{6}\/t\d{8}_\d+\.html$/.test(url || '')
+    ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer">国家统计局原表 ↗</a>` : '';
+  const link = source(data.url);
   if (data.status !== 'matched') {
     const reason = {unmapped:'没有可靠的统计局行业对应项，不用全国平均数替代。', later:'统计表晚于本版财报披露日，未引入。'};
     return `<p>${reason[data.status] || '未取得可核对的同期行业数据。'}</p>${link}`;
@@ -380,7 +396,8 @@ function capacityReading(data, context) {
     else evidence.push('两项数据不足以确认需求回升，还要核对价格、产量和终端订单。');
   }
   if (breadth?.inventory_gap > 0) evidence.push(`同行存货增速相对累计营收偏快 ${screenGap(breadth.inventory_gap)}，关注产成品和跌价准备。`);
-  return `<div class="ms-idea"><b>${esc(data.sector)} · ${esc(data.period)} 单季利用率 ${screenPct(data.rate)}，同比 ${screenGap(data.delta)}</b>
+  const trend = data.history ? `<p>${esc(data.phase)}</p>${screenTable(['报告期','利用率','同比','来源'], data.history.map(item => [esc(item.period),screenPct(item.rate),screenGap(item.delta),source(item.url)]))}` : '';
+  return `<div class="ms-idea"><b>${esc(data.sector)} · ${esc(data.period)} 单季利用率 ${screenPct(data.rate)}，同比 ${screenGap(data.delta)}</b>${trend}
     <p>${esc(evidence.join('') || '同业数据不足，暂不判断供需方向。')}</p><small>${esc(data.published)} 发布 · 统计局大类仅作背景，不是公司开工率或细分市场份额。</small> ${link}</div>`;
 }
 
@@ -390,7 +407,25 @@ function industryBreadth(breadth) {
   return `<p>剔除本公司，${breadth.count} 家可比同行中有 ${breadth.growing} 家单季营收增长（${screenPct(100 * breadth.growing / breadth.count)}）。${spread}</p><small>收入含价格和结构变化，存货含原料与在产品，两者不能代替行业销量或终端库存。</small>`;
 }
 
-function screenDetail({row, history, samples, synced, bridge, review, breadth}, report) {
+function forensicReading(data) {
+  if (data.status !== 'matched') return '<p>行业口径不适用，不执行工业企业测试。</p>';
+  const fields = {revenue:'营业总收入',cost:'营业成本',collected:'销售收现',cash:'经营现金',selling:'销售费用',admin:'管理费用',finance:'财务费用',receivables:'应收账款',inventory:'存货',payable:'应付账款',fixed:'固定资产',short:'短期借款',funds:'货币资金',assets:'总资产',debt:'总负债',equity:'权益'};
+  const rows = data.rows;
+  const table = screenTable(['项目', ...rows.map(item => esc(item.day))], Object.entries(fields).map(([key,label]) => [label, ...rows.map(item => screenAmount(item[key]))]));
+  const signals = data.tests.map(test => `<p><b>${test.warning ? '优先查 · ' : ''}${esc(test.label)}：${screenAmount(test.value)}</b>。${esc(test.note)}</p>`);
+  return `<p>东方财富公开三表 · 同期累计或期末。缺数不补零；差额按本期金额减上年金额乘收入倍数，方向仅提示核查，不判定舞弊。</p>${signals.join('')}<details><summary>核对原始金额与公告日期</summary>${table}${rows.map(item => `<p>${esc(item.day)} · 利润 / 现金 / 资产负债 ${esc(Object.values(item.notices).join(' / '))} ${marketLink(item.url)}</p>`).join('')}</details>`;
+}
+
+function valueChain(row, comparison) {
+  if (!comparison) return '';
+  const {near, ratios, median, drivers, groups} = comparison;
+  const cluster = ratios ? `<p>按近四季购建付现率、经营现金率和扣非净利率选取同业。每项相差不超过 10 个百分点，取差距之和最小的 8 家，至少 3 家才算中位数。财务结构相近不等于产品相同。</p>
+    ${screenTable(['企业','购建 / 营收','经营现金 / 营收','扣非 / 营收','单季营收同比'], [[esc(row.name), ...ratios.map(screenPct),screenPct(row.yoy.revenue)],...near.map(peer => [screenButton(peer),...peer.ratios.map(screenPct),screenPct(peer.rate)])])}` : '';
+  const chain = groups.length ? screenTable(['位置','行业','单季增收家数','营收增速中位数','接近中位数的样本'],groups.map(group => [esc(group.side),esc(group.industry),`${group.growing}/${group.count}`,screenPct(group.median),screenButton(group.sample)])) : '';
+  return `<details><summary>产业链与可比公司${Number.isFinite(median) ? ` · 相似组营收同比中位数 ${screenPct(median)}` : ''}</summary>${drivers ? `<p>优先查：${esc(drivers)}。上、下游为候选行业，不是已确认供销关系；样本可能含后续重述，不能以营收代替商品价格。</p>` : '<p>没有可靠的上下游行业映射，不强行指定供应商或客户。</p>'}${chain}${cluster}</details>`;
+}
+
+function screenDetail({row, history, samples, synced, bridge, review, breadth, comparison}, report) {
   const figures = Object.entries(screenMetrics).map(([key, label]) => [label, screenAmount(row.quarter[key]), screenPct(row.yoy[key]), screenPct(row.qoq[key]), screenAmount(row.ttm[key])]);
   const peer = (key, label) => `${label}：本公司 ${screenPct(row.yoy[key])}，其余 ${row.peers[key].count} 家中位数 ${screenPct(row.peers[key].median)}，差 ${screenGap(row.peers[key].gap)}`;
   const trend = history.map(item => item.missing ? [esc(item.period), '未匹配', '—', '—', '—'] : [esc(item.period), ...['revenue', 'profit', 'core', 'cash'].map(key => screenAmount(item.quarter[key]))]);
@@ -401,7 +436,9 @@ function screenDetail({row, history, samples, synced, bridge, review, breadth}, 
     <p class="subtle">公开三表快照 · ${esc(synced.slice(0, 10))} 同步。${row.kind === 'annual' ? '年报拆出第四季度，近四季为全年。' : ''} 可能含后续重述，不替代原文核对。</p>
     ${screenDiscrepancies(row, history[0].cumulative, report)}
     ${businessReview(review)}
-    ${state.status?.workspace === 'local' ? `<section class="ms-investigate"><button class="btn btn-primary" data-action="screen-investigate">交叉核对经营证据</button><p class="subtle">依次查询巨潮公告、适用的统计局行业原表与东方财富产品分项。只查询公开资料，不上传个人报告。</p><div id="ms-evidence-debate" aria-live="polite"></div>
+    ${valueChain(row,comparison)}
+    ${state.status?.workspace === 'local' ? `<section class="ms-investigate"><button class="btn btn-primary" data-action="screen-investigate">交叉核对经营证据</button><p class="subtle">依次查询东方财富产品与三表明细、巨潮公告和适用的统计局行业原表。只查询公开资料，不上传个人报告。</p><div id="ms-evidence-debate" aria-live="polite"></div>
+      ${row.industrial ? '<button class="btn" data-action="screen-forensics">核对收现、费用与资金占用</button><div aria-live="polite"></div>' : ''}
       <button class="btn" data-action="screen-operations">查产销、购销价格、订单与扩产</button><div aria-live="polite"></div></section>` : ''}
     ${state.status?.workspace === 'local' ? `<section class="ms-products"><button class="btn" data-action="screen-products">查产品收入与毛利贡献</button><div aria-live="polite"><small>按需查询东方财富 F10，只发送公开证券代码，不上传财报。</small></div></section>` : ''}
     ${review?.checks?.length ? `<div class="ms-pin"><button type="button" class="btn" data-action="pin-review">保存判断，下一季复盘</button><small>检验${review.checks.map(item => esc(item.label)).join('、')}是否延续本季同比方向。仅保存在当前浏览器。</small></div>` : ''}

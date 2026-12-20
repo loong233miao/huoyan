@@ -36,6 +36,10 @@ assert.doesNotMatch(run('productBreakdown({...products, symbol:"not-valid",drive
 context.capacity = {status:'matched',period:'2026Q3',sector:'通用设备制造业',rate:70,delta:-2,published:'2026-10-19',url:'https://www.stats.gov.cn/sj/zxfb/202610/t20261019_1965611.html'};
 assert.match(run('capacityReading(capacity, {row, breadth:{inventory_gap:5}})'), /70.00%.*供给扩张.*偏快.*国家统计局原表/s);
 assert.doesNotMatch(run('capacityReading({...capacity,status:"unmapped",url:"https://example.com"}, {row})'), /href|70.00%/);
+assert.match(run('capacityReading({...capacity,phase:"趋势",history:[capacity]}, {row})'), /趋势.*2026Q3/s);
+assert.match(run('timelineReading({status:"partial",events:[{group:"<合同>",title:"<项目>"},{group:"<合同>"}]})'), /不完整.*同名线索.*&lt;项目>/s);
+assert.match(run('valueChain(row,{groups:[],near:[],drivers:null})'), /不强行指定/);
+assert.match(run('forensicReading({status:"matched",rows:[{notices:{}}],tests:[{label:"收现",value:-120,warning:true}]})'), /优先查.*-120 元/);
 context.operations = {coverage:'partial',cutoff:'2026-10-25',count:1,sources:[{
   title:'<公告>',id:'22',status:'read',date:'2026-10-25',pages:2,total:2,url:'https://static.cninfo.com.cn/finalpage/2026-10-25/22.pdf',
   prior_url:'https://static.cninfo.com.cn/finalpage/2025-10-25/11.pdf',

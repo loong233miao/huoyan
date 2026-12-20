@@ -642,6 +642,7 @@ document.addEventListener("click", async event => {
   else if (action === 'screen-capacity') await loadPublicEvidence(element, 'capacity', capacityReading, '正在核对国家统计局单季原表…');
   else if (action === 'screen-operations') await loadPublicEvidence(element, 'operations', operationsReading, '正在查巨潮经营公告、定期报告及同期原件…');
   else if (action === 'screen-investigate') await investigateCompany(element);
+  else if (action === 'screen-forensics') await loadPublicEvidence(element, 'forensics', forensicReading, '正在比对本期和上年同期三表明细…');
   else if (action === 'check-close') await checkClosingValue(element);
   else if (action === 'apply-close') applyClosingValue(element);
   else if (action === 'pin-review') {

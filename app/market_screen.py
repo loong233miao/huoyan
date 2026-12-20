@@ -10,6 +10,7 @@ from app.company_search import company_initials, initials_query, search_text
 from app.market import CHINA
 from app.market_facts import KINDS, TABLES, VERSION, gaps
 from app.business_review import quarter_checks, review
+from app.business_evidence import comparisons
 from app.industry_evidence import peer_breadth
 
 
@@ -230,7 +231,7 @@ def screen(catalog, period='', q='', industry='', board='', signal='', order='co
                 peers = []
             history = source_history(db, row, number, today)
             return dict(row=row, samples=peers[:4], history=history, synced=batches[number],
-                        review=review(row, history), breadth=peer_breadth(row, rows),
+                        review=review(row, history), breadth=peer_breadth(row, rows), comparison=comparisons(row, rows),
                         bridge=profit_bridge(row['quarter'], row['base']) if row['industrial'] else None)
         unmatched = gaps(db, number // 4, KINDS[number % 4]) if number and not industry and not signal else []
     meta = dict(period=period_key(number) if number else '', periods=[period_key(key) for key in sorted(periods, reverse=True)],
