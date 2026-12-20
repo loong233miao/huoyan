@@ -435,6 +435,10 @@ function reversePanel(basis, scope = '本年原文', reference = null) {
     ${basis.sources?.length ? `<div class="rs-links">${periodSources(basis.sources, '年报基数')}</div>` : ''}`;
 }
 
+function detailsToggleLabel() {
+  return '<span class="rs-toggle-label" aria-hidden="true" data-closed="查看详情 ↓" data-open="收起详情 ↑"></span>';
+}
+
 function filingChecks(report) {
   const cycle = report.cycle_reading;
   if (!cycle || report.synthetic || report.interim_view?.risky || cycle.questions?.some(item => item.id === 'finance')) return '';
@@ -452,7 +456,7 @@ function filingChecks(report) {
       const reverse = key === 'reverse' && cycle.reverse_basis;
       if (!card && !reverse) return `<div class="rs-unavailable"><b>${label}</b><span>${missing}</span></div>`;
       const lead = reverse ? '回报、倍数与利润率变化，要求多高的增长？' : card.finding || card.evidence.split('。')[0] + '。';
-      return `<details${key === 'collection_test' ? ' open' : ''}><summary><b>${label}</b><span>${esc(lead)}</span></summary>
+      return `<details${key === 'collection_test' ? ' open' : ''}><summary><b>${label}</b><span>${esc(lead)}</span>${detailsToggleLabel()}</summary>
         <div class="rs-check-body">${reverse ? reversePanel(reverse, '本年原文', {code, period:`${year}Q4`, id:report.disclosure?.id}) : `<p>${esc(card.evidence)}</p><p>${esc(card.alternative)}</p><p class="rs-limit">${esc(card.limit)}</p>
         <div class="rs-links">${periodSources(card.sources, '核对原文')}</div>`}</div></details>`;
     }).join('')}</section>`;
@@ -523,7 +527,7 @@ function growthDrivers(report) {
   const labels = {region_test:'地区贡献', physical_test:'产销核对', unit_test:'量价成本'};
   const cards = cycle.driver_ids.map(key => cycle.questions.find(card => card.id === key)).filter(Boolean);
   return `<section class="rs-checks rs-drivers" aria-label="增长从哪里来"><div><h2>增长从哪里来？</h2><small>${esc(cycle.scope)}</small></div>
-    ${cards.map((card, index) => `<details${index === 0 || card.conflict ? ' open' : ''}><summary><b>${card.proxy ? '假设试算' : esc(labels[card.id])}</b><span>${esc(card.title)}</span></summary>
+    ${cards.map((card, index) => `<details${index === 0 || card.conflict ? ' open' : ''}><summary><b>${card.proxy ? '假设试算' : esc(labels[card.id])}</b><span>${esc(card.title)}</span>${detailsToggleLabel()}</summary>
       <div class="rs-check-body">${researchBasis(card)}${card.id === 'unit_test' ? grossControls(card.scenario) : ''}</div></details>`).join('')}</section>`;
 }
 
@@ -566,7 +570,7 @@ function capitalPanel(report) {
   const cards = cycle.capital_ids.map(key => cycle.questions.find(card => card.id === key)).filter(Boolean);
   const title = cycle.capital_ids.some(key => ['financial_mix','finance'].includes(key)) ? '收入与盈利' : '投入与回报';
   return `<section class="rs-checks rs-capital" aria-label="${title}"><div><h2>${title}</h2><small>${esc(cycle.scope)}</small></div>
-    ${cards.map((card, index) => `<details${index === 0 ? ' open' : ''}><summary><b>${esc(labels[card.id])}</b><span>${esc(card.title)}</span></summary>
+    ${cards.map((card, index) => `<details${index === 0 ? ' open' : ''}><summary><b>${esc(labels[card.id])}</b><span>${esc(card.title)}</span>${detailsToggleLabel()}</summary>
       <div class="rs-check-body">${researchBasis(card)}${card.id === 'depreciation_test' ? depreciationControls(card.scenario) : ''}</div></details>`).join('')}</section>`;
 }
 
@@ -597,7 +601,7 @@ function samplePanel(report) {
   const result = report.sampleComparison;
   const selected = new Set(result?.rows.slice(1).map(row => row.report_id));
   const identified = /^[0-9]{6}$/.test(reportTitle(report).code) && reportTitle(report).year;
-  return `<section class="rs-checks rs-samples"><details${result ? ' open' : ''}><summary><b>自选对照</b><span>换成其他公司的收入增速，结果会怎样？</span></summary>
+  return `<section class="rs-checks rs-samples"><details${result ? ' open' : ''}><summary><b>自选对照</b><span>换成其他公司的收入增速，结果会怎样？</span>${detailsToggleLabel()}</summary>
     ${candidates.length ? `<p>选 1 至 4 家不同公司的同期报告，只在当前工作台核对。可跨行业选取，不自动认定为同业。</p>
       <div class="rs-sample-options">${candidates.map(item => {
         const title = reportTitle(item);
