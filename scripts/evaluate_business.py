@@ -70,6 +70,8 @@ def evaluate(documents, year, codes, reader=extract):
                            false_positive=sum(case[key] and not case['actual'] for case in cases),
                            false_negative=sum(not case[key] and case['actual'] for case in cases))
     return dict(year=year, requested=len(codes), frozen=len(frozen), evaluated=len(cases),
+                avoided_false_positives=[case['code'] for case in cases if case['revenue'] and not case['joint'] and not case['actual']],
+                added_false_negatives=[case['code'] for case in cases if case['revenue'] and not case['joint'] and case['actual']],
                 excluded=dict(Counter(skipped.values())), skipped=skipped, scores=scores, cases=cases)
 
 
@@ -79,6 +81,7 @@ def main():
     options = parser.add_mutually_exclusive_group()
     options.add_argument('--codes', nargs='+', default=SAMPLE)
     options.add_argument('--holdout', action='store_true', help='从起点目录抽取默认样本以外的 32 家公司')
+    options.add_argument('--expanded', action='store_true', help='用同一个种子跳过前 32 家，再取 64 家')
     args = parser.parse_args()
     codes = tuple(dict.fromkeys(args.codes))
     if not 1 <= len(codes) <= 40 or not all(re.fullmatch('[0-9]{6}', code) for code in codes):
@@ -90,11 +93,14 @@ def main():
         for doc in db.execute('SELECT * FROM annual WHERE year IN (?,?)', (args.year, args.year+1)):
             key = doc['code'], doc['year']
             documents[key] = dict(doc) if key not in documents else None
-    if args.holdout:
+    if args.holdout or args.expanded:
         pool = sorted(code for code, year in documents if year == args.year and code not in SAMPLE)
-        if len(pool) < 32:
-            parser.error('起点目录不足 32 家，请先同步年报目录')
-        codes = random.Random(20241231).sample(pool, 32)
+        if len(pool) < (96 if args.expanded else 32):
+            parser.error('起点目录样本不足，请先同步年报目录')
+        generator = random.Random(20241231)
+        codes = generator.sample(pool, 32)
+        if args.expanded:
+            codes = generator.sample([code for code in pool if code not in codes], 64)
     print(json.dumps(evaluate(documents, args.year, codes), ensure_ascii=False, indent=2))
 
 

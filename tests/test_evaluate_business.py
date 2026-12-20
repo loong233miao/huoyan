@@ -5,6 +5,15 @@ from scripts.evaluate_business import evaluate
 
 
 class EvaluateBusinessTest(unittest.TestCase):
+    def test_adjusted_column_requires_matching_disclosed_rate(self):
+        header = '单位：元 2024年 2023年 本年比上年增减 2022年\n'
+        for line in ['调整后 调整前\n营业收入 120 100 80 20.00 55',
+                     '调整前 调整后 调整后 调整前 调整后\n营业收入 120 80 100 20.00% 55 56',
+                     '重述后 重述前 重述后 重述前\n营业收入 120 100 80 20.00 55 56']:
+            self.assertEqual(pair(header+line,2024,'营业收入'),(120,100))
+            self.assertIsNone(pair(header+line.replace('20.00','50.00'),2024,'营业收入'))
+        self.assertIsNone(pair(header+'重述后 重述前\n营业收入 120 100 20.00 55 55',2024,'营业收入'))
+
     def test_time_split_and_abstention(self):
         calls = []
         docs = {(code, year): dict(code=code, year=year, date=f'{year+1}-04-20', issuer=code,

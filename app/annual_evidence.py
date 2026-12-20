@@ -2,7 +2,7 @@
 
 import re
 
-from app.annual_comparison import AMOUNT, UNITS, Incomparable, annual_pairs, replay
+from app.annual_comparison import AMOUNT, RESTATED, UNITS, Incomparable, annual_pairs, replay
 from app.market import MarketUnavailable
 from app.operations import compact, public_pages, verified_year
 from app.product_review import filing_context
@@ -148,6 +148,7 @@ def annual_evidence(catalog, code, period):
         if industrial and filing['industry'] == anchor['industry']:
             try:
                 report['pairs'], report['pair_page'] = annual_pairs(pages, filing['year'])
+                report['adjusted'] = bool(RESTATED.search(compact(pages[report['pair_page'] - 1])))
             except Incomparable as error:
                 report['pair_issue'] = str(error)
         elif industrial:
