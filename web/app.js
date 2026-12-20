@@ -216,7 +216,7 @@ function render() {
     else if (state.libraryMode !== 'saved') loadCatalog();
   }
   else if (state.view === "compare") main.innerHTML = compareView();
-  else if (state.view === "tracking") main.innerHTML = trackingPanel();
+  else if (state.view === 'tracking') { main.innerHTML = trackingPanel(); refreshPinnedReviews(); }
   else if (state.view === "statistics") {
     if (new URLSearchParams(location.search).get("mode") === "demo") {
       main.innerHTML = statisticsDemoView();
@@ -637,6 +637,15 @@ document.addEventListener("click", async event => {
   else if (action === "catalog-page") { loadCatalog(Number(id)); }
   else if (action === 'screen-page') loadMarketScreen(Number(id));
   else if (action === 'screen-detail') openScreenDetail(id, element.dataset.period);
+  else if (action === 'pin-review') {
+    try { pinMarketReview(activeMarketReview); modal.close(); setView('tracking'); }
+    catch (error) { toast(error.message, true); }
+  }
+  else if (action === 'review-refresh') refreshPinnedReviews();
+  else if (action === 'review-remove' && confirm('删除这条判断与已有复盘？不影响原报告。')) {
+    try { savePinnedReviews(pinnedReviews().filter(item => item.id !== id)); rerenderTracking(); }
+    catch { toast('无法更新本地记录。', true); }
+  }
   else if (action === 'screen-reset') { screenFilters = {}; loadMarketScreen(1); }
   else if (action === 'tracking-edit') editTracking(id, element.dataset.company);
   else if (action === 'tracking-refresh') await refreshTracking(true);

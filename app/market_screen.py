@@ -9,7 +9,7 @@ from datetime import datetime
 from app.company_search import company_initials, initials_query, search_text
 from app.market import CHINA
 from app.market_facts import KINDS, TABLES, VERSION
-from app.business_review import review
+from app.business_review import quarter_checks, review
 
 
 FLOW = (*TABLES['INCOME'], *TABLES['CASHFLOW'])
@@ -174,6 +174,35 @@ def source_history(db, row, position, today):
                             quarter=quarterly(history, number), cumulative={key: item[key] for key in FLOW},
                             inventory=item['inventory'], receivables=item['receivables']))
     return results
+
+
+def follow_up(catalog, code, period):
+    position = int(period[:4]) * 4 + int(period[-1]) - 1
+    target = position + 1
+    result = dict(period=period_key(target), code=code, status='unavailable')
+    today = datetime.now(CHINA).date().isoformat()
+    with catalog.connection() as db:
+        db.execute('BEGIN')
+        anchor = db.execute(FIELDS + JOIN + ' AND docs.code=? AND docs.year=? AND docs.kind=?',
+                            (VERSION, today, code, position // 4, KINDS[position % 4])).fetchall()
+        if len(anchor) != 1:
+            return result
+        source = anchor[0]
+        history = {}
+        for item in db.execute(FIELDS + JOIN + ' AND docs.issuer=? AND facts.org=? AND docs.year BETWEEN ? AND ?',
+                               (VERSION, today, source['issuer'], source['org'], (position - 5) // 4, target // 4)):
+            number = index(item['year'], item['kind'])
+            if number <= target:
+                history[number] = dict(item)
+    current = analyze(history, position)
+    result.update(anchor=current['id'], original=quarter_checks(current['quarter'], current['base'], current['industrial']))
+    if target not in history:
+        return result | {'status': 'pending'}
+    following = analyze(history, target)
+    if following['industrial'] != current['industrial']:
+        return result | {'status': 'scope'}
+    return result | dict(status='ready', date=history[target]['date'], document=following['id'], url=following['url'],
+                         checks=quarter_checks(following['quarter'], following['base'], following['industrial']))
 
 
 def screen(catalog, period='', q='', industry='', board='', signal='', order='code', page=1, code=''):

@@ -40,6 +40,10 @@
 .ms-sides section{padding:10px 12px;border-left:3px solid #366b57;background:#fffdf9}
 .ms-sides section+section{border-color:#9c4a31}
 .ms-sides p{margin-bottom:0}
+.ms-pin{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.ms-pins{margin:24px 0;line-height:1.75;overflow-wrap:anywhere}
+.ms-pins article{margin:12px 0}
+.ms-pins p{margin:6px 0}
 #market-screen select{min-width:0;max-width:100%}
 @media(max-width:600px){#market-screen .catalog-search>*{flex:1 1 124px}#market-screen .catalog-search input{flex-basis:100%}.ms-scroll td,.ms-scroll th{padding:9px 8px}}
 .company-overview{display:block}

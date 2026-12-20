@@ -921,6 +921,11 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             raise HTTPException(404, '这家公司本期尚未匹配公开三表，或公告已更新。请先查阅原件。')
         return result
 
+    @app.get('/api/market/follow-up/{code}')
+    def follow_up_market(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                         period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        return market_screen.follow_up(catalog, code, period)
+
     @app.get("/api/market/catalog")
     def market_catalog(q: str = Query(default="", max_length=40), year: str = Query(default="", pattern=r"^(?:20[0-9]{2})?$"),
                        board: Literal["sh", "sz", "bj", ""] = "", page: int = Query(default=1, ge=1, le=5000),

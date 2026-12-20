@@ -1,6 +1,7 @@
 "use strict";
 
 let screenFilters = {};
+let activeMarketReview = null;
 const screenSignals = {
   '': '全部信号', turn: '营收同比转正', slow: '营收同比转弱至非正', steady: '连续两季营收增长',
   recovery: '归母扭亏', loss: '归母转亏', diverge: '归母增、扣非降', cash: '近四季盈利但经营现金为负',
@@ -144,6 +145,7 @@ function screenDetail({row, history, samples, synced, bridge, review}, report) {
     <p class="subtle">公开三表快照 · ${esc(synced.slice(0, 10))} 同步。${row.kind === 'annual' ? '年报拆出第四季度，近四季为全年。' : ''} 可能含后续重述，不替代原文核对。</p>
     ${screenDiscrepancies(row, history[0].cumulative, report)}
     ${businessReview(review)}
+    ${review?.checks?.length ? `<div class="ms-pin"><button type="button" class="btn" data-action="pin-review">保存判断，下一季复盘</button><small>检验${review.checks.map(item => esc(item.label)).join('、')}是否延续本季同比方向。仅保存在当前浏览器。</small></div>` : ''}
     <details><summary>市值倒推 · 回报与利润率压力测试</summary>${row.industrial && row.ttm.core > 0 && row.ttm.revenue > 0
       ? reversePanel({profit:row.ttm.core, revenue:row.ttm.revenue}, '公开三表近四季 · C 级基数')
       : '需要可比的正数近四季营业总收入与扣非归母利润。金融及行业未确认企业不使用这套收入倒推。'}</details>
@@ -158,7 +160,13 @@ function screenDetail({row, history, samples, synced, bridge, review}, report) {
 }
 
 function openScreenDetail(code, period) {
+  activeMarketReview = null;
   openModal('单季与同行核对', '<div class="modal-body ms-detail" id="screen-detail" aria-live="polite"></div>');
   const report = state.view === 'workspace' ? state.report : null;
-  return marketInto($('#screen-detail'), async () => screenDetail(await marketApi(`screen/${encodeURIComponent(code)}?period=${encodeURIComponent(period)}`), report), '正在比较同报告期、同行业的公司…');
+  const node = $('#screen-detail');
+  return marketInto(node, async () => {
+    const data = await marketApi(`screen/${encodeURIComponent(code)}?period=${encodeURIComponent(period)}`);
+    if (node.isConnected) activeMarketReview = data;
+    return screenDetail(data, report);
+  }, '正在比较同报告期、同行业的公司…');
 }

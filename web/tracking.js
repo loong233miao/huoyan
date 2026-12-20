@@ -368,11 +368,93 @@ function trackingCard(item) {
       <small>${esc(catalog?.message || '等待检查公告')}${item.auto ? ' · 自动导入已开' : ''}</small></div></article>`;
 }
 
+const pinnedKey = 'huoyan-quarter-hypotheses-v1';
+let reviewingPins = false;
+const pinStatus = new Map();
+
+function pinnedReviews() {
+  try {
+    const entries = JSON.parse(localStorage.getItem(pinnedKey) || '[]');
+    return Array.isArray(entries) ? entries.filter(item => /^\d{6}$/.test(item?.code) && /^20\d{2}Q[1-4]$/.test(item.period) &&
+      Array.isArray(item.checks) && Array.isArray(item.history)).slice(0, 30) : [];
+  } catch { return []; }
+}
+
+function savePinnedReviews(entries) {
+  localStorage.setItem(pinnedKey, JSON.stringify(entries));
+}
+
+function pinMarketReview({row, review, synced}) {
+  const pins = pinnedReviews();
+  const id = `${row.code}-${row.period}-${row.id}`;
+  if (pins.some(item => item.id === id)) return;
+  if (!review.checks.length || pins.length >= 30) throw new Error('没有可检验的判断，或已达 30 条上限。');
+  const saved = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+  savePinnedReviews([{id, saved, synced, code:row.code, name:row.name, period:row.period, anchor:row.id, url:row.url,
+    conclusion:review.conclusion, checks:review.checks, history:[]}, ...pins]);
+}
+
+function evaluatePin(item, result) {
+  if (item.code !== result.code || result.anchor !== item.anchor || !result.original ||
+      JSON.stringify(result.original) !== JSON.stringify(item.checks)) return '起点数据已变化或未同步，保留原判断，暂停复盘';
+  if (result.status === 'scope') return '行业适用口径变化，暂停复盘';
+  if (result.status !== 'ready') return `${result.period} 尚未匹配公开三表`;
+  const checks = item.checks.map(original => {
+    const next = result.checks.find(check => check.key === original.key);
+    const verdict = !next ? '缺证' : Math.sign(next.change) === Math.sign(original.change) ? '延续' : '未延续';
+    return {label:original.label, old:original.change, change:next?.change ?? null, verdict};
+  });
+  const title = checks.some(check => check.verdict === '未延续') ? '出现反证' : checks.some(check => check.verdict === '缺证') ? '证据不足' : '各项方向延续';
+  return {period:result.period, date:result.date, document:result.document, url:result.url, checks, title, replay:result.date <= item.saved};
+}
+
+async function refreshPinnedReviews() {
+  if (reviewingPins || !pinnedReviews().length) return;
+  reviewingPins = true;
+  try {
+    for (const item of pinnedReviews()) {
+      try {
+        const result = await marketApi(`follow-up/${item.code}?period=${item.period}`);
+        const updated = evaluatePin(item, result);
+        if (typeof updated === 'string') { pinStatus.set(item.id, updated); continue; }
+        const entries = pinnedReviews();
+        const current = entries.find(entry => entry.id === item.id && entry.saved === item.saved);
+        if (!current) continue;
+        if (JSON.stringify(current.history.at(-1)) !== JSON.stringify(updated)) {
+          current.history.push(updated);
+          savePinnedReviews(entries);
+        }
+        pinStatus.delete(item.id);
+      } catch { pinStatus.set(item.id, '本次核对或保存失败，保留旧记录'); }
+    }
+  } finally {
+    reviewingPins = false;
+    rerenderTracking();
+  }
+}
+
+function pinnedPanel() {
+  const entries = pinnedReviews();
+  if (!entries.length) return '';
+  const direction = value => value == null ? '—' : `${value > 0 ? '+' : ''}${screenAmount(value)}`;
+  const resultCard = result => `<div class="ms-idea"><b>${esc(result.period)} · ${esc(result.title)}${result.replay ? ' · 历史回放' : ''}</b>
+    ${result.checks.map(check => `<p>${esc(check.label)}同比增量：${direction(check.old)} → ${direction(check.change)} · ${esc(check.verdict)}</p>`).join('')}
+    ${marketLink(result.url, '复盘原文')}</div>`;
+  return `<section class="ms-pins"><div class="rs-line"><h2>单季判断复盘</h2><button class="btn" data-action="review-refresh">重新核对</button></div>
+    <p>只检验下一季的同比增减方向，不验证因果。保存时已披露的报告按历史回放处理，公开快照可能含重述。</p>
+    ${entries.map(item => `<article class="track-card"><b>${esc(item.name)} · ${esc(item.period)} · ${esc(item.saved)} 保存</b><p>${esc(item.conclusion)}</p>
+      <p>原检验：${item.checks.map(check => `${esc(check.label)}同比 ${direction(check.change)}`).join('，')}</p>
+      ${pinStatus.has(item.id) ? `<p>${esc(pinStatus.get(item.id))}</p>` : ''}
+      ${item.history.length ? resultCard(item.history.at(-1)) : '<small>尚无复盘结果</small>'}
+      ${item.history.length > 1 ? `<details data-track="${esc(item.id)}"><summary>此前复盘版本</summary>${item.history.slice(0,-1).map(resultCard).join('')}</details>` : ''}
+      <div class="market-actions">${marketLink(item.url, '起点原文')}${screenButton(item)}<button class="btn" data-action="review-remove" data-id="${esc(item.id)}">删除判断</button></div></article>`).join('')}</section>`;
+}
+
 function trackingPanel() {
   const list = getTracking().sort((left, right) => trackingPriority(right) - trackingPriority(left));
   return `<section class="tracking-panel" id="tracking-panel"><div class="rs-line"><h1>我的跟踪</h1>${list.length ? '<button class="btn" data-action="tracking-refresh">检查新报</button>' : ''}<button class="btn btn-primary" data-view="library" data-library="market">去全市场找公司</button></div>
     <p class="subtle">${list.length ? `已关注 ${list.length} 家 · ${state.status?.tracking_sync ? '页面可见时每 30 分钟查一次公告' : state.status?.workspace === 'local' ? '重启本地服务可启用官方查新' : '当前只查本地目录'} · ` : ''}跟踪记录只保存在当前浏览器。</p>
-    ${list.length ? `<div class="track-list">${list.map(trackingCard).join('')}</div>` : trackingEmpty()}</section>`;
+    ${pinnedPanel()}${list.length ? `<div class="track-list">${list.map(trackingCard).join('')}</div>` : trackingEmpty()}</section>`;
 }
 
 function rerenderTracking() {
