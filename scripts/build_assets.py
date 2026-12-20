@@ -5,8 +5,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
-CSS = ["styles", "product-polish", "insights", "lens", "desk", "review", "analyst", "navigator", "theme", "market", "periodic", "reading-guide", "statistics-demo", "table-layout", "research"]
-JS = ["review", "analyst", "navigator", "diagnosis", "insights", "lens", "brief", "market", "business-case", "market-screen", "periodic", "reading-guide", "tracking", "statistics-demo", "research", "app", "stage"]
+CSS = ["styles", "product-polish", "insights", "lens", "desk", "review", "analyst", "navigator", "theme", "market", "periodic", "reading-guide", "table-layout", "research"]
+JS = ["review", "analyst", "navigator", "diagnosis", "insights", "lens", "brief", "market", "business-case", "market-screen", "periodic", "reading-guide", "tracking", "research", "app", "stage"]
 
 
 def build(web=WEB):

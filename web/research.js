@@ -254,41 +254,12 @@ function researchLead(report) {
   return cycle || report.reading_summary?.overview || working || cash || cards.find(card => card.id === 'growth') || cards[0];
 }
 
-function researchBasisList(report, lead = researchLead(report)) {
-  if (report.interim_view?.risky) return {cards: [], preview: ''};
-  const cards = [...researchCycleCards(report), ...(report.reading_summary?.cards || [])]
-    .filter(card => card.title && card.detail?.trim());
-  const match = researchBasisPreview(cards, lead);
-  if (!match) return {cards, preview: ''};
-  return {cards: [match.card, ...cards.filter(card => card !== match.card)], preview: match.sentence};
-}
-
-function researchBasisPreview(cards, lead) {
-  const topic = [/库存|存货|产量|销量|去库|缩产/, /应付/, /购建|投入/, /毛利|费用|四费/,
-    /占款|周转|应收/, /现金|回款/, /利润|净利率|归母|扣非|增利|转亏/, /收入|营收/]
-    .find(pattern => pattern.test(lead?.title));
-  if (!topic) return null;
-  const shown = [lead?.title, lead?.detail, lead?.watch].join(' ').replace(/\s/g, '');
-  for (const card of cards) {
-    if (card.id === 'outlook') continue;
-    const sentences = card.detail.match(/[^。！？]+[。！？]/g) || [];
-    for (const part of sentences) {
-      const sentence = part.trim().replace(/^其中，/, '');
-      if (!sentence.endsWith('。') || !topic.test(sentence) || !/\d/.test(sentence) || sentence.length > 68) continue;
-      if (/^(其中|这|该|上年|按此|两项|合计|其余)|若|假设|如果|情景/.test(sentence)) continue;
-      if (shown.includes(sentence.replace(/\s/g, ''))) continue;
-      return {card, sentence};
-    }
-  }
-  return null;
-}
-
 function masterPerspectives(report) {
   const cycle = report.cycle_reading;
   const finance = cycle?.questions?.find(item => item.id === 'finance');
   const blocked = report.synthetic || report.interim_view?.risky || finance;
   const views = blocked ? [] : cycle?.perspectives || [];
-  const notice = '<p class="rs-limit">火眼按公开投资方法推演，不是本人发言或投资建议。只使用已核对的财报数据，缺少依据的视角不展示。</p>' + (typeof screenReportLink === 'function' ? screenReportLink(report, '用公开三表检验同行差额') : '');
+  const notice = '<p class="rs-limit">火眼按公开投资方法推演，不是本人发言或投资建议。只使用已核对的财报数据，缺少依据的视角不展示。</p>';
   if (!views.length && (blocked || !cycle?.thesis)) {
     const reason = report.synthetic ? '合成演示不用于投资方法推演。' : report.interim_view?.risky
       ? '本期有追溯调整或合并范围变化，暂不跨期推演。' : finance
@@ -411,7 +382,7 @@ function filingChecks(report) {
     ['direct_cash', '现金去向', '未获得两期均能对平的合并现金流量表。'],
   ];
   return `<section class="rs-checks" aria-label="投研核查"><div><h2>投研核查</h2><small>${esc(cycle.scope)}</small></div>
-    ${rows.map(([key, label, missing]) => {
+    ${rows.filter(([key]) => key === 'reverse' || !growthAnalysisIds(report).has(key)).map(([key, label, missing]) => {
       const card = cycle.questions.find(item => item.id === key);
       const reverse = key === 'reverse' && cycle.reverse_basis;
       if (!card && !reverse) return `<div class="rs-unavailable"><b>${label}</b><span>${missing}</span></div>`;
@@ -481,14 +452,32 @@ function grossControls(scenario) {
     <p role="status">${esc(result)}</p><small>以本期为基准，假设单位收入、单位成本与销量可以独立变化；不代表订单、产能或预测。</small></div>`;
 }
 
+function growthAnalysisCards(cycle) {
+  const ids = new Set([...(cycle.synthesis?.tests || []), cycle.thesis, ...(cycle.driver_ids || []), ...(cycle.review_ids || [])].filter(Boolean));
+  return [...ids].map(id => cycle.questions?.find(card => card.id === id)).filter(card => {
+    if (!card) return false;
+    return cycle.driver_ids?.includes(card.id) ? Boolean(card.detail && card.limit) : Boolean(card.finding && card.evidence && card.alternative && card.limit);
+  });
+}
+
+function growthAnalysis(card) {
+  const driver = !card.evidence;
+  return `${card.finding ? `<p><b>判断</b>${esc(card.finding)}</p>` : ''}${driver ? `<p><b>核算依据</b>${esc(card.detail)}</p>` : `<p><b>核算依据</b>${esc(card.evidence)}</p>`}${card.alternative ? `<p><b>换个假设</b>${esc(card.alternative)}</p>` : ''}${card.limit ? `<p class="rs-limit"><b>改判条件</b>${esc(card.limit)}</p>` : ''}<div class="rs-links">${periodSources(card.sources, '原文')}</div>`;
+}
+
+function growthAnalysisIds(report) {
+  return new Set(growthAnalysisCards(report.cycle_reading || {}).map(card => card.id));
+}
+
 function growthDrivers(report) {
   const cycle = report.cycle_reading;
-  if (!cycle?.driver_ids?.length || report.synthetic || report.interim_view) return '';
-  const labels = {region_test:'地区贡献', physical_test:'产销核对', unit_test:'量价成本'};
-  const cards = cycle.driver_ids.map(key => cycle.questions.find(card => card.id === key)).filter(Boolean);
+  if (!cycle || report.synthetic || report.interim_view) return '';
+  const labels = {region_test:'地区贡献', physical_test:'产销核对', unit_test:'量价成本', funding_test:'现金与投入', cash_bridge_test:'结算节奏', conversion_test:'现金含金量', collection_test:'收现质量', earnings_test:'利润增量', margin_test:'毛利与规模'};
+  const cards = growthAnalysisCards(cycle);
+  if (!cards.length) return '';
   return `<section class="rs-checks rs-drivers" aria-label="增长从哪里来"><div><h2>增长从哪里来？</h2><small>${esc(cycle.scope)}</small></div>
     ${cards.map((card, index) => `<details${index === 0 || card.conflict ? ' open' : ''}><summary><b>${card.proxy ? '假设试算' : esc(labels[card.id])}</b><span>${esc(card.title)}</span>${detailsToggleLabel()}</summary>
-      <div class="rs-check-body">${researchBasis(card)}${card.id === 'unit_test' ? grossControls(card.scenario) : ''}</div></details>`).join('')}</section>`;
+      <div class="rs-check-body">${growthAnalysis(card)}${card.id === 'unit_test' ? grossControls(card.scenario) : ''}</div></details>`).join('')}</section>`;
 }
 
 function depreciationImpact(scenario, share, years, contribution) {
@@ -527,7 +516,9 @@ function capitalPanel(report) {
   const cycle = report.cycle_reading;
   if (!cycle?.capital_ids?.length || report.synthetic || report.interim_view?.risky) return '';
   const labels = {asset_test:'固定资产', research_test:'研发投入', depreciation_test:'折旧压力', capital_review:'跨年复盘', financial_mix:'盈利拆解', finance:'金融业务'};
-  const cards = cycle.capital_ids.map(key => cycle.questions.find(card => card.id === key)).filter(Boolean);
+  const growthIds = growthAnalysisIds(report);
+  const cards = cycle.capital_ids.map(key => cycle.questions.find(card => card.id === key)).filter(card => card && !growthIds.has(card.id));
+  if (!cards.length) return '';
   const title = cycle.capital_ids.some(key => ['financial_mix','finance'].includes(key)) ? '收入与盈利' : '投入与回报';
   return `<section class="rs-checks rs-capital" aria-label="${title}"><div><h2>${title}</h2><small>${esc(cycle.scope)}</small></div>
     ${cards.map((card, index) => `<details${index === 0 ? ' open' : ''}><summary><b>${esc(labels[card.id])}</b><span>${esc(card.title)}</span>${detailsToggleLabel()}</summary>
@@ -677,21 +668,14 @@ function evidenceLedger(report) {
 
 function researchOpinion(report, lead = researchLead(report)) {
   const cycle = report.cycle_reading;
-  const thesis = !report.synthetic && !report.interim_view?.risky && cycle?.thesis && cycle.questions?.find(item => item.id === cycle.thesis);
-  const {cards, preview} = researchBasisList(report, lead);
   const track = cycle?.watch && /^\d{6}$/.test(reportTitle(report).code);
   const noFacts = report.interim_view?.risky ? '本期口径有变，暂不比较' : '可核对的数据不足，暂不判断';
   const message = report.interim_view?.risky ? '存在追溯调整或合并范围变化，先核对披露口径。' : '未提取的项目不等于零。打开原文查看报表，或在完整核查中检查扫描文字与识别结果。';
   return `<article class="rs-lead" id="report-opinion"><div class="rs-label">${icon('eye')} 火眼观点 <small>${cycle ? '经营周期 · ' : ''}${esc(lead?.scope || researchPeriod(report))}</small></div>
     <h2>${esc(lead?.title || noFacts)}</h2><p>${esc(lead?.detail || message)}</p>
-    ${thesis ? `<p class="rs-proof"><b>反过来算</b>${esc(thesis.finding)}。</p>` : preview ? `<p class="rs-proof"><b>关键依据</b>${esc(preview)}</p>` : ''}
     ${cycle?.cross_check && !cycle.synthesis ? `<p class="rs-watch"><b>交叉核对</b>${esc(cycle.cross_check)}</p>` : ''}
     ${cycle?.watch ? `<p class="rs-watch"><b>下期看什么</b>${esc(cycle.watch)}</p>` : ''}
-    <div class="rs-lead-actions">${cards.length
-      ? `<button type="button" class="rs-more rs-basis-button" data-action="research-basis" aria-haspopup="dialog">${cards.length === 1 ? '查看判断依据' : `查看全部 ${cards.length} 条依据`} ${icon('arrow')}</button>`
-      : `<button type="button" class="rs-more" data-action="research-tab" data-id="sources">回到原文 ${icon('arrow')}</button>`}
-    <button type="button" class="rs-more rs-masters-button" data-action="research-masters" aria-haspopup="dialog">看看大师怎么说 ${icon('arrow')}</button>
-    ${typeof screenReportLink === 'function' ? screenReportLink(report) : ''}
+    <div class="rs-lead-actions"><button type="button" class="rs-more rs-masters-button" data-action="research-masters" aria-haspopup="dialog">看看大师怎么说 ${icon('arrow')}</button>
     ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>${evidenceLedger(report)}${growthDrivers(report)}${capitalPanel(report)}${samplePanel(report)}${industryChainPanel(report)}${filingChecks(report)}`;
 }
 
@@ -767,29 +751,6 @@ function researchSources(report) {
     ${scanPanel(report)}${evidencePanel()}${companyOverview(report)}${listingRiskPanel(report)}</section>`;
 }
 
-function researchAnswers(desk) {
-  if (!desk.results) return '';
-  return `<div class="rs-answers" id="research-results">${desk.results}</div>`;
-}
-
-function researchQuestionRoute(report, desk) {
-  if (!report.question_model_configured) return state.status?.ask === 'agentarts' ? 'AgentArts 未配置 · 仅查原文' : '仅查原文 · 未配置模型';
-  if (report.question_model_provider !== 'agentarts') return '模型直连 · 未经 AgentArts';
-  const status = desk.asking ? '正在分析' : desk.cloudStatus || (state.status?.agentarts_gateway_verified ? '网关已验证' : '待验证');
-  return `华为云 AgentArts · ${status}`;
-}
-
-function researchAsk(desk) {
-  const model = state.report.question_model_configured;
-  const answers = `<div class="rs-answer-host" aria-live="polite">${researchAnswers(desk)}</div>`;
-  return `<div class="rs-ask"><form data-form="research">
-    <div class="rs-ask-heading"><label for="research-query">${icon('eye')} 问火眼</label>
-      <small id="research-route" role="status">${esc(researchQuestionRoute(state.report, desk))}</small></div>
-    <input id="research-query" name="query" aria-describedby="research-route" maxlength="300" minlength="2" required autocomplete="off" value="${esc(desk.query)}" placeholder="客户欠的钱拖了多久？">
-    <button type="submit" value="local" aria-label="在本报告里查原文">查原文${model ? '' : ' ' + icon('arrow')}</button>
-    ${model ? `<button type="submit" value="model" ${desk.asking ? 'disabled' : ''}>AI 分析 ${icon('arrow')}</button>` : ''}</form>${answers}</div>`;
-}
-
 function researchMast(page = state.view === 'workspace' && state.report ? 'library' : state.view) {
   const active = name => page === name ? 'aria-current="page"' : '';
   return `<header class="rs-mast"><div class="rs-wrap"><button class="rs-brand" data-intro-replay aria-label="重看火眼开场" title="重看开场"><img src="/static/favicon.svg" alt="">火眼 <small>HUOYAN</small></button>
@@ -818,21 +779,21 @@ function researchWorkspace() {
   }
   const fullCheck = desk.tab === 'deep' || desk.tab === 'analyst';
   const overview = desk.tab === 'summary' || desk.tab === 'deep';
-  const showAsk = !report.interim_view && !overview && desk.tab !== 'analyst';
+  const showAsk = !report.interim_view && desk.tab === 'deep';
   const exportButton = report.interim_view ? `<a download href="/api/reports/${encodeURIComponent(report.id)}/export?format=json">导出</a>` : '<button data-action="export">导出</button>';
   return `<div class="rs-wrap rs-page"><header class="rs-line rs-identity"><div><h1>${esc(name)}</h1><span>${esc(code)}</span>${industry ? `<small>${esc(industry)}</small>` : ''}</div>
     <div class="rs-actions"><button data-action="research-period">${esc(researchPeriod(report))} ▾</button>${trackingButton(code, name, '跟踪')}${exportButton}</div></header>
     <nav class="rs-tabs" aria-label="研究内容">${Object.entries(researchTabs).map(([key, title]) => `<button data-action="research-tab" data-id="${key}" aria-pressed="${desk.tab === key}">${title}</button>`).join('')}
     <button data-action="research-tab" data-id="deep" aria-pressed="${fullCheck}">完整核查</button></nav>
     ${report.synthetic && !overview ? '<p class="rs-warning">合成演示 · 数字、公司和页码均为虚构。</p>' : ''}
-    <div class="rs-body">${panels[desk.tab](report)}</div>${showAsk ? researchAsk(desk) : ''}</div>`;
+    <div class="rs-body">${panels[desk.tab](report)}</div></div>`;
 }
 
 function researchAction(action, id) {
   const desk = state.research, report = state.report;
   if (action === 'research-tools') {
     openModal('更多工具', `<div class="modal-body rs-periods"><button data-action="research-upload">上传财报</button>
-      <button data-action="research-go" data-id="library">全市场财报</button><button data-action="research-go" data-id="statistics">年报经营坐标</button>
+      <button data-action="research-go" data-id="library">全市场财报</button>
       <button data-action="research-go" data-id="rules">规则与方法</button><button data-action="research-go" data-id="status">运行状态</button>
       <button data-action="research-intro">重看开场</button></div>`);
   } else if (action === 'research-go') {
@@ -848,7 +809,6 @@ function researchAction(action, id) {
       desk.tab = id;
       if (id === 'summary') state.tab = 'diagnosis';
     }
-    desk.query = $('#research-query')?.value ?? desk.query;
     render();
     $(`button[data-action="${action}"][data-id="${id}"]`)?.focus({preventScroll: true});
     if (action === 'research-tab' && id === 'deep') $('#workspace-panel')?.scrollIntoView({block: 'start'});
@@ -863,10 +823,8 @@ function researchAction(action, id) {
     $('#research-chain')?.scrollIntoView({block: 'start'});
   } else if (action === 'research-masters') {
     openModal('大师视角', masterPerspectives(report));
-  } else if (action === 'research-basis') {
-    const {cards} = researchBasisList(report);
-    if (!cards.length) return;
-    openModal(`判断依据 · ${cards.length} 条`, `<div class="modal-body rs-basis">${cards.map(card => `<article><h3>${esc(card.title)}</h3>${researchBasis(card)}</article>`).join('')}</div>`);
+  } else if (action === 'research-suggestion') {
+    const question = researchQuestionSuggestions(report)[Number(id)];
   } else if (action === 'research-watch') {
     const {code, name} = reportTitle(report);
     if (/^\d{6}$/.test(code) && report.cycle_reading?.watch) editTracking(code, name, report.cycle_reading.watch, report);
@@ -887,71 +845,5 @@ function researchAction(action, id) {
       <button data-action="research-upload">补传财报 ${icon('plus')}</button></div>`);
   } else if (action === 'research-upload') {
     modal.close(); $('#file-input').click();
-  } else if (action === 'research-ask') {
-    state.claimDraft = desk.searched;
-    state.claim = null;
-    desk.tab = 'deep'; state.tab = 'claim';
-    render();
-    $('.claim-form textarea')?.focus();
   }
-}
-
-function updateResearchAnswers(desk) {
-  if (state.research !== desk || state.view !== 'workspace') return;
-  const host = $('.rs-answer-host');
-  if (!host) return;
-  host.innerHTML = researchAnswers(desk);
-  const route = $('#research-route');
-  if (route) route.textContent = researchQuestionRoute(state.report, desk);
-  const button = $('.rs-ask button[value="model"]');
-  if (button) button.disabled = Boolean(desk.asking);
-  if (desk.tab !== 'deep') host.scrollIntoView({block: 'nearest'});
-}
-
-async function researchSearch(form, model = false) {
-  const report = state.report, desk = state.research;
-  const query = form.elements.query.value.trim();
-  if (query.length < 2) return toast('请至少输入两个字。', true);
-  if (desk.asking || activeFilingQuestions.has(report)) return toast('正在分析这份财报，请稍候。');
-  if (model && (!report.question_model_configured || !confirmFilingQuestion(report))) return;
-  const request = Symbol();
-  desk.request = request;
-  desk.query = query;
-  desk.searched = query;
-  if (model) {
-    activeFilingQuestions.add(report);
-    desk.asking = true;
-    desk.results = '<p role="status">正在结合本期财报和原文分析…</p>';
-    updateResearchAnswers(desk);
-    try {
-      const result = await api(`/api/reports/${encodeURIComponent(report.id)}/question`, {method: 'POST', body: JSON.stringify({text: query, consent: true, research: true, provider: report.question_model_provider})});
-      if (result.provider === 'agentarts') desk.cloudStatus = result.status === 'answered' ? '上次问答成功' : '已返回 · 证据不足';
-      else if (result.status === 'model_failed') desk.cloudStatus = '上次调用失败';
-      else if (result.status === 'not_configured') desk.cloudStatus = '待配置';
-      desk.results = filingQuestionResult(result);
-    } catch (error) {
-      desk.cloudStatus = error.status === 409 ? '通道已变更' : '上次调用失败';
-      desk.results = filingQuestionResult({status: error.status === 409 ? 'route_changed' : 'model_failed'});
-    } finally {
-      activeFilingQuestions.delete(report);
-      desk.asking = false;
-      updateResearchAnswers(desk);
-    }
-    return;
-  }
-  const related = researchCycleAnswer(report, query);
-  desk.results = '正在本期报告中找原文…';
-  updateResearchAnswers(desk);
-  try {
-    const result = await api(`/api/reports/${encodeURIComponent(report.id)}/passages`, {method: 'POST', body: JSON.stringify({text: query})});
-    if (state.report !== report || desk.request !== request) return;
-    desk.results = `${related}<div class="rs-line"><strong>${result.ranking === 'trained' ? '本地研读排序' : '本地检索'} · ${esc(query)}</strong>
-      <button class="rs-more" data-action="research-ask">带着问题去核查 ${icon('arrow')}</button></div>
-      <p>以下是候选原文，不是已核实的结论。仅检索本报告，未调用外部模型。</p>
-      ${result.sources.map(row => `<details><summary>${esc(row.page)} ${locationLabel()} · ${esc(row.text.replace(/\s+/g, ' ').slice(0, 54))}…</summary><p>${esc(row.text)}</p>${periodSources([row], '打开原文')}</details>`).join('') || '<p>没有找到匹配文字，不代表报告没有披露。试试换个关键词。</p>'}`;
-  } catch {
-    if (state.report !== report || desk.request !== request) return;
-    desk.results = related + '<p role="alert">暂时无法查询原文，请稍后重试。</p>';
-  }
-  updateResearchAnswers(desk);
 }

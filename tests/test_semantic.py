@@ -82,7 +82,6 @@ class SemanticTest(unittest.TestCase):
                 base = '/api/reports/' + r['id']
                 self.assertEqual(client.get(base + '/analysis').json()['analysis']['semantic']['status'], 'completed')
                 self.assertIn('正文与附注研读', client.get(base + '/export?format=md').text)
-                self.assertIn('预期订单备货', client.post(base + '/ask', json={'text': '库存是不是太多', 'intent': 'inventory'}).text)
 
 
 if __name__ == '__main__':

@@ -320,7 +320,7 @@ function trackingDetails(item, entry, latest) {
     ${missing ? `<p>还缺 ${esc(trackingLabel({...entry, year: entry.year - 1}))}，不能用年初余额代替去年同期。${supplement ? `<button class="btn" data-action="tracking-peer" data-id="${item.code}">补上年同期</button>` : ''}</p>` : ''}
     ${original ? `<details data-track="before-${esc(entry.id)}"><summary>补证前 · ${esc(entry.before)}</summary>${original.checks.map(check => `<p>${esc(check.title)} · ${esc(check.reason)}</p>`).join('')}</details>` : ''}
     ${trackingFacts(item, entry, latest)}
-    <div class="market-actions">${available ? `<button class="btn" data-action="open-report" data-id="${esc(entry.id)}">查看报告</button>${latest ? `<button class="btn" data-action="tracking-ask" data-id="${item.code}">带着问题问火眼 ↗</button>` : ''}` : '原报告已不在资料库，仅保留当时记录。'}</div></div>`;
+    <div class="market-actions">${available ? `<button class="btn" data-action="open-report" data-id="${esc(entry.id)}">查看报告</button>` : '原报告已不在资料库，仅保留当时记录。'}</div></div>`;
 }
 
 function trackingPriority(item) {

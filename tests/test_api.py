@@ -108,24 +108,19 @@ class ApiTest(unittest.TestCase):
         r = self.client.post('/api/reports/upload', files={'file': ('public.txt', b'public report')}).json()
         response = self.client.post(f'/api/reports/{r["id"]}/claim', json={'text': '适合投资吗'})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['kind'], 'answer')
-        self.assertEqual(response.json()['answer']['intents'][0], 'market')
-        self.assertTrue(response.json()['answer']['blocks'])
+        body = response.json()
+        self.assertEqual(body['atoms'], [])
+        self.assertTrue(any(leap['id'] == 'market' for leap in body['leaps']))
+        self.assertIn('不预测股价', body['notice'])
 
     def test_metric_questions_are_not_scored_as_assertions(self):
         r = self.client.post('/api/reports/upload', files={'file': ('a.txt', b'public report')}).json()
         for text in ('现金为什么没到账？', '毛利率为什么下降？', '应收这么多正常吗'):
             with self.subTest(text=text):
                 response = self.client.post(f'/api/reports/{r["id"]}/claim', json={'text': text})
-                self.assertEqual(response.json().get('kind'), 'answer')
-
-    def test_private_model_settings_are_not_loaded_in_api_tests(self):
-        self.model_loader.assert_called_once()
-        report = self.client.post('/api/reports/upload', files={'file': ('public.txt', b'public example')}).json()
-        result = self.client.post(f'/api/reports/{report["id"]}/ask', json={'text': '钱怎么没到账'})
-        self.assertEqual(result.status_code, 200)
-        self.assertEqual(result.json()['mode'], 'rules')
-        self.network.assert_not_called()
+                body = response.json()
+                self.assertEqual(len(body['atoms']), 1)
+                self.assertEqual(body['atoms'][0]['verdict'], 'unverifiable')
 
     def test_upload_builds_profile_and_compare_uses_stored_facts(self):
         from test_diagnosis import KEY, INCOME, BALANCE
@@ -173,15 +168,8 @@ class ApiTest(unittest.TestCase):
         full = self.client.get(f'/api/reports/{r["id"]}').json()
         self.assertIn('headline', full['narrative']['brief'])
         self.assertIsInstance(full['narrative']['questions'], list)
-        answer = self.client.post(f'/api/reports/{r["id"]}/ask', json={'text': '钱怎么没到账'}).json()
-        self.assertEqual(answer['mode'], 'rules')
-        self.assertEqual(answer['intents'][0], 'cash')
-        self.assertTrue(answer['blocks'][0]['lines'])
-        self.assertEqual(self.client.post(f'/api/reports/{r["id"]}/ask', json={'text': ''}).status_code, 422)
         md = self.client.get(f'/api/reports/{r["id"]}/export?format=md').text
         self.assertIn('一页结论', md)
-        status = self.client.get('/api/status').json()
-        self.assertEqual(status['ask'], 'rules')
     def test_existing_report_gets_profile_on_read(self):
         from test_profile import COVER, CH8
         r = self.client.post('/api/reports/upload', files={'file': ('old.txt', (COVER + '\n' + CH8).encode())}).json()

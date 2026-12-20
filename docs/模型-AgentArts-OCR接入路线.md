@@ -105,5 +105,5 @@
 
 - `app/llm.py` 已实现 OpenAI 兼容客户端，仅在服务器同时设置 `HUOYAN_LLM_BASE_URL`、`HUOYAN_LLM_API_KEY`、`HUOYAN_LLM_MODEL` 时启用；华为云 MaaS 提供 OpenAI 兼容地址时可直接填入。
 - 模型只做两件事：把口语问题归类到意图、把程序给出的已计算句子组织成摘要。数字防火墙会删除含未计算数字的句子；任何调用失败自动回退规则模式。
-- 当前状态：未配置，问火眼运行在规则模式。AgentArts 与 OCR 仍未接入。
+- 当前状态：AgentArts 由观点验真统一调用；OCR 仍未接入。
 

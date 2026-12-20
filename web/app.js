@@ -4,7 +4,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const main = $("#main-content");
 const modal = $("#modal");
 const state = { view: "workspace", report: null, reports: [], tab: "diagnosis", filter: "all", search: "", busy: false, selected: new Set(), libQuery: "", libSort: "recent", libFilter: "all", compare: null };
-const views = { workspace: "核查工作台", library: "报告资料库", compare: "并排对比", tracking: "我的跟踪", statistics: "年报经营坐标", rules: "规则与方法", status: "运行状态" };
+const views = { workspace: "核查工作台", library: "报告资料库", compare: "并排对比", tracking: "我的跟踪", rules: "规则与方法", status: "运行状态" };
 const kinds = { growth: "同比增幅", direction: "变化方向", amount: "披露金额" };
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const icon = name => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
@@ -203,10 +203,7 @@ async function restoreRoute() {
 }
 addEventListener("popstate", restoreRoute);
 
-let disposeStatisticsDemo;
 function render() {
-  disposeStatisticsDemo?.();
-  disposeStatisticsDemo = null;
   $('.rs-mast').outerHTML = researchMast();
   main.classList.toggle('rs-secondary', state.view !== 'workspace');
   if (state.view === "workspace") main.innerHTML = researchWorkspace();
@@ -217,25 +214,6 @@ function render() {
   }
   else if (state.view === "compare") main.innerHTML = compareView();
   else if (state.view === 'tracking') { main.innerHTML = trackingPanel(); refreshPinnedReviews(); }
-  else if (state.view === "statistics") {
-    if (new URLSearchParams(location.search).get("mode") === "demo") {
-      main.innerHTML = statisticsDemoView();
-      disposeStatisticsDemo = bindStatisticsDemo(main.firstElementChild);
-    } else {
-      const focus = statisticsFocusedReports(location.search);
-      const cohorts = statisticsAnnualCohorts(state.reports, focus);
-      const { cohort } = statisticsAnnualSelection(cohorts, location.search);
-      main.innerHTML = statisticsAnnualView(cohorts, cohort, focus);
-      if (cohort?.points.length) disposeStatisticsDemo = bindStatisticsDemo(main.firstElementChild, { cohort, focus });
-      $("[data-cloud-year]")?.addEventListener("change", event => {
-        const url = new URL(location.href);
-        url.searchParams.set("year", event.target.value);
-        history.pushState(null, "", url);
-        render();
-        $("[data-cloud-year]")?.focus({ preventScroll: true });
-      });
-    }
-  }
   else if (state.view === "rules") main.innerHTML = rulesView();
   else main.innerHTML = statusView();
   main.firstElementChild?.classList.add("view-enter");
@@ -478,7 +456,6 @@ function statusView() {
     row("file", "管理层解释核对", "原话 vs 两期数据", "已运行"),
     row("search", "观点验真", "一句话拆成事实与推论", "已运行"),
     row("alert", "数字防火墙", "模型说的数字必须查得到", "已运行"),
-    row("search", "问火眼", st.ask === "agentarts" && st.agentarts_configured ? "火眼问答通过华为云 AgentArts 处理" : st.ask === "model" ? "模型理解口语提问" : "本地词典理解口语提问", st.ask === "agentarts" && st.agentarts_configured ? "AgentArts 模式" : st.ask === "model" ? "模型模式" : "规则模式"),
     row("eye", "AI 分析师", st.model_configured ? "六大主题结论 + 跟踪信号" : "配置模型后启用", st.model_configured ? "AI 可用" : "本地引擎"),
     row("eye", "正文与附注研读", "按报告运行，摘录与页码程序校验", st.semantic_extraction?.configured ? "已配置" : "待配置模型", !!st.semantic_extraction?.configured),
     row("pulse", "华为云 AgentArts", st.agentarts_configured ? "年报与定期财报 AI 研判 · 财报证据与经营判断" : "在本机 PowerShell 运行 start-agentarts.ps1 并按提示录入凭据", agentArtsBadge, !!(st.agentarts_connected || st.agentarts_gateway_verified))
@@ -577,7 +554,6 @@ $("#sidebar-shade").addEventListener("click", closeSidebar);
 $("#file-input").addEventListener("change", e => uploadFile(e.target.files[0]));
 document.addEventListener("input", e => {
   if (e.target.form?.dataset.form === 'screen-cost') e.target.form.nextElementSibling.textContent = '';
-  if (e.target.id === 'research-query' && state.research) state.research.query = e.target.value;
   if (e.target.name === "text" && e.target.form?.dataset.form === "claim") state.claimDraft = e.target.value;
   if (e.target.id === "evidence-search") { state.search = e.target.value; $("#evidence-list").innerHTML = evidenceRows(); }
   if (e.target.id === "lib-search") { state.libQuery = e.target.value; $("#lib-results").innerHTML = libraryGrid(); }
@@ -605,7 +581,7 @@ document.addEventListener("keydown", e => {
   }
   // "/" jumps to the most relevant search box, like many research tools.
   if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "") && !modal.open) {
-    const box = $("#research-query") || $("#cockpit-search") || $("#evidence-search") || $("#lib-search");
+    const box = $("#cockpit-search") || $("#evidence-search") || $("#lib-search");
     if (box) { e.preventDefault(); box.focus(); }
   }
 });
@@ -684,18 +660,6 @@ document.addEventListener("click", async event => {
     try { markTrackingRead(id); rerenderTracking(); }
     catch { toast('当前浏览器无法保存已读状态。', true); }
   }
-  else if (action === 'tracking-ask') await task('正在准备复盘问题…', async () => {
-    const item = getTracking().find(entry => entry.code === id);
-    if (!item) return;
-    const entry = latestTrackingEntry(item);
-    state.report = await api(`/api/reports/${encodeURIComponent(entry.id)}`);
-    resetLens();
-    state.research = {id: entry.id, tab: 'deep', key: 'revenue', query: ''};
-    state.tab = 'claim';
-    state.claimDraft = trackingPrompt(item);
-    setView('workspace');
-    $('.claim-form textarea')?.focus();
-  });
   else if (action === 'tracking-remove') {
     if (!confirm('取消关注会删除这家公司在当前浏览器的跟踪记录和笔记，资料库财报不受影响。确定取消？')) return;
     try { saveTracking(id, '', [], '', true); modal.close(); render(); toast('已取消关注。'); }
@@ -745,11 +709,6 @@ document.addEventListener("click", async event => {
   }
   else if (action === "bridge-side") { state.bridgeSide = id; renderWorkspacePanel(); }
   else if (action === "claim-example") { state.claimDraft = claimExamples()[Number(id)]; const box = $(".claim-form textarea"); if (box) { box.value = state.claimDraft; box.focus(); } }
-  else if (action === "ask-example") { const box = $('[data-form="ask"] input'); if (box) { box.value = ASK_EXAMPLES[Number(id)]; box.form.requestSubmit(); } }
-  else if (action === "ask-intent") {
-    const inClaim = !!element.closest(".claim-answer");
-    await askHuoyan((inClaim ? state.claim?.answer : state.ask)?.question || "", id, inClaim);
-  }
   else if (action === "model-review") {
     if (state.report.review?.mode === "model") return showReviewResult(state.report.review);
     if (!confirm("将把少量年报片段发送到已配置的模型服务筛选证据，可能产生费用。相同报告优先使用缓存。是否继续？")) return;
@@ -821,36 +780,6 @@ document.addEventListener("click", async event => {
 
 });
 
-async function askHuoyan(text, intent, inClaim = false) {
-  if (!text) return;
-  if (!inClaim) state.askDraft = text;
-  const cloud = state.status?.ask === 'agentarts';
-  if (cloud) {
-    if (text.length < 2) return toast('请输入完整的问题。', true);
-    if (state.status.agentarts_configured === false) return toast('当前服务未配置 AgentArts。', true);
-    if (!confirm('华为云 AgentArts 及其配置的模型将收到你的问题、相关复算指标和少量原文，不发送整份财报。调用可能产生费用，是否继续？')) return;
-  }
-  await task(intent ? "按你选择的意思重新回答…" : "正在理解问题并查找证据…", async () => {
-    const rid = state.report.id;
-    let answer;
-    const body = cloud ? {text, consent: true} : intent ? {text, intent} : {text};
-    try { answer = await api(`/api/reports/${rid}/ask`, { method: "POST", body: JSON.stringify(body) }); }
-    catch (error) {
-      if (!cloud && state.status?.ask !== "model") throw error;
-      answer = {model_failed: true, question: text};
-    }
-    if (state.report?.id !== rid) return;
-    if (inClaim) state.claim = {kind: "answer", answer};
-    else state.ask = answer;
-    if (inClaim) renderWorkspacePanel();
-    else {
-      const desk = $("#brief-desk");
-      if (desk) { desk.outerHTML = briefDesk(); $("#brief-desk")?.classList.remove("view-enter"); }
-    }
-    $(inClaim ? ".claim-answer" : ".brief-desk .ask-answer")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  });
-}
-
 document.addEventListener("submit", async event => {
   if (event.target.dataset.form === 'research') {
     event.preventDefault();
@@ -891,12 +820,6 @@ document.addEventListener("submit", async event => {
     const q = event.target.elements.q.value.trim();
     if (q && !state.busy) return marketSearch(q);
     return;
-  }
-  if (event.target.dataset.form === "ask") {
-    event.preventDefault();
-    const text = event.target.elements.q.value.trim();
-    if (!text) return toast("先输入一个问题，说得不清楚也可以。", true);
-    return askHuoyan(text);
   }
   if (event.target.dataset.form === "claim") {
     event.preventDefault();

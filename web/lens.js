@@ -103,12 +103,11 @@ function claimPanel() {
   const draft = state.claimDraft ?? "";
   const interim = state.report?.interim_view;
   const model = state.report?.question_model_configured;
-  const route = !model ? (state.report.question_model_provider === 'agentarts' ? 'AgentArts 未配置' : '未配置模型')
-    : state.report.question_model_provider === 'agentarts' ? '华为云 AgentArts' : '模型直连（未经过 AgentArts）';
+  const route = model ? '华为云 AgentArts' : 'AgentArts 未配置';
   const help = '先核对你的前提，再分析经营原因、反证和下期验证条件。确认后结合财报、可用的文章方法卡和巨潮资讯近 90 天公司公告。' + (interim
     ? `未注明时，${interim.half_year ? "半年报按半年累计" : "季报按单季"}，默认对比上年同期。`
     : '只想核对指标，用「仅规则核对」。');
-  const actions = `<button class="btn btn-orange" type="submit" name="mode" value="model">${icon("eye")}调用模型分析</button><button class="btn" type="submit" name="mode" value="rules">仅规则核对</button>`;
+  const actions = `<button class="btn btn-orange" type="submit" name="mode" value="model">${icon("eye")}调用 AgentArts 分析</button><button class="btn" type="submit" name="mode" value="rules">仅规则核对</button>`;
   return `<div class="lens-wrap">
     <section class="claim-hero"><div><span class="ledger-kicker">观点验真 · ${route}</span><h2>输入你的观点</h2><p>${help}</p></div>
       <form class="claim-form" data-form="claim"><textarea name="text" maxlength="500" rows="3" placeholder="例：毛利率下降是哪个产品拖累的？" aria-label="输入你的观点或问题">${esc(draft)}</textarea><div class="claim-form-foot"><div class="claim-examples">${claimExamples().map((t, i) => `<button type="button" class="chip" title="${esc(t)}" data-action="claim-example" data-id="${i}">${esc(t.length > 16 ? t.slice(0, 16) + "…" : t)}</button>`).join("")}</div><div class="market-actions">${actions}</div></div>${model === false ? '<small class="subtle">此服务尚未配置大模型。</small>' : ''}</form></section>
@@ -138,20 +137,16 @@ function filingParagraph(finding) {
 }
 
 function filingQuestionResult(result) {
-  const agentarts = result.provider === 'agentarts';
-  const route = agentarts ? '华为云 AgentArts' : result.provider === 'direct' ? '模型直连 · 未经过 AgentArts' : '';
-  const notes = {model_failed: '调用失败，本次未生成回答。', not_configured: '当前问答服务未配置，本次没有发出模型请求。', busy: '问答请求达到并发或频率限制，本次没有发出模型请求。', route_changed: '问答服务已切换，请刷新页面后重新确认。'};
-  const callState = result.model_invoked === true ? '已发起调用' : result.model_invoked === false ? '未发起调用' : '调用状态未知';
-  if (notes[result.status]) return `<section class="claim-result filing-answer" role="alert"><header><strong class="filing-byline">${route ? `${route} · ` : ''}${callState}</strong></header><p>${notes[result.status]}</p>${result.failure_reason ? `<p class="subtle">原因：${esc(result.failure_reason)}</p>` : ''}</section>`;
+  const notes = {model_failed: 'AgentArts 调用失败，本次未生成回答。', not_configured: 'AgentArts 未配置，本次没有发出模型请求。', busy: 'AgentArts 请求达到并发或频率限制，本次没有发出模型请求。', route_changed: 'AgentArts 服务已切换，请刷新页面后重新确认。'};
+  const callState = result.model_invoked === true ? '已发起调用' : '未发起调用';
+  if (notes[result.status]) return `<section class="claim-result filing-answer" role="alert"><header><strong class="filing-byline">观点验真 · 华为云 AgentArts · ${callState}</strong></header><p>${notes[result.status]}</p>${result.failure_reason ? `<p class="subtle">原因：${esc(result.failure_reason)}</p>` : ''}</section>`;
   const analysis = (result.findings || []).filter(f => f.answer && f.source);
   const answered = result.status === 'answered' && analysis.length;
-  const cloud = answered && agentarts;
-  const label = answered ? cloud ? '回答由华为云 AgentArts 生成' : '模型直连生成 · 未经过 AgentArts'
-    : agentarts ? result.model_invoked ? '已通过华为云 AgentArts 调用 · 未生成可核验回答' : 'AgentArts 通道 · 未调用模型'
-      : result.model_invoked ? '模型直连 · 未生成可核验回答' : '财报问答 · 未调用模型';
+  const label = answered ? '回答由华为云 AgentArts 生成'
+    : result.model_invoked ? '已通过华为云 AgentArts 调用 · 未生成可核验回答' : 'AgentArts 通道 · 未调用模型';
   const reason = result.reason === 'no_filing_evidence' ? '本地检索没有找到足以支持回答的财报原文，因此没有调用模型。'
     : result.reason === 'no_validated_answer' ? '模型已返回内容，但没有段落通过证据校验（财报引文与数字），火眼没有把未经核验的内容显示为答案。' : '';
-  const receipt = cloud && /^[a-f0-9]{16}$/.test(result.question_id) ? ` · 核对编号 ${esc(result.question_id)}` : '';
+  const receipt = /^[a-f0-9]{16}$/.test(result.question_id || '') ? ` · 核对编号 ${esc(result.question_id)}` : '';
   return `<section class="claim-result filing-answer"><header><strong class="filing-byline">${label}</strong>${answered && result.model ? ` · ${esc(result.model)}` : ''}${receipt}<h3>${esc(result.question)}</h3></header>
     ${answered ? analysis.map(filingParagraph).join('') : `<p>${reason || '本次未生成有原文支持的模型分析。'}</p>`}
     ${result.conclusion ? `<article><h4>可核实的事实</h4><p class="filing-answer-conclusion">${esc(result.conclusion)}</p>${periodSources(result.sources, '复算依据')}</article>` : ''}
@@ -160,7 +155,7 @@ function filingQuestionResult(result) {
 
 const activeFilingQuestions = new WeakSet();
 function confirmFilingQuestion(report) {
-  const target = report.question_model_provider === 'agentarts' ? '华为云 AgentArts 及其配置的模型' : '已配置的模型服务';
+  const target = '华为云 AgentArts 及其配置的模型';
   return confirm(`将按证券代码在巨潮资讯检索近 90 天同公司公告，不向搜索站点发送你的问题。将问题、相关指标、财报与公告摘录、匹配的文章方法摘要发送给${target}，可能产生 API 费用。不发送整份文件。是否继续？`);
 }
 
@@ -182,13 +177,13 @@ async function submitFilingQuestion(form, text, model) {
   output.innerHTML = `<p class="filing-answer-loading" role="status">${model ? '正在核对财报、检索方法卡和公开披露，分析判断与反证…' : '正在对照财报数据…'}</p>`;
   try {
     const result = await api(`/api/reports/${encodeURIComponent(report.id)}/${model ? 'question' : 'claim'}`, {
-      method: 'POST', body: JSON.stringify(model ? {text, consent: true, research: true, provider: report.question_model_provider} : {text, rules_only: true}),
+      method: 'POST', body: JSON.stringify(model ? {text, consent: true, research: true, provider: 'agentarts'} : {text, rules_only: true}),
     });
     if (state.report !== report) return;
     state.claim = model ? {kind: 'filing_question', result} : result;
     if (active()) output.innerHTML = claimResult(state.claim);
   } catch (error) {
-    if (model && state.report === report) state.claim = {kind: 'filing_question', result: {status: error.status === 409 ? 'route_changed' : 'model_failed'}};
+    if (model && state.report === report) state.claim = {kind: 'filing_question', result: {status: error.status === 409 ? 'route_changed' : 'model_failed', provider: 'agentarts', model_invoked: Boolean(error.model_invoked), failure_reason: error.message || 'AgentArts 调用失败'}};
     if (!active()) return;
     output.innerHTML = model ? claimResult(state.claim) : '<p class="filing-answer-loading" role="alert">观点核对暂不可用，请稍后重试。</p>';
   } finally {

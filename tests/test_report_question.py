@@ -163,8 +163,11 @@ class ReportQuestionTest(unittest.TestCase):
         from app.main import create_app
         model = Model(lambda p: {'findings': [{'answer': '原文披露本期营业成本上升。', 'source_id': p['sources'][0]['id'],
                                                 'quote': '本期营业成本上升，原材料价格有所波动。'}]})
-        model.enabled = True
-        with tempfile.TemporaryDirectory() as tmp, patch('app.main.LLM.from_env', return_value=model):
+        model.model = 'test-agentarts-model'
+        model.question_id = None
+        runtime = Mock(configured=True, connected=False, cache_id='test-runtime')
+        runtime.for_question.return_value = model
+        with tempfile.TemporaryDirectory() as tmp, patch('app.main.AgentArts.from_env', return_value=runtime):
             root = Path(tmp)
             with TestClient(create_app(root / 'reports.db', catalog_path=root / 'catalog.db')) as client:
                 rid = client.post('/api/reports/upload', files={'file': ('report.txt', '本期营业成本上升，原材料价格有所波动。'.encode())}).json()['id']
@@ -178,12 +181,12 @@ class ReportQuestionTest(unittest.TestCase):
                 self.assertNotIn('methods', model.request)
                 with patch('app.question_research.reading_methods', return_value=[]), patch('app.question_research.recent_disclosures', return_value={'status':'unavailable','sources':[]}) as lookup:
                     deep = client.post(url, json={'text': '营业成本为什么变了呢', 'consent': True, 'research': True}).json()
-                    self.assertEqual(deep['provider'], 'direct')
+                    self.assertEqual(deep['provider'], 'agentarts')
                     self.assertEqual(deep['research']['public']['status'], 'unavailable')
                     lookup.assert_called_once()
                 with patch.object(model, 'chat', side_effect=TimeoutError('raw provider message')):
                     response = client.post(url, json={'text': TEXT, 'consent': True}).json()
                 self.assertEqual(response['status'], 'model_failed')
-                self.assertEqual(response['provider'], 'direct')
+                self.assertEqual(response['provider'], 'agentarts')
                 self.assertTrue(response['model_invoked'])
                 self.assertIn('failure_reason', response)

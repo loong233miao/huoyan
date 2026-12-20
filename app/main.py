@@ -38,7 +38,6 @@ from app.bridge import build_bridge, summary as bridge_summary, VERSION as BRIDG
 from app.changes import changes as change_ledger, find_prior
 from app.claims import check_claim
 from app.narrative import narrative
-from app.ask import ask as ask_question, is_question
 from app.llm import LLM
 from app.agentarts import AgentArts
 from app.review import local_review, ReviewService, ReviewLimit
@@ -124,13 +123,6 @@ class ClaimText(BaseModel):
     rules_only: bool = False
 
 
-class AskText(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    text: str = Field(min_length=1, max_length=300)
-    intent: str | None = Field(default=None, max_length=30)
-    consent: bool | None = Field(default=None, strict=True)
-
-
 class SampleRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     ids: list[str] = Field(min_length=1, max_length=4)
@@ -157,7 +149,7 @@ class ReviewRequest(BaseModel):
 
 class FilingQuestion(ReviewRequest):
     text: str = Field(min_length=2, max_length=500)
-    provider: Literal['agentarts', 'direct'] | None = None
+    provider: Literal['agentarts'] | None = None
     research: bool = Field(default=False, strict=True)
 
 
@@ -644,12 +636,8 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     agentarts_gateway_verified = agentarts.configured and os.getenv('HUOYAN_AGENTARTS_GATEWAY_VERIFIED') == '1'
     analysis_model = agentarts if agentarts.configured else llm
     analysis_configured = agentarts.configured or llm.enabled
-    question_mode = os.getenv('HUOYAN_AGENTARTS_QUESTIONS')
-    if question_mode not in (None, '0', '1'):
-        raise ValueError('HUOYAN_AGENTARTS_QUESTIONS must be 0 or 1')
-    agentarts_questions = (agentarts.configured or bool(os.getenv('HUOYAN_AGENTARTS_URL'))) if question_mode is None else question_mode == '1'
-    question_provider = 'agentarts' if agentarts_questions else 'direct'
-    question_configured = agentarts.configured if agentarts_questions else llm.enabled
+    question_provider = 'agentarts'
+    question_configured = agentarts.configured
     reviews = ReviewService()
     analysts = AnalystService()
     market = Market()
@@ -786,7 +774,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
         interim_ai = report.pop('ai_interim', None)
         report['listing_risk'] = report_signals(report)
         report['question_model_configured'] = question_configured
-        report['question_model_provider'] = question_provider if question_configured else None
+        report['question_model_provider'] = question_provider
         info = dict((report.get('profile') or {}).get('company_brief', {}))
         report['company_brief'] = info
         if item := report.get("interim"):
@@ -890,7 +878,6 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
                 "automatic_extraction": "主要指标表与部分合并报表本地提取，未人工确认",
                 "diagnosis": "6类经营信号，确定性规则与关键词调查线索，无因果或股价预测",
                 "cash_bridge": "现金流量表补充资料自动勾稽", "claim_check": "规则式观点验真（非大模型）", "change_ledger": "同公司跨年变化账本",
-                "ask": "agentarts" if agentarts_questions else "model" if llm.enabled else "rules",
                 "narrative": "一页结论、管理层解释核对、追问清单（规则生成）",
                 "evidence_review": "本地自动补查；用户确认费用后可单次调用模型筛选原话，非因果验证",
                 "analyst": "AI 分析师：确认后调用模型撰写研判并持久保存" if analysis_configured else "本地分析引擎：自动给出六个主题的结论与跟踪信号"}
@@ -1153,9 +1140,6 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             raise HTTPException(409, "该报告还没有经营诊断，请先自动分析。")
         prior, _ = find_prior(report, store.full())
         result = check_claim(report, body.text, prior)
-        # A question is not an empty factual claim. Use the same grounded answer path.
-        if is_question(body.text) or (not result['atoms'] and not result['leaps']):
-            return {'kind': 'answer', 'answer': ask_question(report, body.text, prior, None if body.rules_only else llm)}
         return result
 
     def run_filing_question(report, text, store, *, research=False):
@@ -1164,8 +1148,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             raise HTTPException(422, '请输入完整的观点或问题。')
         if not question_configured:
             return {'status': 'not_configured', 'question': text, 'provider': question_provider, 'model_invoked': False,
-                    'failure_reason': 'AgentArts 运行时地址或凭据未配置，本次没有发出模型请求。'
-                    if agentarts_questions else '模型服务未配置 API 地址、模型名或密钥，本次没有发出请求。'}
+                    'failure_reason': 'AgentArts 运行时地址或凭据未配置，本次没有发出模型请求。'}
         with question_lock:
             now_ = monotonic()
             while question_calls and now_ - question_calls[0] >= 3600:
@@ -1176,23 +1159,21 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             question_calls.append(now_)
         try:
             kind = 'interim' if report.get('interim') else 'annual'
-            model = agentarts.for_question(kind) if agentarts_questions else llm
+            model = agentarts.for_question(kind)
             def context(current, question):
                 return question_research(current, question, market, local=not guest_workspaces)
             result = answer_report(readout(report, store), text, model, research=context if research else None)
             result.setdefault('provider', question_provider)
             result.setdefault('model_invoked', False)
-            if agentarts_questions and model.model:
+            if model.model:
                 agentarts.connected = True
                 result.update(provider='agentarts', model=model.model)
-                if model.question_id:
+                if getattr(model, 'question_id', None):
                     result['question_id'] = model.question_id
-            elif not agentarts_questions and getattr(model, 'model', ''):
-                result.update(provider='direct', model=getattr(model, 'model', ''))
             return result
         except (HTTPError, OSError, ValueError, TypeError, KeyError, AttributeError, IndexError) as error:
             logging.getLogger(__name__).warning('Report question failed (%s)', type(error).__name__)
-            provider = 'agentarts' if agentarts_questions else 'direct'
+            provider = 'agentarts'
             response = getattr(error, 'response', None)
             status = response.status_code if isinstance(error, HTTPError) and response is not None else getattr(error, 'code', None)
             if status in (401, 403):
@@ -1213,18 +1194,10 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
                 reason = '回答处理或证据校验未通过；上游原始内容已隐藏。'
             else:
                 reason = '问答处理异常，本次未返回回答；详细错误已隐藏。'
-            if provider == 'direct':
-                reason = reason.replace('AgentArts 运行时鉴权或访问授权失败', '模型服务鉴权或访问授权失败')
-                reason = reason.replace('AgentArts 运行时入口或访问版本不存在', '模型 API 地址或模型版本不存在')
-                reason = reason.replace('AgentArts 运行时请求频率受限', '模型服务请求频率受限')
-                reason = reason.replace('AgentArts 运行时或上游模型暂不可用', '模型服务暂不可用')
-                reason = reason.replace('AgentArts 运行时返回', '模型服务返回')
-                reason = reason.replace('AgentArts 运行时连接或响应超时', '模型服务连接或响应超时')
             return {'status': 'model_failed', 'question': text, 'provider': provider,
                     'model_invoked': bool(getattr(error, 'model_invoked', False)
                                           or getattr(locals().get('model'), 'invoked', False)
-                                          or getattr(locals().get('model'), 'last_call_started', False)
-                                          or locals().get('model') is not None),
+                                          ),
                     'failure_reason': reason}
         finally:
             question_slots.release()
@@ -1336,18 +1309,6 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
         except AnalystLimit as error:
             raise HTTPException(429, str(error)) from None
         return {'result': None, 'job': {'status': 'running'}, 'model_configured': True}
-
-    @app.post("/api/reports/{rid}/ask")
-    def ask_report(rid: str, body: AskText, store: Store = workspace):
-        report = store.get(rid)
-        if agentarts_questions:
-            if body.consent is not True:
-                raise HTTPException(422, '调用模型前需要确认。')
-            return run_filing_question(report, body.text, store)
-        if not report.get("diagnosis"):
-            raise HTTPException(409, "该报告还没有经营诊断，请先自动分析。")
-        prior, _ = find_prior(report, store.full())
-        return ask_question(report, body.text, prior, llm, body.intent)
 
     @app.get("/api/reports/{rid}")
     def get_report(rid: str, store: Store = workspace):

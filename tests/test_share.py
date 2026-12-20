@@ -138,7 +138,7 @@ class SharingTest(unittest.TestCase):
                     self.assertEqual(teammate.get(root + suffix).status_code, 404)
             for method, suffix, body in [('DELETE', '', None), ('PUT', '/inputs', {'metrics': [], 'claims': []}),
                                          ('POST', '/automatic', None), ('POST', '/analyze', None),
-                                         ('POST', '/claim', {'text': '财报分析'}), ('POST', '/ask', {'text': '财报分析'}),
+                                         ('POST', '/claim', {'text': '财报分析'}),
                                          ('POST', '/question', {'text': '财报分析', 'consent': True}),
                                          *[('POST', p, {'consent': True}) for p in ('/review', '/analysis', '/interim-analysis')]]:
                 with self.subTest(method=method, suffix=suffix):

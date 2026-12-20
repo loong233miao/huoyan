@@ -74,44 +74,37 @@ class AgentArtsQuestionTest(unittest.TestCase):
                 base = f"/api/reports/{filing['id']}"
                 report = client.get(base).json()
                 self.assertTrue(report['question_model_configured'])
-                self.assertEqual(report['question_model_provider'], 'agentarts' if enabled else 'direct')
-                wrong_provider = 'direct' if enabled else 'agentarts'
+                self.assertEqual(report['question_model_provider'], 'agentarts')
+                wrong_provider = 'direct'
                 blocked = client.post(base + '/question', json={'text': question, 'consent': True, 'provider': wrong_provider})
-                self.assertEqual(blocked.status_code, 409)
+                self.assertEqual(blocked.status_code, 422)
                 direct_chat.assert_not_called()
                 self.assertEqual(client.post(base + '/passages', json={'text': question}).status_code, 200)
-                route = base + ('/ask' if overview else '/question')
-                if overview:
-                    self.assertEqual(client.get('/api/status').json()['ask'], 'agentarts')
-                    self.assertEqual(client.post(route, json={'text': question}).status_code, 422)
+                route = base + '/question'
                 self.assertEqual(client.post(route, json={'text': question, 'consent': False}).status_code, 422)
                 self.assertEqual(client.post(base + '/claim', json={'text': question, 'rules_only': True}).status_code, 200)
                 self.assertEqual(requests, [])
                 result = client.post(route, json={'text': question, 'consent': True}).json()
-                if enabled:
-                    direct_chat.assert_not_called()
-                    self.assertEqual(len(requests), 1)
-                    if fail:
-                        self.assertEqual(result['status'], 'model_failed')
-                        self.assertEqual(result['provider'], 'agentarts')
-                        self.assertTrue(result['model_invoked'])
-                        self.assertIn('暂不可用', result['failure_reason'])
-                    else:
-                        self.assertEqual(result['provider'], 'agentarts')
-                        self.assertEqual(result['question_id'], requests[0]['question_id'])
-                        self.assertEqual(result['model'], 'gpt-6.2-sol')
-                        self.assertEqual(result['status'], 'answered')
-                        self.assertEqual(len(result['findings']), 1)
-                        self.assertEqual(result['findings'][0]['source']['quote'], quote)
-                        self.assertEqual(result['findings'][0]['source']['page'], 1)
-                    no_evidence = client.post(route, json={'text': '🧪🪁', 'consent': True}).json()
-                    self.assertEqual(no_evidence['status'], 'no_evidence')
-                    self.assertEqual(no_evidence['provider'], 'agentarts')
-                    self.assertFalse(no_evidence['model_invoked'])
-                    self.assertEqual(len(requests), 1)
+                direct_chat.assert_not_called()
+                self.assertEqual(len(requests), 1)
+                if fail:
+                    self.assertEqual(result['status'], 'model_failed')
+                    self.assertEqual(result['provider'], 'agentarts')
+                    self.assertTrue(result['model_invoked'])
+                    self.assertIn('暂不可用', result['failure_reason'])
                 else:
-                    self.assertEqual(requests, [])
-                    direct_chat.assert_called_once()
+                    self.assertEqual(result['provider'], 'agentarts')
+                    self.assertEqual(result['question_id'], requests[0]['question_id'])
+                    self.assertEqual(result['model'], 'gpt-6.2-sol')
+                    self.assertEqual(result['status'], 'answered')
+                    self.assertEqual(len(result['findings']), 1)
+                    self.assertEqual(result['findings'][0]['source']['quote'], quote)
+                    self.assertEqual(result['findings'][0]['source']['page'], 1)
+                no_evidence = client.post(route, json={'text': '🧪🪁', 'consent': True}).json()
+                self.assertEqual(no_evidence['status'], 'no_evidence')
+                self.assertEqual(no_evidence['provider'], 'agentarts')
+                self.assertFalse(no_evidence['model_invoked'])
+                self.assertEqual(len(requests), 1)
 
     def test_questions_use_agentarts_for_all_filing_periods(self):
         for kind in ('annual', 'h1', 'q3'):
@@ -127,7 +120,7 @@ class AgentArtsQuestionTest(unittest.TestCase):
     def test_overview_ask_does_not_use_direct_model_on_runtime_error(self):
         self.exercise('annual', overview=True, fail=True)
 
-    def test_legacy_runtime_can_leave_question_on_direct_model(self):
+    def test_legacy_runtime_still_cannot_use_direct_model(self):
         self.exercise('annual', enabled=False)
 
     def test_configured_runtime_takes_priority_over_direct_by_default(self):
@@ -138,7 +131,7 @@ class AgentArtsQuestionTest(unittest.TestCase):
         with TemporaryDirectory() as tmp, patch.dict(os.environ, {'HUOYAN_AGENTARTS_URL': 'https://runtime.invalid/invocations'}, clear=True), \
                 patch('app.main.LLM.from_env', return_value=direct), patch.object(direct, 'chat') as chat, \
                 TestClient(create_app(Path(tmp) / 'reports.db', catalog_path=Path(tmp) / 'catalog.db')) as client:
-            self.assertEqual(client.get('/api/status').json()['ask'], 'agentarts')
+            self.assertEqual(client.get('/api/status').json()['agentarts_configured'], False)
             report = client.post('/api/reports/upload', files={'file': ('example.txt', '本期营业收入增长。'.encode())}).json()
             self.assertFalse(report['question_model_configured'])
             result = client.post(f"/api/reports/{report['id']}/question", json={'text': '营业收入情况？', 'consent': True})
