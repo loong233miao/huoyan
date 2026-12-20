@@ -147,7 +147,10 @@ report.cycle_reading.thesis = 'funding_test';
 report.cycle_reading.questions.push({id:'funding_test', title:'投入还是回款', finding:'回款<script>', evidence:'测算依据',
   alternative:'保持支出不变', limit:'不代表回报', detail:'经营现金不足', sources:[], scenario:{cashflow:'100',capex:'95'}});
 report.cycle_reading.synthesis = {conclusion:'判断<script>', check:'关注收款', tests:['funding_test']};
+report.cycle_reading.perspectives[0].challenge = '收款反证<script>';
 const debate = read('masterPerspectives(state.report)');
+assert.ok(debate.indexOf('收款反证&lt;script>') < debate.indexOf('哪些假设会改变判断'));
+assert.match(debate, /<details open>[\s\S]*数据依据[\s\S]*反过来看[\s\S]*改判条件/);
 assert.match(debate, /综合判断.*判断&lt;script>/);
 assert.match(debate, /改判条件.*不代表回报/);
 assert.match(debate, /type="range"/);

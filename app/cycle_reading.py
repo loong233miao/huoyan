@@ -613,7 +613,8 @@ def cycle_reading(report, prior_reports=(), *, products=()):
     if not view and (basis := filing_review.reverse_basis(facts)):
         reading['reverse_basis'] = basis
     tests = research_thesis.evaluate(facts, previous, bridge, economics, expenses)
-    reading['perspectives'] = master_views.perspectives(facts, checks, economics, tests)
+    reading['perspectives'] = master_views.perspectives(facts, checks, economics, tests, audit=audit, direct=direct,
+                                                       bridge=bridge, unit_margin=unit_margin)
     reading['contrast'] = master_views.contrast(facts)
     for test in tests:
         question = _question(test.key, test.question, test.evidence + test.alternative, test.reversal, test.sources)

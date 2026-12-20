@@ -112,6 +112,8 @@
 .rs-masters .rs-synthesis{background:#f4eee1;border-left:3px solid var(--rs-red);padding:10px 14px;margin:14px 0}
 .rs-masters b{margin-right:10px;color:var(--rs-ink)}
 .rs-masters p{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.rs-masters .rs-challenge{border-left:2px solid var(--rs-red);padding-left:12px;margin:12px 0}
+.rs-masters>details[open] summary{margin-bottom:12px}
 .rs-masters h3{margin:20px 0 10px}
 .rs-scenario{background:#f7f4ec;padding:14px 16px;margin-top:14px;border-radius:8px}
 .rs-scenario label{display:grid;grid-template-columns:1fr auto;margin:10px 0;gap:4px;font-size:14px}

@@ -306,17 +306,13 @@ function updateFundingControls(element, scenario) {
 function masterDebate(cycle, views) {
   const tests = (cycle.questions || []).filter(item => item.finding && item.alternative && item.evidence);
   if (!tests.length) return '';
-  const combined = cycle.synthesis;
-  const sources = combined ? tests.filter(item => combined.tests.includes(item.id)).flatMap(item => item.sources) : [];
-  const summary = combined ? `<div class="rs-synthesis"><b>综合判断</b>${esc(combined.conclusion)}。<p>${esc(combined.check)}</p>
-    <div class="rs-links">${periodSources(sources, '原文')}</div></div>` : '';
-  return `${summary}<section class="rs-debate"><h3>哪些假设会改变判断？</h3>${tests.map(item => {
+  return `<section class="rs-debate"><h3>哪些假设会改变判断？</h3>${tests.map(item => {
     const names = views.filter(view => view.test === item.id).map(view => view.name).join(' · ');
     return `<details${item.id === cycle.thesis ? ' open' : ''}><summary><span><small>${esc(names || '火眼交叉核对')}</small></span>${esc(item.title)}</summary>
       <p class="rs-synthesis">${esc(item.finding)}</p><p>${esc(item.evidence)}</p>
       <p><b>换个假设</b>${esc(item.alternative)}</p><p class="rs-limit"><b>改判条件</b>${esc(item.limit)}</p>
       <div class="rs-links">${periodSources(item.sources, '原文')}</div>${fundingControls(item.scenario)}</details>`;
-  }).join('')}</section><h3>各自怎么看</h3>`;
+  }).join('')}</section>`;
 }
 
 function masterPerspectives(report) {
@@ -332,13 +328,19 @@ function masterPerspectives(report) {
     return `<div class="modal-body rs-basis">${notice}<h3>${reason}</h3>${finance && !report.synthetic && !report.interim_view?.risky ? researchBasis(finance) : ''}</div>`;
   }
   const debate = masterDebate(cycle, views);
+  const combined = cycle.synthesis;
+  const sources = combined ? cycle.questions.filter(item => combined.tests.includes(item.id)).flatMap(item => item.sources) : [];
+  const summary = combined ? `<div class="rs-synthesis"><b>综合判断</b>${esc(combined.conclusion)}。<p>${esc(combined.check)}</p>
+    <div class="rs-links">${periodSources(sources, '原文')}</div></div>` : '';
   return `<div class="modal-body rs-basis rs-masters">
     <div class="rs-scope">${esc(reportTitle(report).name)} · ${esc(cycle.scope)} · ${views.length} 个视角</div>${notice}
-    ${debate || (cycle.contrast || cycle.cross_check ? `<p class="rs-synthesis"><b>放在一起看</b>${esc(cycle.contrast || cycle.cross_check)}</p>` : '')}
-    ${views.map((view, index) => `<details${!debate && index === 0 ? ' open' : ''}>
+    ${summary || (cycle.contrast || cycle.cross_check ? `<p class="rs-synthesis"><b>放在一起看</b>${esc(cycle.contrast || cycle.cross_check)}</p>` : '')}
+    ${views.map((view, index) => `<details${index === 0 ? ' open' : ''}>
       <summary><span><strong>${esc(view.name)}</strong><small>${esc(view.focus)}</small></span>${esc(view.title)}</summary>
-      <p>${esc(view.detail)}</p><p class="rs-limit"><b>再核实</b>${esc(view.check)}</p>
-      <div class="rs-links">${periodSources(view.sources, '原文')}</div></details>`).join('')}</div>`;
+      <p><b>数据依据</b>${esc(view.detail)}</p>
+      ${view.challenge ? `<p class="rs-challenge"><b>反过来看</b>${esc(view.challenge)}</p>` : ''}
+      <p class="rs-limit"><b>改判条件</b>${esc(view.check)}</p>
+      <div class="rs-links">${periodSources(view.sources, '原文')}</div></details>`).join('')}${debate}</div>`;
 }
 
 function reverseEarnings(basis, market, multiple, years) {

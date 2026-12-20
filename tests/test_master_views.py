@@ -9,6 +9,8 @@ from app.investment_context import case_from_reading
 from app.main import create_app
 from app.periodic import CAPEX_LABEL
 from test_financial_checks import comparison
+from test_filing_review import concentration, example
+from test_operating_lenses import add, cash_report
 from test_periodic import H1, report as interim_report
 
 
@@ -28,6 +30,31 @@ def by_name(report):
 
 
 class MasterViewsTest(unittest.TestCase):
+    def test_rival_explanations_depend_on_sales_not_just_net_cash(self):
+        strong = by_name(concentration(example(), '75.00'))
+        weak = by_name(example(90))
+        self.assertIn('消失了', strong['查理·芒格']['title'])
+        self.assertIn('依然增长', weak['查理·芒格']['title'])
+        self.assertIn('30.00%', strong['彼得·林奇']['challenge'])
+        self.assertIn('75.00%', strong['段永平']['challenge'])
+        self.assertIn('10.43%', strong['霍华德·马克斯']['challenge'])
+        self.assertNotIn('75.00%', weak['段永平']['challenge'])
+        self.assertIn(5, [source['page'] for source in strong['彼得·林奇']['sources']])
+        self.assertIn(3, [source['page'] for source in strong['查理·芒格']['sources']])
+
+    def test_owner_cash_and_defensive_loss_stress_are_distinct(self):
+        report = add(cash_report(14), inventory=(15, 10), receivables=(35, 20))
+        report['evidence'].append(dict(id='capex', page=4, text=(
+            '合并现金流量表\n经营活动产生的现金流量净额 20 10\n二、投资活动产生的现金流量：\n'
+            f'{CAPEX_LABEL} 9 5')))
+        views = by_name(report)
+        self.assertIn('-1.00 万元', views['巴菲特']['challenge'])
+        self.assertIn('2.50 万元', views['本杰明·格雷厄姆']['challenge'])
+        self.assertTrue(all(view['challenge'] for view in views.values()))
+        self.assertEqual(len({view['challenge'] for view in views.values()}), 6)
+        report['bridge']['checks'][0]['ok'] = False
+        self.assertNotIn('应付', by_name(report)['巴菲特']['challenge'])
+
     def test_independent_lenses_and_distinct_conclusions(self):
         weak, strong = with_investment(), with_investment(True)
         views = by_name(weak)
