@@ -64,6 +64,7 @@ function screenResults(data) {
     ${select('board', '交易所', {'': '全部交易所', ...boardLabels})}${select('signal', '研究线索', screenSignals)}
     ${select('order', '排序', {code: '按代码', revenue: '营收同比从高到低', profit: '归母同比从高到低', gap: '领先同行幅度从高到低'})}
     <button class="btn btn-primary">筛选</button><button type="button" class="btn" data-action="screen-reset">重置</button></form>
+    ${data.unmatched_count ? `<details><summary>另有 ${data.unmatched_count} 份公告未匹配三表 · 查看原件</summary><p>仅列前 30 份，可按代码搜索。可能缺表或版本不一致，不计入财务筛选。</p>${data.unmatched.map(item => `<p>${esc(item.code)} · ${esc(item.name)} · ${esc(item.date)} ${marketLink(item.url)}</p>`).join('')}</details>` : ''}
     <div class="catalog-tally"><strong>符合条件 ${data.total} 家</strong><span>单季同比 · 破折号表示不可比或缺数据</span></div>
     ${screenMethod()}${data.total ? table : `<p class="subtle">${data.synced ? '没有匹配结果，可减少筛选条件。' : '本期未同步三表。仍可切回全市场财报查阅原件。'}</p>`}
     <nav class="catalog-pager"><button class="btn" data-action="screen-page" data-id="${data.page - 1}" ${data.page <= 1 ? 'disabled' : ''}>上一页</button>第 ${data.page} / ${last} 页<button class="btn" data-action="screen-page" data-id="${data.page + 1}" ${data.page >= last ? 'disabled' : ''}>下一页</button></nav>`;

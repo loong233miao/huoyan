@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.catalog import Catalog
 from app.main import create_app
-from app.market_facts import TABLES, prepare, read_table, refresh
+from app.market_facts import TABLES, prepare, read_table, refresh, retry_gaps
 from app.market_screen import analyze, compare, index, peer_stats, profit_bridge, quarterly, screen, trailing
 
 
@@ -85,6 +85,12 @@ class MarketScreenTest(unittest.TestCase):
                 return {'600001': ('org', notice, '电子', {key: fact(100)[key] for key in TABLES[table]})}
 
             self.assertEqual(refresh(catalog, 2025, 'q1', read), (1, 1))
+            with catalog.connection() as db:
+                db.execute('DELETE FROM market_facts')
+            self.assertEqual(screen(catalog, q='600001')['unmatched_count'], 1)
+            self.assertEqual(retry_gaps(catalog, 2025, 'q1', lambda table, period, codes: {}), {'三表代码未唯一匹配': 1})
+            self.assertEqual(retry_gaps(catalog, 2025, 'q1', lambda table, period, codes: read(table, period)), {'匹配': 1})
+            self.assertEqual(retry_gaps(catalog, 2025, 'q1'), {})
             self.assertEqual(refresh(catalog, 2025, 'q1', read), (1, 1))
             self.assertFalse(screen(catalog, code='600001')['history'][0]['revisions'])
             with catalog.connection() as db:

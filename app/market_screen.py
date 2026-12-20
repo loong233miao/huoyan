@@ -8,7 +8,7 @@ from datetime import datetime
 
 from app.company_search import company_initials, initials_query, search_text
 from app.market import CHINA
-from app.market_facts import KINDS, TABLES, VERSION
+from app.market_facts import KINDS, TABLES, VERSION, gaps
 from app.business_review import quarter_checks, review
 from app.industry_evidence import peer_breadth
 
@@ -232,11 +232,16 @@ def screen(catalog, period='', q='', industry='', board='', signal='', order='co
             return dict(row=row, samples=peers[:4], history=history, synced=batches[number],
                         review=review(row, history), breadth=peer_breadth(row, rows),
                         bridge=profit_bridge(row['quarter'], row['base']) if row['industrial'] else None)
+        unmatched = gaps(db, number // 4, KINDS[number % 4]) if number and not industry and not signal else []
     meta = dict(period=period_key(number) if number else '', periods=[period_key(key) for key in sorted(periods, reverse=True)],
                 catalog=periods.get(number, 0), matched=len(rows), single=sum(row['quarter']['revenue'] is not None for row in rows),
                 synced=batches.get(number), industries=sorted({row['industry'] for row in rows if row['industry']}))
     query = search_text(q)
     initials = initials_query(q)
+    missing = [dict(code=item['code'], name=item['name'], date=item['date'], url=item['url']) for item in unmatched
+               if (not board or item['board'] == board) and (not query or query in item['code'] or query in search_text(item['name'])
+                                                            or initials and initials in company_initials(item['name']))]
+    meta.update(unmatched=missing[:30], unmatched_count=len(missing))
     rows = [row for row in rows if (not industry or industry == row['industry']) and (not board or board == row['board'])
             and (not signal or signal in row['flags']) and (not query or query in row['code'] or query in search_text(row['name'])
                                                          or (initials and initials in company_initials(row['name'])))]
