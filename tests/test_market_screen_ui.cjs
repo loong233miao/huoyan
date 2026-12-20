@@ -40,6 +40,10 @@ assert.match(run('capacityReading({...capacity,phase:"趋势",history:[capacity]
 assert.match(run('timelineReading({status:"partial",events:[{group:"<合同>",title:"<项目>"},{group:"<合同>"}]})'), /不完整.*同名线索.*&lt;项目>/s);
 assert.match(run('valueChain(row,{groups:[],near:[],drivers:null})'), /不强行指定/);
 assert.match(run('forensicReading({status:"matched",rows:[{notices:{}}],tests:[{label:"收现",value:-120,warning:true}]})'), /优先查.*-120 元/);
+context.annual = {cutoff:'2026-04-20',reports:[{status:'read',year:2025,total:192,scanned:192,readable:179,ratios:[],
+  leads:[{label:'<附注>',text:'<正文>',page:126}],plans:[{year:2025,category:'经营目标',text:'<计划>',target:120,actual:100,gap:-20,met:false}]}]};
+assert.match(run('annualReading(annual)'), /179 页.*&lt;计划>.*未达到.*&lt;附注>/s);
+assert.doesNotMatch(run('annualReading(annual)'), /<计划>|<正文>/);
 context.operations = {coverage:'partial',cutoff:'2026-10-25',count:1,sources:[{
   title:'<公告>',id:'22',status:'read',date:'2026-10-25',pages:2,total:2,url:'https://static.cninfo.com.cn/finalpage/2026-10-25/22.pdf',
   prior_url:'https://static.cninfo.com.cn/finalpage/2025-10-25/11.pdf',

@@ -190,6 +190,7 @@ async function loadPublicEvidence(button, endpoint, renderEvidence, loading) {
 }
 
 function evidenceStatus(endpoint, data) {
+  if (endpoint === 'annual-evidence') return `核对 ${data.reports.filter(report => report.status === 'read').length}/${data.reports.length} 份`;
   if (endpoint === 'operations') {
     const read = data.sources.filter(item => item.status === 'read').length;
     const incomplete = {unavailable:'，目录未取得', partial:'，分页不全'}[data.coverage] || '';
@@ -206,7 +207,7 @@ async function investigateCompany(button) {
   if (!context || !panel || button.disabled) return;
   button.disabled = true;
   try {
-    for (const [endpoint, renderEvidence] of [['products', productBreakdown], ['forensics', forensicReading], ['operations', operationsReading], ['capacity', capacityReading]]) {
+    for (const [endpoint, renderEvidence] of [['products', productBreakdown], ['forensics', forensicReading], ['operations', operationsReading], ['capacity', capacityReading], ['annual-evidence', annualReading]]) {
       if (context !== activeMarketReview || !panel.isConnected || !modal.open) break;
       const target = panel.querySelector(`[data-action="screen-${endpoint}"]`);
       const partial = endpoint === 'operations' && (context.operations?.coverage !== 'scanned' || context.operations.sources.some(item => item.status !== 'read'));
@@ -372,7 +373,7 @@ function evidenceDebate(context) {
 function refreshEvidenceDebate(context) {
   const node = $('#ms-evidence-debate');
   if (!node || context !== activeMarketReview) return;
-  const labels = {operations:'巨潮', capacity:'行业产能', products:'产品分项', forensics:'排雷'};
+  const labels = {operations:'巨潮', capacity:'行业产能', products:'产品分项', forensics:'排雷', 'annual-evidence':'年报'};
   const status = Object.entries(labels).filter(([key]) => !['capacity','forensics'].includes(key) || context.row.industrial)
     .map(([key, label]) => `${label}：${context.evidenceStatus[key] || '未查'}`).join(' · ');
   node.innerHTML = `<p class="subtle">${esc(status)}</p>${evidenceDebate(context)}`;
@@ -406,6 +407,19 @@ function industryBreadth(breadth) {
   if (!breadth || breadth.count < 3) return '<p>同行可比样本少于 3 家，不判断增长覆盖面。</p>';
   const spread = breadth.inventory_gap == null ? '' : `同一批中有 ${breadth.inventory_count} 家可核对存货，期末存货同比减累计营收同比的中位数为 ${screenGap(breadth.inventory_gap)}。`;
   return `<p>剔除本公司，${breadth.count} 家可比同行中有 ${breadth.growing} 家单季营收增长（${screenPct(100 * breadth.growing / breadth.count)}）。${spread}</p><small>收入含价格和结构变化，存货含原料与在产品，两者不能代替行业销量或终端库存。</small>`;
+}
+
+function annualReading(data) {
+  if (!data.reports.length) return '<p>截至该报告披露日，没有同主体可用年报。</p>';
+  return `<p>截至 ${esc(data.cutoff)} 可用的最近两份年报。目标不等于承诺；只对明确的营业收入金额与次年同名指标作算术比较，不据此判断诚信。摘录不代表已审计结论。</p>` + data.reports.map(report => {
+    if (report.status !== 'read') return `<p>${esc(report.year)} 年报：${report.status === 'unverified' ? '代码或年度未确认' : '未读到原文'} ${marketLink(report.url)}</p>`;
+    const ratios = report.ratios.length ? screenTable(['银行指标','本年','上年','变化','原文'],report.ratios.map(item => [esc(item.label),screenPct(item.current),screenPct(item.prior),screenGap(item.delta),operatingPage(report.url,item.page)])) : '';
+    const plans = report.plans.map(plan => `<div class="ms-idea"><b>${esc(plan.year)} · ${esc(plan.category)}</b><p>${esc(plan.text)}</p>${operatingPage(report.url,plan.page,'计划')}
+      ${Number.isFinite(plan.actual) ? `<p>营业收入目标${plan.strict ? '超过' : ''} ${screenAmount(plan.target)}，实际 ${screenAmount(plan.actual)}，差额 ${screenAmount(plan.gap)}，${plan.met ? '达到' : '未达到'}。需复核合并范围变化。</p>${operatingPage(plan.actual_url,plan.actual_page,'实际')}` : '<p>暂无可自动核对的同口径结果。</p>'}</div>`);
+    return `<details><summary>${esc(report.year)} 年报 · ${report.leads.length} 类核查线索，${plans.length} 条经营计划</summary>
+      <p>扫描 ${report.scanned}/${report.total} 页，${report.readable} 页有至少 30 字符。仅检索文字层，未命中不代表不存在。</p>${ratios}${plans.join('')}
+      ${report.leads.map(item => `<details><summary>${esc(item.label)} · ${esc(item.key)}</summary><p>…${esc(item.text)}…</p><p>${esc(item.check)}</p>${operatingPage(report.url,item.page)}</details>`).join('')}${marketLink(report.url)}</details>`;
+  }).join('');
 }
 
 function forensicReading(data) {
@@ -576,6 +590,7 @@ function screenDetail(context, report) {
     ${valueChain(row,comparison)}
     ${state.status?.workspace === 'local' ? `<section class="ms-investigate"><button class="btn btn-primary" data-action="screen-investigate">交叉核对经营证据</button><p class="subtle">依次查询东方财富产品与三表明细、巨潮公告和适用的统计局行业原表。只查询公开资料，不上传个人报告。</p><div id="ms-evidence-debate" aria-live="polite"></div>
       ${row.industrial ? '<button class="btn" data-action="screen-forensics">核对收现、费用与资金占用</button><div aria-live="polite"></div>' : ''}
+      <button class="btn" data-action="screen-annual-evidence">查两年附注与经营目标</button><div aria-live="polite"></div>
       <button class="btn" data-action="screen-operations">查产销、购销价格、订单与扩产</button><div aria-live="polite"></div></section>` : ''}
     ${state.status?.workspace === 'local' ? `<section class="ms-products"><button class="btn" data-action="screen-products">查产品收入与毛利贡献</button><div aria-live="polite"><small>按需查询东方财富 F10，只发送公开证券代码，不上传财报。</small></div></section>` : ''}
     ${quarterPanel(row,basis)}
