@@ -106,7 +106,7 @@ def long_checks(rows):
         checks.append(dict(year=year, group=group, title=title, evidence=evidence, check=check))
 
     for index, row in enumerate(rows):
-        if 'reason' in row or not index or 'reason' in rows[index-1]:
+        if 'reason' in row or row.get('revised') or not index or 'reason' in rows[index-1] or rows[index-1].get('revised'):
             continue
         prior = rows[index-1]
         year = row['year']
@@ -137,7 +137,7 @@ def long_checks(rows):
                 add(year, '付款', '应付压力情景下现金转为非正', f"结清超过成本增幅的应付后余 {(row['cash']-extra)/1e8:.2f} 亿元。", '核实付款条件，时点余额不是现金流入金额。')
         if present('development','profit','research') and row['development']-prior['development'] >= row['profit']-prior['profit'] > 0:
             add(year,'研发','开发支出余额增量不低于归母增量', f"开发支出净增 {(row['development']-prior['development'])/1e8:.2f} 亿元。", '查新增资本化、转无形资产和摊销；净增不是资本化发生额。')
-        if index >= 2 and present('cip','fixed') and number(rows[index-2].get('cip')) and row['cip'] > prior['cip'] > rows[index-2]['cip'] and row['fixed'] <= prior['fixed']:
+        if index >= 2 and not rows[index-2].get('reason') and not rows[index-2].get('revised') and present('cip','fixed') and number(rows[index-2].get('cip')) and row['cip'] > prior['cip'] > rows[index-2]['cip'] and row['fixed'] <= prior['fixed']:
             add(year,'扩产','在建连续增加，固定资产净额未增加', f"期末在建 {row['cip']/1e8:.2f} 亿元。", '查项目预算、进度、减值和折旧，不能仅凭净额判断推迟转固。')
         if present('goodwill') and row['goodwill'] > 0 and row['goodwill'] > row['equity'] * .2 and row['profit'] < prior['profit']:
             add(year,'并购','商誉占权益超过 20% 且盈利下降', f"商誉 {row['goodwill']/1e8:.2f} 亿元。", '用资产组预测、折现率和业绩补偿核实减值风险。')
@@ -147,7 +147,7 @@ def long_checks(rows):
 def performance(rows):
     run = []
     for row in reversed(rows):
-        if 'reason' in row or run and row['year'] != run[-1]['year'] - 1:
+        if 'reason' in row or row.get('revised') or run and row['year'] != run[-1]['year'] - 1:
             break
         run.append(row)
     result = dict(count=len(run))
@@ -159,10 +159,6 @@ def performance(rows):
         free = [item['cash'] - item['capex'] for item in run]
         result.update(positive=sum(value > 0 for value in free), free=sum(free), net=sum(item['net'] for item in run),
                       cash=sum(item['cash'] for item in run), excluding_best=sum(free)-max(free))
-    if all(number(item.get(key)) for item in run for key in ('reserve','retained','core')):
-        change = newest['reserve'] + newest['retained'] - oldest['reserve'] - oldest['retained']
-        if change > 0:
-            result.update(retained=change, incremental=(newest['core'] - oldest['core'])/change)
     return result
 
 

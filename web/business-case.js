@@ -170,12 +170,7 @@ function researchHearing(context,tests,questions) {
     const cash = `${history.first}–${history.last} 有 ${history.positive}/${history.count} 年购建后现金为正，去掉最好一年后合计 ${screenAmount(history.excluding_best)}。`;
     add('巴菲特',cash,'扣购建后的现金还不是可分配给股东的钱。区分扩产和维持投入，再看现金是否依赖单年。','股东盈余检验 · 伯克希尔 1986 年股东信；这里采用购建后现金作为代理');
     (history.excluding_best > 0 ? support : opposing).push(cash);
-    if (Number.isFinite(history.incremental)) {
-      const efficiency = `留存余额每增加 1 元，末年相较首年扣非变动 ${history.incremental.toFixed(3)} 元。`;
-      add('段永平',efficiency,'把新增盈利与并表、新增股本、补贴分开；若扣非增长而每股盈利下滑，重新检查稀释。','再投资与机会成本 · 火眼留存余额代理，不是年化回报');
-      if (history.incremental <= 0) opposing.push(efficiency);
-      questions.push({title:'现金充裕能否证明资本配置有效？',first:`巴菲特｜${cash}`,second:`段永平｜${efficiency}`,action:'对照实施分配、并购和股数变化。现金积累与再投资效率是两个问题，不能互相代替。'});
-    }
+    questions.push({title:'现金充裕能否证明资本配置有效？',first:`巴菲特｜${cash}`,second:'段永平｜目前只有资产负债表留存余额变化，缺少可归因于新增投入的资本回报序列。',action:'对照已实施分配、并购对价、股数变化和项目投入，再判断资本配置；现有数据不足时不推断再投资效率。'});
   } else if (row.industrial) limits.push('连续三年以上的购建后现金未确认');
   if (alerts.length) {
     const flags = alerts.map(item=>item.title).join('；');
@@ -198,8 +193,8 @@ function researchHearing(context,tests,questions) {
     }
   } else limits.push('上下游样本未可靠映射');
   if (capacity?.status === 'matched' && pressure > 0 && capacity.delta < 0) opposing.push(`大类利用率下行，存货增速比累计收入快 ${screenGap(pressure)}，先核实新增产能和价格压力。`);
-  const streak = long?.rows.filter(item=>Number.isFinite(item.eps) && Number.isFinite(item.profit)) || [];
-  if (streak.length >= 2 && streak.at(-1).year === recent.year && streak.at(-2).year === recent.year-1) {
+  const streak = long?.rows.filter(item=>!item.reason && !item.revised && Number.isFinite(item.eps) && Number.isFinite(item.profit)) || [];
+  if (recent && !recent.revised && streak.length >= 2 && streak.at(-1).year === recent.year && streak.at(-2).year === recent.year-1) {
     const prior = streak.at(-2);
     const text = `${recent.year} 归母变动 ${screenAmount(recent.profit-prior.profit)}，基本 EPS 从 ${prior.eps.toFixed(3)} 到 ${recent.eps.toFixed(3)} 元。`;
     add('彼得·林奇',text,'每股收益和总利润不同向时，核实送转、增发和股本加权口径。','增长质量 · 《彼得·林奇的成功投资》；报告年度每股口径');
@@ -241,7 +236,6 @@ function capitalSummary(performance) {
   if (!performance?.first) return '缺连续两年同主体三表，不判断长期投入回报。';
   const text = [`${performance.first}–${performance.last}，连续 ${performance.count} 年。`];
   if (Number.isFinite(performance.free)) text.push(`经营现金合计 ${screenAmount(performance.cash)}，合并净利润 ${screenAmount(performance.net)}。扣购建支出后 ${performance.positive} 年为正，合计 ${screenAmount(performance.free)}，去掉最好一年余 ${screenAmount(performance.excluding_best)}。`);
-  if (Number.isFinite(performance.incremental)) text.push(`未分配利润与盈余公积合计增加 ${screenAmount(performance.retained)}，每增加 1 元对应末年相较首年扣非变动 ${performance.incremental.toFixed(3)} 元。并购、追溯调整或增发都可能影响结果，不是年化收益率。`);
   return text.join('');
 }
 
@@ -255,7 +249,7 @@ function longReading(data) {
   const checks = [...data.checks].reverse().map(item => `<p><b>${esc(item.year)} · ${esc(item.title)}</b>　${esc(item.evidence)} ${esc(item.check)}</p>`).join('');
   const dividends = data.dividends.map(item => `<p>${esc(item.period)} · ${esc(item.plan)} · 除权除息 ${esc(item.date)}</p>`).join('');
   return `<p>${esc(capitalSummary(data.performance))}</p>${expectationReading(data.expectations)}
-    <details><summary>十年三表与原件 · ${years.filter(item=>!item.reason).length} 年可核对</summary><p>东方财富 F10 合并三表，按当前版本回看，年度公告不晚于 ${esc(data.cutoff)}。数据源可能追溯调整；缺数不补零。原件另列，不代表每项已与 PDF 逐字校验。</p>${statements}${versions}${reports}</details>
+    <details><summary>十年三表与原件 · ${years.filter(item=>!item.reason).length} 年可核对</summary><p>东方财富 F10 合并三表。公告不晚于 ${esc(data.cutoff)}；原始金额按当前数据版本列示，晚于公告日的更新年份仅供查阅，不参与跨年异常筛查或连续期汇总。缺数不补零；金额未逐项与 PDF 复核。</p>${statements}${versions}${reports}</details>
     <details><summary>历年财务异常组合 · ${data.checks.length} 项</summary><small>采用火眼筛查阈值，不是舞弊判定；无命中不代表安全。</small>${checks}</details>
     <details><summary>管理层与股东记录 · ${data.dividends.length} 条已实施分配，${data.events.length} 条公告线索</summary><p>东方财富分配表按报告期列示；巨潮公告只检索最近最多 120 条，列出至多 24 条命中标题。预案不等于已实施，不能凭标题判断管理层诚信。</p>${dividends}${events}</details><p>${esc(data.issues.join('；'))}</p>`;
 }

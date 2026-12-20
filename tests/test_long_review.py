@@ -58,9 +58,15 @@ class LongReviewTests(unittest.TestCase):
         base = dict(year=2023, cash=10, capex=3, net=6, retained=10, reserve=1, core=5, revenue=100,
                     assets=200, funds=30, short=30, interest=.2, receivables=20, collected=110, fixed=20, cip=1)
         rows = [base, base | dict(year=2024,cip=2), base | dict(year=2025,core=9,retained=20,cip=3,receivables=28,collected=100)]
-        self.assertEqual(performance(rows)['incremental'], .4)
+        self.assertNotIn('incremental', performance(rows))
         self.assertEqual(performance(rows)['excluding_best'],14)
         self.assertEqual({item['group'] for item in long_checks(rows)}, {'资金','周转','收现','扩产'})
+        revised = [rows[0], rows[1] | dict(revised=True), rows[2]]
+        self.assertEqual(performance(revised), {'count': 1})
+        self.assertEqual(long_checks(revised), [])
+        revised_middle_year = [rows[0], rows[1] | dict(revised=True), rows[2] | dict(year=2025, cip=4),
+                               rows[2] | dict(year=2026, cip=5)]
+        self.assertFalse(any(item['group'] == '扩产' for item in long_checks(revised_middle_year)))
         rows[1] = dict(year=2024,reason='missing')
         self.assertEqual(performance(rows),{'count':1})
         self.assertEqual(long_checks(rows),[])
