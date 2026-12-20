@@ -48,6 +48,7 @@ from app.interim_claims import check_interim_claim
 from app.interim_diagnosis import interim_diagnosis
 from app.reading_summary import reading_summary
 from app.cycle_reading import cycle_reading
+from app import industry_chain
 from app.market import CHINA as market_timezone, Market, MarketUnavailable, YEARS, belongs, disclosure_row, download_annual, report_signals
 from app.catalog import Catalog, KINDS
 from app.company_search import company_initials
@@ -637,6 +638,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     import_lock = Lock()
     company_brief_slots = BoundedSemaphore(2)
     trend_slots = BoundedSemaphore(2)
+    chain_slot = BoundedSemaphore(1)
     company_brief_cache = {}
     company_brief_lock = Lock()
     public_brief_cache = {}
@@ -806,6 +808,8 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             report['analysis_job'] = analysts.job(report['id'])
         if analysis.get('mode') == 'model':
             analysis['can_refresh'] = refresh_available(report, analysis)
+        if report['cycle_reading'] and not guest_workspaces:
+            report['industry_chain'] = industry_chain.build(report, catalog)
         return report
 
     def annual_case(report, store):
@@ -1176,6 +1180,28 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     @app.get("/api/reports/{rid}")
     def get_report(rid: str, store: Store = workspace):
         return readout(store.get(rid), store)
+
+    @app.post('/api/reports/{rid}/industry-chain')
+    def industry_check(rid: str, store: Store = workspace):
+        if guest_workspaces:
+            raise HTTPException(403, '访客工作台不能发起产业链核查。')
+        report = store.get(rid)
+        if not chain_slot.acquire(blocking=False):
+            raise HTTPException(429, '另一个产业链核查正在进行。')
+        try:
+            def load(row, pattern):
+                try:
+                    parsed = parse_upload(download_annual(row), 'official-filing.pdf')
+                    return industry_chain.public_snapshot(parsed, row, pattern)
+                except (HTTPException, MarketUnavailable, ValueError, OSError):
+                    return None
+
+            result = industry_chain.build(report, catalog, load)
+            if not result:
+                raise HTTPException(409, '当前报告不支持产业链核查。')
+            return result
+        finally:
+            chain_slot.release()
 
     @app.get('/api/reports/{rid}/trend-bases')
     def report_trend_bases(rid: str, store: Store = workspace):

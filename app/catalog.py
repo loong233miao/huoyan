@@ -84,6 +84,8 @@ class Catalog:
                 CREATE INDEX IF NOT EXISTS interim_company ON interim_disclosures(code, year);
                 CREATE TABLE IF NOT EXISTS interim_trend_bases (
                     document_id TEXT PRIMARY KEY, parser TEXT NOT NULL, amounts TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS chain_snapshots (
+                    document_id TEXT PRIMARY KEY, parser TEXT NOT NULL, metrics TEXT NOT NULL);
                 CREATE VIEW IF NOT EXISTS periodic_disclosures AS
                     SELECT annual.*, 'annual' AS kind FROM annual UNION ALL SELECT * FROM interim_disclosures;
                 CREATE TABLE IF NOT EXISTS windows (name TEXT PRIMARY KEY, finished TEXT NOT NULL);
@@ -209,6 +211,17 @@ class Catalog:
         with self.connection() as db:
             db.execute('INSERT OR REPLACE INTO interim_trend_bases(document_id,parser,amounts) VALUES(?,?,?)',
                        (document_id, parser, json.dumps(data)))
+
+    def chain_snapshot(self, document_id, parser):
+        with self.connection() as db:
+            row = db.execute('SELECT metrics FROM chain_snapshots WHERE document_id=? AND parser=?',
+                             (document_id, parser)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def save_chain_snapshot(self, document_id, parser, metrics):
+        with self.connection() as db:
+            db.execute('INSERT OR REPLACE INTO chain_snapshots VALUES(?,?,?)',
+                       (document_id, parser, json.dumps(metrics, allow_nan=False)))
 
     def company_filings(self, code, since):
         with self.connection() as db:

@@ -328,6 +328,7 @@ function masterPerspectives(report) {
     return `<div class="modal-body rs-basis">${notice}<h3>${reason}</h3>${finance && !report.synthetic && !report.interim_view?.risky ? researchBasis(finance) : ''}</div>`;
   }
   const debate = masterDebate(cycle, views);
+  const chain = report.industry_chain;
   const combined = cycle.synthesis;
   const sources = combined ? cycle.questions.filter(item => combined.tests.includes(item.id)).flatMap(item => item.sources) : [];
   const summary = combined ? `<div class="rs-synthesis"><b>综合判断</b>${esc(combined.conclusion)}。<p>${esc(combined.check)}</p>
@@ -335,9 +336,12 @@ function masterPerspectives(report) {
   return `<div class="modal-body rs-basis rs-masters">
     <div class="rs-scope">${esc(reportTitle(report).name)} · ${esc(cycle.scope)} · ${views.length} 个视角</div>${notice}
     ${summary || (cycle.contrast || cycle.cross_check ? `<p class="rs-synthesis"><b>放在一起看</b>${esc(cycle.contrast || cycle.cross_check)}</p>` : '')}
+    ${chain ? `<p class="rs-challenge"><b>${esc(chain.name)} · 同业对照</b>${esc(chain.lead)}
+      <button class="rs-more" data-action="research-chain-show">${chain.ready ? '查看样本和年报原文' : '去核对公开年报'} ${icon('arrow')}</button></p>` : ''}
     ${views.map((view, index) => `<details${index === 0 ? ' open' : ''}>
       <summary><span><strong>${esc(view.name)}</strong><small>${esc(view.focus)}</small></span>${esc(view.title)}</summary>
       <p><b>数据依据</b>${esc(view.detail)}</p>
+      ${chain?.tests?.[view.name] ? `<p class="rs-synthesis"><b>换成同业表现</b>${esc(chain.tests[view.name])}</p>` : ''}
       ${view.challenge ? `<p class="rs-challenge"><b>反过来看</b>${esc(view.challenge)}</p>` : ''}
       <p class="rs-limit"><b>改判条件</b>${esc(view.check)}</p>
       <div class="rs-links">${periodSources(view.sources, '原文')}</div></details>`).join('')}${debate}</div>`;
@@ -392,6 +396,70 @@ function updateReverse(input) {
   panel.nextElementSibling.textContent = reverseEarnings(state.report?.cycle_reading?.reverse_basis, ...values) || '填入正数市值和倍数，选择 1 至 10 个整年。';
 }
 
+let chainRequest = null;
+
+function chainSources(row, report) {
+  const pages = [row.business_page, ...(row.pages || [])].filter(page => Number.isInteger(page) && page > 0);
+  if (!row.url) {
+    const sources = pages.map(page => report.evidence?.find(item => item.page === page && item.method !== 'ocr'))
+      .filter(Boolean).map(item => ({report_id: report.id, evidence_id: item.id, page: item.page}));
+    return periodSources(sources, '本报');
+  }
+  const pdf = officialPdf(row.url);
+  if (!pdf) return '';
+  return pages.map((page, index) => `<a href="${pdf}#page=${page}" target="_blank" rel="noopener noreferrer">${index ? '' : '业务 '}第 ${page} 页 ↗</a>`).join('');
+}
+
+function industryChainPanel(report) {
+  const chain = report.industry_chain;
+  if (!chain || report.synthetic || report.interim_view) return '';
+  const title = reportTitle(report);
+  const loading = chainRequest === report.id;
+  const pending = chain.rows.filter(row => ['pending', 'unavailable'].includes(row.status));
+  const statuses = {pending: '待核对', missing: '无唯一有效公告', unavailable: '未能核实'};
+  const signed = (value, unit = '%') => Number.isFinite(value) ? `${value > 0 ? '+' : ''}${value.toFixed(2)}${unit}` : '—';
+  const rows = [{...chain.current, name: title.name, code: title.code, role: '本公司', status: 'ready'}, ...chain.rows];
+  return `<section class="rs-checks rs-chain" id="research-chain" tabindex="-1" aria-label="产业链核查" aria-busy="${loading}">
+    <div><h2>产业链核查</h2><small>${esc(chain.name)} · ${esc(chain.year)} 年报 · 已核对 ${esc(chain.ready)}/${chain.rows.length} 家</small></div>
+    <h3>${esc(chain.lead)}</h3>${chain.detail ? `<p>${esc(chain.detail)}</p>` : ''}
+    ${chain.tests?.['彼得·林奇'] ? `<p class="rs-chain-test"><b>换个增长速度</b>${esc(chain.tests['彼得·林奇'])}</p>` : ''}
+    ${pending.length ? `<button type="button" class="rs-more rs-basis-button" data-action="research-chain" ${loading ? 'disabled' : ''}>${loading ? '正在核对公开年报…' : chain.ready || pending.some(row => row.status === 'unavailable') ? '重试未核实样本' : '核对同年公开年报'}</button>
+      <p class="rs-limit" role="status">按需从巨潮下载 ${pending.length} 份公开年报，首次解析可能需要几分钟，不上传本报告。</p>` : ''}
+    <div class="rs-chain-list">${rows.map(row => `<article><header><small>${esc(row.role)} · ${esc(row.code)}</small>
+      <strong>${esc(row.name || row.label)}</strong><small>${esc(row.name && row.label)} ${esc(row.date)}</small>
+      ${row.adjusted ? '<small>上年采用调整后数</small>' : ''}${row.rounded ? '<small>收入仅舍入后吻合，不跨表算毛利</small>' : ''}</header>
+      ${row.status === 'ready' ? `<dl><div><dt>营收同比</dt><dd>${signed(row.growth)}</dd></div>
+        <div><dt>毛利率</dt><dd>${Number.isFinite(row.margin) ? row.margin.toFixed(2) + '%' : '—'}</dd></div>
+        <div><dt>毛利率变化</dt><dd>${signed(row.margin_delta, ' 个百分点')}</dd></div>
+        <div><dt>购建同比</dt><dd>${signed(row.spending)}</dd></div></dl>
+        <div class="rs-chain-links">${chainSources(row, report)}</div>` : `<span>${esc(statuses[row.status])}</span>`}</article>`).join('')}</div>
+    ${chain.context ? `<p>${esc(chain.context)}</p>` : ''}
+    ${chain.ready ? `<p><b>下期验证</b>${esc(chain.watch)}</p>` : ''}
+    <p class="rs-limit">${esc(chain.notice)} 购建指购建长期资产支付的现金，缺项用“—”表示。</p>
+    ${chain.tests?.['彼得·林奇'] ? `<button type="button" class="rs-more" data-action="research-masters" aria-haspopup="dialog">看大师如何用同业数据反推 ${icon('arrow')}</button>` : ''}</section>`;
+}
+
+async function loadIndustryChain(report) {
+  if (chainRequest) return toast('已有产业链核查正在进行，请稍后重试。');
+  if (!report?.industry_chain) return;
+  chainRequest = report.id;
+  const refresh = () => {
+    if (state.report?.id !== report.id) return;
+    const panel = $('#research-chain');
+    if (panel) panel.outerHTML = industryChainPanel(state.report);
+  };
+  refresh();
+  try {
+    const result = await api(`/api/reports/${encodeURIComponent(report.id)}/industry-chain`, {method: 'POST'});
+    if (state.report?.id === report.id) state.report.industry_chain = result;
+  } catch (error) {
+    if (state.report?.id === report.id) toast(error.status === 429 ? '另一个产业链核查正在进行。' : '产业链核查未完成，请稍后重试。', true);
+  } finally {
+    chainRequest = null;
+    refresh();
+  }
+}
+
 function researchOpinion(report, lead = researchLead(report)) {
   const cycle = report.cycle_reading;
   const thesis = !report.synthetic && !report.interim_view?.risky && cycle?.thesis && cycle.questions?.find(item => item.id === cycle.thesis);
@@ -408,7 +476,7 @@ function researchOpinion(report, lead = researchLead(report)) {
       ? `<button type="button" class="rs-more rs-basis-button" data-action="research-basis" aria-haspopup="dialog">${cards.length === 1 ? '查看判断依据' : `查看全部 ${cards.length} 条依据`} ${icon('arrow')}</button>`
       : `<button type="button" class="rs-more" data-action="research-tab" data-id="sources">回到原文 ${icon('arrow')}</button>`}
     <button type="button" class="rs-more rs-masters-button" data-action="research-masters" aria-haspopup="dialog">看看大师怎么说 ${icon('arrow')}</button>
-    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>${filingChecks(report)}`;
+    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>${industryChainPanel(report)}${filingChecks(report)}`;
 }
 
 function annualFigureDetails(report) {
@@ -569,6 +637,12 @@ function researchAction(action, id) {
     $(`button[data-action="${action}"][data-id="${id}"]`)?.focus({preventScroll: true});
     if (action === 'research-tab' && id === 'deep') $('#workspace-panel')?.scrollIntoView({block: 'start'});
     else if (action === 'research-tab') window.scrollTo(0, 0);
+  } else if (action === 'research-chain') {
+    return loadIndustryChain(report);
+  } else if (action === 'research-chain-show') {
+    modal.close();
+    $('#research-chain')?.focus();
+    $('#research-chain')?.scrollIntoView({block: 'start'});
   } else if (action === 'research-masters') {
     openModal('大师视角', masterPerspectives(report));
     const scenario = report.cycle_reading?.questions?.find(item => item.id === 'funding_test')?.scenario;

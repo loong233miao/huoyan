@@ -155,6 +155,19 @@ assert.match(debate, /综合判断.*判断&lt;script>/);
 assert.match(debate, /改判条件.*不代表回报/);
 assert.match(debate, /type="range"/);
 assert.doesNotMatch(debate, /<script>/);
+context.officialPdf = url => url.startsWith('https://static.cninfo.com.cn/') ? url : '';
+report.industry_chain = {name:'光通信', year:2025, current:{growth:10, pages:[1]}, ready:1,
+  lead:'增速高于样本<script>', detail:'同业范围', tests:{[report.cycle_reading.perspectives[0].name]:'反推金额<script>'},
+  rows:[{status:'ready', role:'同业', name:'样本<script>', growth:0, margin_delta:-2.5, business_page:10,
+    pages:[8,21], url:'https://static.cninfo.com.cn/finalpage/2026-04-22/123.PDF'},
+    {status:'pending', role:'上游'}, {status:'ready', url:'javascript:alert(1)', pages:[5]}]};
+const chain = read('researchOpinion(state.report)');
+assert.match(chain, /产业链核查[\s\S]*research-chain[\s\S]*0.00%[\s\S]*-2.50 个百分点/);
+assert.match(chain, /123.PDF#page=10[\s\S]*noopener noreferrer[\s\S]*123.PDF#page=21/);
+assert.doesNotMatch(chain, /<script>|javascript:|NaN|undefined/);
+assert.match(read('masterPerspectives(state.report)'), /同业对照[\s\S]*换成同业表现[\s\S]*反推金额&lt;script>/);
+assert.equal(read('industryChainPanel({...state.report, synthetic:true})'), '');
+delete report.industry_chain;
 assert.match(read('researchOpinion(state.report)'), /反过来算.*回款&lt;script>/);
 assert.match(read('researchCycleAnswer(state.report, "现金缺口")'), /投入还是回款/);
 assert.match(read('fundingBalance({cashflow:100,capex:95}, -20, 0)'), /缺口 15.00 元/);
