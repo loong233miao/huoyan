@@ -444,7 +444,7 @@ function valueChain(row, comparison) {
 
 function researchNote(context) {
   const {row, review, products, operations, forensics, comparison, capacity, history} = context;
-  const product = products?.rows.find(item => !item.offset && item.sales > 0 && !/^(其他|其它|未分类|未分配)/.test(item.name));
+  const product = mainBusiness(products);
   const intro = product ? `${products.period} 累计分项中，${product.name}收入 ${screenAmount(product.sales)}，列示占比 ${screenPct(product.share)}。${products.period !== row.period ? '这是前期参考，不代表本季构成。' : ''}${!products.complete || Math.abs(products.gap) >= 1 ? '分项未与总收入核齐。' : ''}` : `尚未确认主营产品，先按${review.model.label}提出假设。`;
   const rows = history.slice(0,4).map(item => item.quarter || {});
   const tests = [];
@@ -526,7 +526,7 @@ function researchNote(context) {
   const growth = `单季同比：${review.conclusion}${exception}`;
   const moatCheck = moat ? '存在竞争力或治理披露，需用留存、提价后销量与再投资回报验证。' : '缺少直接证据。四季财务表现不能证明长期护城河。';
   const valuation = context.plan?.valuation;
-  const cross = context.crossValue?.cases.map(item => `${item.name} ${screenAmount(item.value*1e8)}，安全边际 ${screenPct(item.gap)}`).join('；');
+  const cross = context.crossValue?.cases.map(item => `${item.name} ${screenAmount(item.value*1e8)}，${item.fragile ? '终值占比过高，不判安全边际' : `安全边际 ${screenPct(item.gap)}`}`).join('；');
   const price = [valuation ? `倒推首年需扣非 ${screenAmount(valuation.required)}，对应年复合要求 ${screenPct(valuation.annual)}。` : '',cross].filter(Boolean).join(' ') || '尚无有效市值假设，不能判断当前价格是否透支。';
   const summary = [['靠什么赚钱',intro],['增长质量',growth],['优势能持续吗',moatCheck],['利润变量',`${path.name} · ${path.driver}（${path.basis}）`],['价格隐含什么',price],['如何推翻判断',path.check]];
   return {intro,model:path.driver,conflict,tests,clues:anchors,productUrl:products?.url,questions,coverage,summary,scenarios:caseScenarios(context),crossValue:context.crossValue,

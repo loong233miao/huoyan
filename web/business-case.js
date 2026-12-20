@@ -13,17 +13,20 @@ const businessCases = [
   [/电池|储能系统/, '电池与储能', '装机与渠道库存 → 出货量；材料价格与调价时滞 → 单位价差；良率与利用率 → 固定成本摊薄', '成本下降若慢于降价，出货增长也可能减利。'],
 ];
 
+function mainBusiness(products) {
+  const rows = (products?.rows || []).filter(item => !item.offset && item.sales > 0).sort((left,right) => right.sales-left.sales);
+  const first = rows[0];
+  if (!first || /^(其他|其它|未分类|未分配)/.test(first.name) || rows[1]?.sales === first.sales) return null;
+  return first;
+}
+
 function businessPath(context) {
-  const {row,review,products,operations} = context;
+  const {row,review,products} = context;
   if (/银行/.test(row.industry)) return {name:'银行',driver:'平均生息资产 × 净息差 + 非息净收入 − 费用 − 信用减值 → 税前利润',check:'同时看净息差、信用成本和资本消耗，避免把少提拨备当经营改善。',basis:'行业分类'};
-  const productsList = products?.rows.filter(item => !item.offset && item.sales > 0) || [];
-  const operating = operations?.sources.find(item => item.tables.volume?.length);
-  const names = [...productsList.map(item => item.name),...(operating?.tables.volume || []).map(item => item.name)];
-  if (row.industrial) {
-    for (const product of names) {
-      const rule = businessCases.find(([pattern]) => pattern.test(product));
-      if (rule) return {name:rule[1],driver:rule[2],check:rule[3],basis:`分项「${product}」线索，仅解释该业务`};
-    }
+  const product = mainBusiness(products);
+  if (row.industrial && product && products.period === row.period && products.complete && product.share >= 50) {
+    const rule = businessCases.find(([pattern]) => pattern.test(product.name));
+    if (rule) return {name:rule[1],driver:rule[2],check:rule[3],basis:`最大分项「${product.name}」，仅解释该业务`};
   }
   return {...review.model,name:review.model.label,basis:'行业假设，待核主营'};
 }
@@ -146,13 +149,17 @@ function normalizedEarnings(context) {
   return {years,margin,core:row.ttm.revenue*margin};
 }
 
+function stableAssumptions(discount,terminal) {
+  return Number.isFinite(discount) && Number.isFinite(terminal) && discount <= 80 && terminal >= 0 && terminal <= 5 && discount-terminal >= 2;
+}
+
 function valuationCases({cash,growth,discount,terminal,roe,book,market,multiple,normal}) {
   const valid = value => Number.isFinite(value) && value > 0;
-  if (!valid(discount) || discount > 80 || !Number.isFinite(terminal) || terminal < 0 || terminal >= discount) return [];
+  if (!stableAssumptions(discount,terminal)) return [];
   const rate = discount / 100, stable = terminal / 100;
   const cases = [];
-  const add = (name,value,detail) => {
-    if (valid(value)) cases.push({name,value,detail,gap:valid(market) ? (1-market/value)*100 : null});
+  const add = (name,value,detail,fragile=false) => {
+    if (valid(value)) cases.push({name,value,detail,fragile,gap:!fragile && valid(market) ? (1-market/value)*100 : null});
   };
   if (valid(cash) && Number.isFinite(growth) && growth > -100 && growth <= 100) {
     let flow = cash, present = 0;
@@ -161,7 +168,8 @@ function valuationCases({cash,growth,discount,terminal,roe,book,market,multiple,
       present += flow / (1 + rate)**year;
     }
     const tail = flow*(1+stable)/(rate-stable)/(1+rate)**5;
-    add('股权现金流折现',present+tail,`终值占 ${screenPct(tail/(present+tail)*100)}，对折现率与永续增速敏感。`);
+    const weight = tail/(present+tail);
+    add('股权现金流折现',present+tail,`终值占 ${screenPct(weight*100)}。${weight >= .85 ? '达到 85% 警戒线，不展示安全边际。' : '对折现率与永续增速敏感。'}`,weight >= .85);
   }
   if (valid(normal) && valid(multiple) && multiple <= 1000) add('历史中枢利润 × 倍数',normal*multiple,`按假设 ${multiple} 倍扣非市盈率，不直接外推当前利润。`);
   if (valid(roe) && roe <= 100 && roe > terminal && valid(book)) {
@@ -184,7 +192,7 @@ function valuationPanel(context) {
   const evidence = normal ? `<p>三个不重叠年度截至 ${normal.years.map(item => `${esc(item.period)}（${screenPct(item.margin*100)}）`).join('、')}，扣非净利率中位数 ${screenPct(normal.margin*100)} × 近四季收入 = ${screenAmount(normal.core)}。三年不一定覆盖完整周期。${normal.core <= 0 ? '中枢非正，不用倍数估值。' : ''}</p>` : !bank ? '<p>缺连续十二季同业口径，不给历史中枢估值。</p>' : '';
   return `<details><summary>${bank ? '银行估值 · PB–ROE' : '估值交叉核对 · 股权现金流与中枢利润'}</summary><p>${esc(basis)}</p>${evidence}
     <div class="ms-cost" id="ms-valuation">${fields}${input('股权折现率（%）','discount',10)}${input('永续增速（%）','terminal',2)}${input('比较市值（亿元，可选）','marketValue')}</div>
-    <div role="status">填入经核实的基数。永续增速须非负且小于折现率。</div><small>安全边际 = 1 − 比较市值 / 情景估值。参数均为假设，未填的模型不计算，不是目标价。</small></details>`;
+    <div role="status">填入经核实的基数。</div><small>火眼试算限制：永续增速 0–5%，折现率至少高 2 个百分点；终值占比达 85% 时隐藏安全边际。安全边际 = 1 − 比较市值 / 情景估值。均为假设，不是目标价。</small></details>`;
 }
 
 function updateValuation(panel, context) {
@@ -192,6 +200,6 @@ function updateValuation(panel, context) {
   const normal = normalizedEarnings(context);
   const cases = valuationCases({...values,market:values.marketValue,normal:normal?.core/1e8});
   context.crossValue = cases.length ? {values,cases} : null;
-  panel.nextElementSibling.innerHTML = cases.length ? screenTable(['方法','假设价值','安全边际'],cases.map(item => [item.name,screenAmount(item.value*1e8),screenPct(item.gap)])) + cases.map(item => `<p>${esc(item.detail)}</p>`).join('') : '核对正数基数、折现率（0–80%）和永续增速；ROE 需高于永续增速。';
+  panel.nextElementSibling.innerHTML = cases.length ? screenTable(['方法','假设价值','安全边际'],cases.map(item => [item.name,screenAmount(item.value*1e8),screenPct(item.gap)])) + cases.map(item => `<p>${esc(item.detail)}</p>`).join('') : '暂停估值：核对正数基数、永续增速（0–5%）和折现率（至少高 2 个百分点，不超过 80%）；ROE 需高于永续增速。';
   refreshResearchNote(context);
 }

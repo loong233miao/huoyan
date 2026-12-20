@@ -5,6 +5,14 @@ from app.annual_evidence import annual_evidence, bank_ratios, management_plans, 
 
 
 class AnnualEvidenceTests(unittest.TestCase):
+    def test_scoped_plan_cannot_be_settled_with_group_sales(self):
+        for scope in ('境外', '华东', '零售', '某产品', '海外', '境内', '出口'):
+            plan = management_plans([f'公司2025年计划实现{scope}营业收入100亿元。'], 2024)[0]
+            self.assertNotIn('target', plan)
+        self.assertEqual(management_plans(['公司2025年计划实现营业收入100亿元。'], 2024)[0]['target'], 1e10)
+        self.assertIsNone(reported_sales(['分地区 2025年 2024年\n营业收入（元） 150 100'], 2025))
+        self.assertEqual(reported_sales(['2025年 2024年\n营业收入（千元） 150 100'], 2025)['value'], 150000)
+
     def test_strict_code_and_year(self):
         filing = dict(year=2025, disclosed_code='600001', name='示例')
         self.assertTrue(verified_year(['股票代碼：600001', '2025年度报告'], filing))

@@ -2,7 +2,7 @@
 
 import re
 
-from app.annual_comparison import AMOUNT, Incomparable, annual_pairs, replay
+from app.annual_comparison import AMOUNT, UNITS, Incomparable, annual_pairs, replay
 from app.market import MarketUnavailable
 from app.operations import compact, public_pages, verified_year
 from app.product_review import filing_context
@@ -84,9 +84,11 @@ def management_plans(pages, year):
             category = '附条件' if re.search('如果|假设|若|前提|取决于|条件下', sentence) else '经营目标'
             amounts = list(re.finditer(rf'营业收入(?:达到|实现|为)?(超过|不低于|约|力争达到)?({AMOUNT})(万亿元|亿元|万元)', excerpt))
             entry = dict(page=number, text=excerpt, year=year+1, category=category)
-            if len(amounts) == 1 and not re.search(r'板块|分部|业务收入|左右|区间|上下|不超过|同比|预计实现|[~至—-]\d|母公司|分公司', sentence):
+            if len(amounts) == 1 and not re.search(r'板块|分部|业务收入|左右|区间|上下|不超过|同比|预计实现|[~至—-]\d|母公司|分公司|境内|境外|海外|国内|国外|区域|地区|分产品|其中|主营业务|事业部|出口|剔除|不含|美元|港元', sentence):
                 hit = amounts[0]
-                if hit[1] != '约' and category == '经营目标':
+                prefix = excerpt[match.end()-match.start():hit.start()]
+                scope = re.fullmatch(r'[：:，,]?(?:公司|本集团)?(?:实现|完成|达到)?(?:新签合同额(?:超过|不低于)?' + AMOUNT + r'(?:万亿元|亿元|万元)[、，,])?(?:合并口径|合并)?', prefix)
+                if scope and hit[1] != '约' and category == '经营目标':
                     target = float(hit[2].replace(',', '')) * SCALES[hit[3]]
                     if 0 < target < 1e16:
                         entry.update(target=target, strict=hit[1] == '超过')
@@ -97,14 +99,14 @@ def management_plans(pages, year):
 def reported_sales(pages, year):
     found = {}
     for number, page in enumerate(pages[:30], 1):
-        for match in re.finditer(rf'(?m)^[ \t]*营业收入([（(]元[）)])?[ \t]+({AMOUNT})[ \t]+{AMOUNT}(?=\s|$)', page):
+        for match in re.finditer(rf'(?m)^[ \t]*营业收入(?:[（(](百万元|万元|千元|元)[）)])?[ \t]+({AMOUNT})[ \t]+{AMOUNT}(?=\s|$)', page):
             header = compact(page[:match.start()])[-800:]
-            if not re.search(rf'{year}年.{{0,25}}{year-1}年', header) or re.search('季度|母公司利润表|分部信息', header[-120:]):
+            if not re.search(rf'{year}年{year-1}年', header) or re.search('季度|半年度|母公司利润表|分部信息|分地区|分产品|美元|港元|欧元', header):
                 continue
             units = re.findall(r'(?:单位[：:]?|人民币)(百万元|万元|千元|元)', header)
-            unit = '元' if match[1] else units[-1] if units else None
+            unit = match[1] or (units[-1] if units else None)
             if unit:
-                value = float(match[2].replace(',', '')) * {'百万元': 1e6, '万元': 1e4, '千元': 1e3, '元': 1}[unit]
+                value = float(match[2].replace(',', '')) * UNITS[unit]
                 found[value] = dict(value=value, page=number)
     return next(iter(found.values())) if len(found) == 1 else None
 
