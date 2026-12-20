@@ -570,6 +570,7 @@ $("#menu-button").addEventListener("click", () => { const open = $("#sidebar").c
 $("#sidebar-shade").addEventListener("click", closeSidebar);
 $("#file-input").addEventListener("change", e => uploadFile(e.target.files[0]));
 document.addEventListener("input", e => {
+  if (e.target.form?.dataset.form === 'screen-cost') e.target.form.nextElementSibling.textContent = '';
   if (e.target.id === 'research-query' && state.research) state.research.query = e.target.value;
   if (e.target.name === "text" && e.target.form?.dataset.form === "claim") state.claimDraft = e.target.value;
   if (e.target.id === "evidence-search") { state.search = e.target.value; $("#evidence-list").innerHTML = evidenceRows(); }
@@ -639,6 +640,8 @@ document.addEventListener("click", async event => {
   else if (action === 'screen-detail') openScreenDetail(id, element.dataset.period);
   else if (action === 'screen-products') await loadPublicEvidence(element, 'products', productBreakdown, '正在核对公开产品分项与同期口径…');
   else if (action === 'screen-capacity') await loadPublicEvidence(element, 'capacity', capacityReading, '正在核对国家统计局单季原表…');
+  else if (action === 'screen-operations') await loadPublicEvidence(element, 'operations', operationsReading, '正在查巨潮经营公告、定期报告及同期原件…');
+  else if (action === 'screen-investigate') await investigateCompany(element);
   else if (action === 'check-close') await checkClosingValue(element);
   else if (action === 'apply-close') applyClosingValue(element);
   else if (action === 'pin-review') {
@@ -847,6 +850,10 @@ document.addEventListener("submit", async event => {
       refreshTracking();
     } catch (error) { toast(error.name === 'Error' ? error.message : '当前浏览器无法保存关注设置。', true); }
     return;
+  }
+  if (event.target.dataset.form === 'screen-cost') {
+    event.preventDefault();
+    return renderCostScenario(event.target);
   }
   if (event.target.dataset.form === 'market-screen') {
     event.preventDefault();

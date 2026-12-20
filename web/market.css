@@ -43,6 +43,15 @@
 .ms-pin{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
 .ms-products{margin:14px 0;padding:14px 0;border-block:1px solid var(--line);min-width:0}
 .ms-products>div{margin-top:8px}
+.ms-investigate{margin:18px 0;min-width:0;overflow-wrap:anywhere}
+.ms-investigate h4{font-family:var(--display);font-size:var(--text-md);margin:14px 0 6px}
+.ms-investigate details{border-top:1px solid var(--line);padding:6px 0}
+.ms-investigate summary{white-space:normal}
+.ms-investigate a.evidence-tag{margin:3px 4px 3px 0}
+.ms-investigate button{max-width:100%;height:auto;white-space:normal}
+.ms-cost{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:10px 0}
+.ms-cost label{min-width:0;max-width:100%}
+.ms-cost select,.ms-cost input[type=number]{display:block;padding:7px;max-width:100%;border:1px solid var(--line);border-radius:var(--radius-sm);font:inherit;background:var(--white)}
 .ms-pins{margin:24px 0;line-height:1.75;overflow-wrap:anywhere}
 .ms-pins article{margin:12px 0}
 .ms-pins p{margin:6px 0}

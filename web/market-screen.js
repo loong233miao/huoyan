@@ -162,17 +162,204 @@ function productBreakdown(data) {
 }
 
 async function loadPublicEvidence(button, endpoint, renderEvidence, loading) {
-  const row = activeMarketReview?.row;
+  const context = activeMarketReview;
+  const row = context?.row;
   const node = button.nextElementSibling;
-  if (!row || !node) return;
+  if (!row || !node?.isConnected || button.disabled) return;
   button.disabled = true;
+  delete context[endpoint];
+  context.evidenceStatus ??= {};
+  context.evidenceStatus[endpoint] = '查询中';
+  refreshEvidenceDebate(context);
   try {
     await marketInto(node, async () => {
       const data = await marketApi(`${endpoint}/${row.code}?period=${row.period}`, {method:'POST'});
+      if (context !== activeMarketReview || !node.isConnected) return '';
       if (data.document !== row.id || data.code !== row.code || data.requested !== row.period) throw new Error('公告或期间变化，请重新打开公司。');
-      return renderEvidence(data, activeMarketReview);
+      const output = renderEvidence(data, context);
+      context[endpoint] = data;
+      context.evidenceStatus[endpoint] = evidenceStatus(endpoint, data);
+      return output;
     }, loading);
-  } finally { button.disabled = false; }
+  } finally {
+    button.disabled = false;
+    if (!context[endpoint]) context.evidenceStatus[endpoint] = '未取得，可重试';
+    refreshEvidenceDebate(context);
+  }
+}
+
+function evidenceStatus(endpoint, data) {
+  if (endpoint === 'operations') {
+    const read = data.sources.filter(item => item.status === 'read').length;
+    const incomplete = {unavailable:'，目录未取得', partial:'，分页不全'}[data.coverage] || '';
+    return `读到 ${read}/${data.sources.length} 份${incomplete}`;
+  }
+  if (endpoint === 'products') return `${data.period} ${data.rows.length} 项${data.period !== data.requested ? '（前期参考）' : ''}`;
+  return {matched:'已匹配', unmapped:'无可靠映射', later:'发布较晚，未用'}[data.status] || '缺表';
+}
+
+async function investigateCompany(button) {
+  const context = activeMarketReview;
+  const panel = button.closest('#screen-detail');
+  if (!context || !panel || button.disabled) return;
+  button.disabled = true;
+  try {
+    for (const [endpoint, renderEvidence] of [['operations', operationsReading], ['capacity', capacityReading], ['products', productBreakdown]]) {
+      if (context !== activeMarketReview || !panel.isConnected || !modal.open) break;
+      const target = panel.querySelector(`[data-action="screen-${endpoint}"]`);
+      const partial = endpoint === 'operations' && (context.operations?.coverage !== 'scanned' || context.operations.sources.some(item => item.status !== 'read'));
+      if (target && (!context[endpoint] || partial || context[endpoint].status === 'missing')) await loadPublicEvidence(target, endpoint, renderEvidence, '正在核对公开证据…');
+    }
+  } finally {
+    button.disabled = false;
+    button.textContent = '再次核对缺失证据';
+  }
+}
+
+function operatingPage(url, page, label = '原文') {
+  const pdf = officialPdf(url);
+  if (!pdf || !Number.isInteger(page) || page <= 0) return '';
+  return `<a class="evidence-tag" href="${pdf}#page=${page}" target="_blank" rel="noopener noreferrer">${label} · 第 ${page} 页 ↗</a>`;
+}
+
+function costScenario(tables, productIndex, inputIndex, usage) {
+  const product = tables.sale[productIndex];
+  const material = tables.purchase[inputIndex];
+  if (!product || !material || !Number.isFinite(usage) || usage <= 0 || usage > 1e6) return null;
+  if (![product, material].every(item => item.unit === '单位见原表' || item.unit.startsWith('元/'))) return null;
+  if (![product.current, product.prior, material.current, material.prior].every(value => Number.isFinite(value) && value > 0)) return null;
+  const selling = product.current - product.prior;
+  const cost = (material.current - material.prior) * usage;
+  return {selling, cost, net:selling - cost, threshold:cost > 0 && selling > 0 ? selling / (material.current - material.prior) : null};
+}
+
+function costPanel(source) {
+  const {sale, purchase} = source.tables;
+  if (!sale?.length || !purchase?.length) return '';
+  const options = items => items.map((item, index) => `<option value="${index}">${esc(item.name)}（${esc(item.unit)}）</option>`).join('');
+  return `<details><summary>售价变动能覆盖原料涨价吗？</summary><p>先查原表，确认产品确实耗用该原料，价格均以人民币计且税基可比。混合单位请按对应行确认。单耗指生产一单位产品消耗多少原料计价单位，例如吨 / 吨。</p>
+    <form class="ms-cost" data-form="screen-cost" data-id="${esc(source.id)}">
+      <label>产品<select name="product" required><option value="">选择产品</option>${options(sale)}</select></label>
+      <label>原料<select name="material" required><option value="">选择原料</option>${options(purchase)}</select></label>
+      <label>假设单耗<input name="usage" type="number" step="any" min="0.00000001" max="1000000" required></label>
+      <label><input name="confirmed" type="checkbox" required> 已核对用途、单位和计价口径</label><button class="btn" type="submit">试算成本传导</button>
+    </form><div aria-live="polite"></div></details>`;
+}
+
+function renderCostScenario(form) {
+  const source = activeMarketReview?.operations?.sources.find(item => item.id === form.dataset.id);
+  if (!source || !form.isConnected) return;
+  const {product, material, usage, confirmed} = form.elements;
+  const result = confirmed.checked && costScenario(source.tables, product.value, material.value, usage.valueAsNumber);
+  const output = form.nextElementSibling;
+  if (!result) { output.textContent = '请核对所选项目和单耗。'; return; }
+  const amount = value => `${value.toLocaleString('zh-CN', {maximumFractionDigits:4})} 元`;
+  const sale = source.tables.sale[product.value], input = source.tables.purchase[material.value];
+  const limit = result.threshold == null ? '' : `若采购价变动全部传入，单耗高于约 ${result.threshold.toPrecision(4)} 时，涨价不足以抵消这一项成本增加。`;
+  output.innerHTML = `<p>假设每单位${esc(sale.name)}耗用 ${esc(usage.value)} 单位${esc(input.name)}，售价同比变动 ${amount(result.selling)}。${esc(limit)}</p>` +
+    screenTable(['采购价变动传入比例','单位成本变化','售价变化扣除该项成本变化'], [0, .5, 1].map(ratio => [screenPct(ratio * 100), amount(result.cost * ratio), amount(result.selling - result.cost * ratio)])) +
+    `<small>D 级情景 · 其他因素不变，仅改变当期结转比例，不是实际单耗或已实现毛利。未计产品组合、库存计价和其他成本。</small>${operatingPage(source.url,sale.page,'售价')}${operatingPage(source.url,input.page,'原料')}`;
+}
+
+function operationsReading(data) {
+  const status = {unavailable:'公告查询失败，仅尝试定期报告。',partial:'分页未核全，仅显示已取得的线索。',scanned:'已扫描查询窗口，按标题择取原件。'};
+  const topics = {order:'订单',project:'项目与产能',prices:'价格与成本',demand:'供需'};
+  const documents = data.sources.map(source => {
+    const {volume = [], purchase = [], sale = []} = source.tables;
+    const page = number => operatingPage(source.url, number);
+    const prices = (label, items) => items.length ? `<h4>${label}</h4>${screenTable(['项目','单位','上年同期','本期','同比','出处'], items.map(item => [esc(item.name),esc(item.unit),esc(item.prior),esc(item.current),screenPct(item.change),page(item.page)]))}` : '';
+    const output = volume.length ? `<h4>产销核对</h4>${screenTable(['产品','单位','产量','销量','上年销量','销量同比','销量 / 产量','出处'], volume.map(item => [esc(item.name),esc(item.unit),esc(item.output),esc(item.sales),esc(item.previous_sales ?? '—'),screenPct(item.sales_change),screenPct(item.sold_rate),page(item.page) + operatingPage(source.prior_url, item.prior_page, '上年')]))}` : '';
+    const drivers = volume.filter(item => item.bridge).map(item => [esc(item.name),screenAmount(item.bridge.change),screenAmount(item.bridge.volume),screenAmount(item.bridge.price),screenAmount(item.bridge.residual),page(item.bridge.price_page)]);
+    const bridge = volume.length ? `<h4>收入变化来自放量还是提价？</h4><p>可拆 ${drivers.length} / ${volume.length} 项。缺同期、单位不一致或金额核对未通过的项目不拆。</p>
+      ${drivers.length ? screenTable(['产品','收入变动','销量贡献','均价贡献','未解释差额','均价来源'],drivers) : ''}
+      <small>按上年均价算销量贡献，按本期销量算均价贡献；差额保留不分摊。均价含产品组合影响，不是纯提价。只计算两期量价与收入偏差均不超过 0.5% 的同名项。</small>` : '';
+    const quotes = source.excerpts.map(item => `<div class="ms-idea"><b>${esc(topics[item.topic])} · ${esc(item.stage)}</b><p>${esc(item.text)}</p>${page(item.page)}</div>`).join('');
+    const note = source.status === 'read' ? `读取前 ${source.pages} / ${source.total} 页文字层` : source.status === 'unverified' ? '证券代码或报告期未确认，未引用' : '未读到可用文字，请看原件';
+    const contracts = source.contracts ? `<p>累计新签合同总额 ${screenAmount(source.contracts.amount)}，同比 ${screenPct(source.contracts.growth)}。不等于已确认收入或在手余额。${page(source.contracts.page)}</p>` : '';
+    const hasTable = output || purchase.length || sale.length || contracts;
+    return `<details${hasTable ? ' open' : ''}><summary>${esc(source.date)} · ${esc(source.title)}</summary><small>${esc(note)}</small>
+      ${contracts}${output}${prices('产品售价', sale)}${prices('原料采购价', purchase)}${bridge}${costPanel(source)}${quotes || (!hasTable ? '<p>没有可自动判读的片段，不能据此认定没有订单或扩产。</p>' : '')}
+      <div class="market-actions">${marketLink(source.url,'公告原件')}${marketLink(source.prior_url,'同期经营公告')}</div></details>`;
+  });
+  return `<p>截至 ${esc(data.cutoff)} 回看 183 天，命中 ${Number(data.count)} 条候选，选读最多 4 份及本期财报。${esc(status[data.coverage])}</p>
+    <p class="subtle">按各份公告标题和原表口径阅读，累计不是单季。B 级原文摘录经过空白整理和截短，阶段为关键词线索；D 级拆算不代表审计结论。采购价不等于耗用成本，产销差不等于库存变动。</p>${documents.join('')}`;
+}
+
+function operatingConflict(context, top, signed) {
+  const {row, capacity, breadth} = context;
+  const findings = [];
+  if (top && Math.sign(top.bridge.volume) * Math.sign(top.bridge.price) < 0) {
+    const positive = Math.max(top.bridge.volume, top.bridge.price);
+    const negative = -Math.min(top.bridge.volume, top.bridge.price);
+    const kind = top.bridge.price > 0 ? '均价上涨' : '销量增长';
+    const loss = top.bridge.price > 0 ? '缩量' : '均价下降';
+    findings.push(`${top.name}：${kind}增加 ${screenAmount(positive)}，${loss}减少 ${screenAmount(negative)}。正贡献相当于负贡献的 ${screenPct(positive / negative * 100)}。计入差额 ${screenAmount(top.bridge.residual)} 后，该项累计收入变动 ${screenAmount(top.bridge.change)}，不是全公司收入变化。`);
+  }
+  if (signed && Number.isFinite(row.rates?.revenue)) {
+    const gap = signed.contracts.growth - row.rates.revenue;
+    findings.push(`累计新签增速比营收增速${gap >= 0 ? '高' : '低'} ${Math.abs(gap).toFixed(2)} 个百分点。${gap > 0 ? '若新增订单能转入收入，下期应看到交付及回款跟进；否则查工期和合同变更。' : '核对是否靠前期积压订单支撑收入，不能据此断定新需求走弱。'}`);
+  }
+  if (capacity?.status === 'matched' && breadth?.count >= 3 && capacity.delta < 0 && breadth.growing > breadth.count / 2) {
+    findings.push(`单季有 ${breadth.growing}/${breadth.count} 家同行增收，但行业大类利用率下滑 ${Math.abs(capacity.delta).toFixed(2)} 个百分点。${breadth.inventory_gap > 0 ? '同行存货增速普遍偏快，先排除渠道备货和新增产能。' : '要用同类产品销量验证需求，不能把收入增长等同于产能紧张。'}`);
+  }
+  return findings.length ? `<section class="ms-verdict"><b>最需要解释的分歧</b>${findings.map(text => `<p>${esc(text)}</p>`).join('')}</section>` : '';
+}
+
+function evidenceDebate(context) {
+  const {operations, capacity, products, row} = context;
+  const sources = operations?.sources || [];
+  const operating = sources.find(item => item.tables.volume?.length || item.tables.sale?.length || item.tables.purchase?.length);
+  const views = [];
+  const references = (topic) => sources.flatMap(source => source.excerpts.filter(item => item.topic === topic).map(item => ({...item, url:source.url})));
+  const volume = operating?.tables.volume || [];
+  const top = volume.filter(item => item.bridge).sort((left, right) => Math.abs(right.bridge.change) - Math.abs(left.bridge.change))[0];
+  if (top) {
+    const price = operating.tables.sale.find(item => item.name === top.name);
+    const test = price.change > 0 && top.sales_change < 0 ? '涨价与缩量同时发生，不能把涨价理解成需求扩张。下期若销量恢复且售价不回落，再重评。' : '用下一期销量、渠道库存和回款验证，排除低基数及产品组合变化。';
+    const required = top.previous_sales * price.prior / price.current;
+    views.push(['彼得·林奇 · 增长来源', `${top.name}在已拆分项目中收入变动绝对额最大。销量同比 ${screenPct(top.sales_change)}，均价同比 ${screenPct(price.change)}。按本期均价，要持平上年量价乘积需卖出约 ${required.toFixed(2)} ${top.unit}，实际 ${top.sales} ${top.unit}。${test}`, operatingPage(operating.url,top.page) + operatingPage(operating.url,price.page,'均价') + operatingPage(operating.prior_url,top.prior_page,'同期')]);
+  } else if (volume.length) {
+    const comparable = volume.filter(item => Number.isFinite(item.sales_change));
+    const rising = comparable.filter(item => item.sales_change > 0).length;
+    const below = volume.filter(item => item.sales < item.output).length;
+    views.push(['彼得·林奇 · 出货与需求', `${volume.length} 个产销项目中有 ${below} 个销量低于产量。${comparable.length ? `有同期销量的 ${comparable.length} 项中 ${rising} 项增长。` : '没有可比同期销量。'}核对内部使用、渠道库存和退货；缺可勾稽的售价与收入，不能把增收归给放量。`, operatingPage(operating.url,volume[0].page)]);
+  }
+  const costs = operating?.tables.purchase || [];
+  const input = [...costs].sort((left, right) => Math.abs(right.change) - Math.abs(left.change))[0];
+  if (input) {
+    const up = costs.filter(item => item.change > 0).length;
+    views.push(['段永平 · 成本能否转嫁', `${costs.length} 项采购价中 ${up} 项上涨，变动幅度最大的是${input.name}（${screenPct(input.change)}）。缺配方单耗、采购权重和库存时滞，不能把原料涨幅直接从售价涨幅中相减。用后续同产品毛利率和销量检验转嫁能力。`, operatingPage(operating.url,input.page)]);
+  }
+  const orders = references('order');
+  const signed = sources.find(item => item.contracts);
+  if (orders.length || signed) {
+    const test = row.flags?.includes('receivables') && row.rates ? `期末应收同比 ${screenPct(row.rates.receivables)}，高于累计收入同比 ${screenPct(row.rates.revenue)}，先查验收和回款。` : '核对合同负债、交付验收和后续收款，不把意向或中标额计入收入。';
+    const basis = signed ? `累计新签 ${screenAmount(signed.contracts.amount)}，同比 ${screenPct(signed.contracts.growth)}。${Number.isFinite(row.rates?.revenue) ? `同期营收同比 ${screenPct(row.rates.revenue)}，两者有交付时差，不能直接估算转化率。` : ''}` : `检索到“${orders[0].stage}”：${orders[0].text.slice(0,90)}。`;
+    views.push(['查理·芒格 · 订单如何落空', `${basis}${test} 若合同被取消、延期或收入增长未带动现金改善，应降低对订单兑现的判断。`, signed ? operatingPage(signed.url,signed.contracts.page) : operatingPage(orders[0].url,orders[0].page)]);
+  }
+  const projects = references('project').filter(item => /扩产|扩建|试生产|达产|投产|产线|生产线|开工建设|设计产能|项目总投资|项目延期|项目终止/.test(item.text));
+  if (projects.length && row.industrial && [row.ttm?.cash,row.ttm?.capex].every(Number.isFinite) && row.ttm.capex >= 0) {
+    const balance = row.ttm.cash - row.ttm.capex;
+    const stress = balance - Math.abs(row.ttm.cash) * .2;
+    views.push(['巴菲特 · 扩产要用谁的钱', `公告线索为“${projects[0].stage}”：${projects[0].text}。近四季经营现金减购建付现为 ${screenAmount(balance)}。若经营现金恶化其绝对额的 20%，购建不变，余量为 ${screenAmount(stress)}。${stress < 0 ? '先核对融资来源、利息与偿债节奏。' : '正余量也不代表项目已经产生回报。'} 区分参股、并表及自有项目，后续核实转固、折旧与新增回款。`, operatingPage(projects[0].url,projects[0].page)]);
+  }
+  if (capacity?.status === 'matched') {
+    const gap = row.peers?.revenue?.gap;
+    views.push(['霍华德·马克斯 · 周期反证', `${capacity.sector}单季利用率同比 ${screenGap(capacity.delta)}。${Number.isFinite(gap) ? `公司单季营收增速相对同行中位数 ${screenGap(gap)}。` : ''}${capacity.delta < 0 ? '行业利用率下降，压力测试新增产能与降价同时发生时的利润。' : '复核扩产后的竞争格局，利用率并不保证未来售价。'} 大类数据不能证明本公司处于周期顶部或底部。`, '']);
+  }
+  const driver = products?.rows.find(item => item.name === products.driver && Number.isFinite(item.margin));
+  if (driver) views.push(['格雷厄姆 · 盈利缓冲', `${products.period} 累计${driver.name}毛利率为 ${screenPct(driver.margin)}。若再下降 2 个百分点且收入不变，毛利减少 ${screenAmount(driver.sales * .02)}。这是压力情景，不能替代净利润或估值安全边际。`, marketLink(products.url,'报告原件')]);
+  if (!views.length) return '<p class="subtle">尚无可交叉验证的经营证据。可单独查询下方原件，缺数不推断。</p>';
+  return `${operatingConflict(context,top,signed)}<h4>大师方法 · 用新证据复核</h4><small>火眼按公开方法推演，不是本人发言。不同报告期不合并计算。</small>${views.map(([name, text, link]) => `<div class="ms-idea"><b>${esc(name)}</b><p>${esc(text)}</p>${link}</div>`).join('')}`;
+}
+
+function refreshEvidenceDebate(context) {
+  const node = $('#ms-evidence-debate');
+  if (!node || context !== activeMarketReview) return;
+  const labels = {operations:'巨潮', capacity:'行业产能', products:'产品分项'};
+  const status = Object.entries(labels).filter(([key]) => key !== 'capacity' || context.row.industrial)
+    .map(([key, label]) => `${label}：${context.evidenceStatus[key] || '未查'}`).join(' · ');
+  node.innerHTML = `<p class="subtle">${esc(status)}</p>${evidenceDebate(context)}`;
 }
 
 function capacityReading(data, context) {
@@ -213,6 +400,8 @@ function screenDetail({row, history, samples, synced, bridge, review, breadth}, 
     <p class="subtle">公开三表快照 · ${esc(synced.slice(0, 10))} 同步。${row.kind === 'annual' ? '年报拆出第四季度，近四季为全年。' : ''} 可能含后续重述，不替代原文核对。</p>
     ${screenDiscrepancies(row, history[0].cumulative, report)}
     ${businessReview(review)}
+    ${state.status?.workspace === 'local' ? `<section class="ms-investigate"><button class="btn btn-primary" data-action="screen-investigate">交叉核对经营证据</button><p class="subtle">依次查询巨潮公告、适用的统计局行业原表与东方财富产品分项。只查询公开资料，不上传个人报告。</p><div id="ms-evidence-debate" aria-live="polite"></div>
+      <button class="btn" data-action="screen-operations">查产销、购销价格、订单与扩产</button><div aria-live="polite"></div></section>` : ''}
     ${state.status?.workspace === 'local' ? `<section class="ms-products"><button class="btn" data-action="screen-products">查产品收入与毛利贡献</button><div aria-live="polite"><small>按需查询东方财富 F10，只发送公开证券代码，不上传财报。</small></div></section>` : ''}
     ${review?.checks?.length ? `<div class="ms-pin"><button type="button" class="btn" data-action="pin-review">保存判断，下一季复盘</button><small>检验${review.checks.map(item => esc(item.label)).join('、')}是否延续本季同比方向。仅保存在当前浏览器。</small></div>` : ''}
     <details><summary>市值倒推 · 回报与利润率压力测试</summary>${row.industrial && row.ttm.core > 0 && row.ttm.revenue > 0
