@@ -283,45 +283,6 @@ function researchBasisPreview(cards, lead) {
   return null;
 }
 
-function fundingBalance(scenario, cashChange, spendChange) {
-  const cash = researchNumber(scenario?.cashflow), spending = researchNumber(scenario?.capex);
-  if (cash == null || spending == null || spending < 0) return '';
-  const adjusted = cash + Math.abs(cash) * cashChange / 100;
-  const budget = spending * (1 + spendChange / 100);
-  const balance = Math.round((adjusted - budget) * 100) / 100;
-  const amount = value => researchAmount({unit:'元', value});
-  return `经营现金净额 ${amount(adjusted)}，购建 ${amount(budget)}，${balance < 0 ? '缺口' : '余量'} ${amount(Math.abs(balance))}。`;
-}
-
-function fundingControls(scenario) {
-  if (!scenario) return '';
-  const slider = (key, title) => `<label>${title}<output>0%</output><input type="range" min="-50" max="50" step="1" value="0" name="${key}" aria-label="${title}"></label>`;
-  return `<div class="rs-scenario"><b>换个假设算一遍</b>
-    ${slider('cash', '经营现金改善或恶化')}${slider('spend', '购建额增减')}
-    <p role="status">${esc(fundingBalance(scenario, 0, 0))}</p>
-    <small>相对本期调整。经营现金为负时，向右缩小净流出。仅作测算，不改报告。</small></div>`;
-}
-
-function updateFundingControls(element, scenario) {
-  const read = key => Number(element.querySelector(`[name="${key}"]`).value);
-  for (const input of element.querySelectorAll('input')) {
-    input.previousElementSibling.textContent = `${Number(input.value) > 0 ? '+' : ''}${input.value}%`;
-  }
-  element.querySelector('[role="status"]').textContent = fundingBalance(scenario, read('cash'), read('spend'));
-}
-
-function masterDebate(cycle, views) {
-  const tests = (cycle.questions || []).filter(item => item.finding && item.alternative && item.evidence);
-  if (!tests.length) return '';
-  return `<section class="rs-debate"><h3>哪些假设会改变判断？</h3>${tests.map(item => {
-    const names = views.filter(view => view.test === item.id).map(view => view.name).join(' · ');
-    return `<details${item.id === cycle.thesis ? ' open' : ''}><summary><span><small>${esc(names || '火眼交叉核对')}</small></span>${esc(item.title)}</summary>
-      <p class="rs-synthesis">${esc(item.finding)}</p><p>${esc(item.evidence)}</p>
-      <p><b>换个假设</b>${esc(item.alternative)}</p><p class="rs-limit"><b>改判条件</b>${esc(item.limit)}</p>
-      <div class="rs-links">${periodSources(item.sources, '原文')}</div>${fundingControls(item.scenario)}</details>`;
-  }).join('')}</section>`;
-}
-
 function masterPerspectives(report) {
   const cycle = report.cycle_reading;
   const finance = cycle?.questions?.find(item => item.id === 'finance');
@@ -334,7 +295,6 @@ function masterPerspectives(report) {
         ? '银行和保险业务不套用一般企业的经营现金与存货判断。' : '缺少同口径数据或可定位的原文，暂不推演。';
     return `<div class="modal-body rs-basis">${notice}<h3>${reason}</h3>${finance && !report.synthetic && !report.interim_view?.risky ? researchBasis(finance) : ''}</div>`;
   }
-  const debate = masterDebate(cycle, views);
   const drivers = Object.fromEntries((cycle.questions || []).filter(item => cycle.driver_ids?.includes(item.id) || cycle.capital_ids?.includes(item.id)).map(item => [item.id, item]));
   const chain = report.industry_chain;
   const combined = cycle.synthesis;
@@ -353,7 +313,7 @@ function masterPerspectives(report) {
       ${chain?.tests?.[view.name] ? `<p class="rs-synthesis"><b>换成同业表现</b>${esc(chain.tests[view.name])}</p>` : ''}
       ${view.challenge ? `<p class="rs-challenge"><b>反过来看</b>${esc(view.challenge)}</p>` : ''}
       <p class="rs-limit"><b>改判条件</b>${esc(view.check)}</p>
-      <div class="rs-links">${periodSources(view.sources, '原文')}</div></details>`).join('')}${debate}</div>`;
+      <div class="rs-links">${periodSources(view.sources, '原文')}</div></details>`).join('')}</div>`;
 }
 
 function reverseScenarios(basis, market, multiple, years, hurdle = 0, shock = 2) {
@@ -903,11 +863,6 @@ function researchAction(action, id) {
     $('#research-chain')?.scrollIntoView({block: 'start'});
   } else if (action === 'research-masters') {
     openModal('大师视角', masterPerspectives(report));
-    const scenario = report.cycle_reading?.questions?.find(item => item.id === 'funding_test')?.scenario;
-    if (scenario) {
-      const controls = $('#modal .rs-scenario');
-      controls?.addEventListener('input', () => updateFundingControls(controls, scenario));
-    }
   } else if (action === 'research-basis') {
     const {cards} = researchBasisList(report);
     if (!cards.length) return;

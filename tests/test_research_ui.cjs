@@ -149,11 +149,11 @@ report.cycle_reading.questions.push({id:'funding_test', title:'投入还是回�
 report.cycle_reading.synthesis = {conclusion:'判断<script>', check:'关注收款', tests:['funding_test']};
 report.cycle_reading.perspectives[0].challenge = '收款反证<script>';
 const debate = read('masterPerspectives(state.report)');
-assert.ok(debate.indexOf('收款反证&lt;script>') < debate.indexOf('哪些假设会改变判断'));
+assert.match(debate, /芒格[\s\S]*反过来看.*收款反证&lt;script>/);
 assert.match(debate, /<details open>[\s\S]*数据依据[\s\S]*反过来看[\s\S]*改判条件/);
 assert.match(debate, /综合判断.*判断&lt;script>/);
-assert.match(debate, /改判条件.*不代表回报/);
-assert.match(debate, /type="range"/);
+assert.match(debate, /改判条件.*核实&lt;script>/);
+assert.doesNotMatch(debate, /哪些假设会改变判断|投入还是回款|type="range"/);
 assert.doesNotMatch(debate, /<script>/);
 context.officialPdf = url => url.startsWith('https://static.cninfo.com.cn/') ? url : '';
 report.industry_chain = {name:'光通信', year:2025, current:{growth:10, pages:[1]}, ready:1,
@@ -217,10 +217,6 @@ report.cycle_reading.questions.pop();
 delete report.cycle_reading.capital_ids;
 assert.match(read('researchOpinion(state.report)'), /反过来算.*回款&lt;script>/);
 assert.match(read('researchCycleAnswer(state.report, "现金缺口")'), /投入还是回款/);
-assert.match(read('fundingBalance({cashflow:100,capex:95}, -20, 0)'), /缺口 15.00 元/);
-assert.match(read('fundingBalance({cashflow:100,capex:95}, 0, -20)'), /余量 24.00 元/);
-assert.match(read('fundingBalance({cashflow:-100,capex:95}, 20, 0)'), /缺口 175.00 元/);
-assert.equal(read('fundingBalance({cashflow:null,capex:95}, 0, 0)'), '');
 const base = {profit:'100000000', revenue:'1000000000', sources:[]};
 context.reverseBase = base;
 context.reference = {code:'600001', period:'2025Q2', document:'1234'};
