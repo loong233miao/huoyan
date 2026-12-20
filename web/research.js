@@ -356,24 +356,39 @@ function masterPerspectives(report) {
       <div class="rs-links">${periodSources(view.sources, '原文')}</div></details>`).join('')}${debate}</div>`;
 }
 
-function reverseEarnings(basis, market, multiple, years) {
+function reverseScenarios(basis, market, multiple, years, hurdle = 0, shock = 2) {
   const core = Number(basis?.profit) / 1e8, sales = Number(basis?.revenue) / 1e8;
   if (![core, sales, market, multiple, years].every(value => Number.isFinite(value) && value > 0) ||
-      !Number.isInteger(years) || years > 10 || market > 1e8 || multiple > 1000) return '';
-  const required = market / multiple;
-  const annual = (Math.pow(required / core, 1 / years) - 1) * 100;
-  const implied = sales * required / core;
-  if (![annual, implied, required].every(Number.isFinite)) return '';
-  return `按第 ${years} 年末市值仍为 ${fixed(market)} 亿元、扣非市盈率 ${fixed(multiple)} 倍，届时扣非归母利润需为 ${fixed(required)} 亿元。相对报告期的 ${fixed(core)} 亿元，年复合变化率为 ${fixed(annual)}%。若扣非净利率维持 ${fixed(core / sales * 100)}%，对应收入约 ${fixed(implied)} 亿元。`;
+      !Number.isInteger(years) || years > 10 || market < .01 || market > 1e8 || multiple < .01 || multiple > 1000 ||
+      !Number.isFinite(hurdle) || hurdle < 0 || hurdle > 100 || !Number.isFinite(shock) || shock < 0 || shock > 50) return null;
+  const target = market * (1 + hurdle / 100) ** years;
+  const margin = core / sales * 100;
+  const compound = ratio => (Math.pow(ratio, 1 / years) - 1) * 100;
+  const cases = [['基准', 1, 0], ['倍数降两成', .8, 0], ['利润率下降', 1, shock], ['两项同时承压', .8, shock]].map(([label, factor, cut]) => {
+    const pe = multiple * factor, required = target / pe, rate = margin - cut;
+    const implied = rate > 0 ? required * 100 / rate : null;
+    return {label, pe, rate, required, annual:compound(required / core), implied, growth:implied == null ? null : compound(implied / sales)};
+  });
+  if (!cases.every(item => [item.rate, item.required, item.annual, item.implied, item.growth].every(value => value === null || Number.isFinite(value)))) return null;
+  return {target, core, sales, margin, cases};
 }
 
-function reversePanel(basis) {
-  return `<p>只问一个问题：若未来市值保持不变，利润要做到多少？以本年扣非归母利润为起点，不计分红、稀释和资金时间价值。</p>
-    <div class="rs-reverse"><label>假设市值（亿元）<input type="number" min="0.01" max="100000000" step="any" name="market" placeholder="输入假设值"></label>
+function reverseEarnings(basis, market, multiple, years, hurdle = 0, shock = 2) {
+  const result = reverseScenarios(basis, market, multiple, years, hurdle, shock);
+  if (!result) return '';
+  const {required, annual, implied} = result.cases[0];
+  return `按年化 ${fixed(hurdle)}% 的假设，第 ${years} 年末市值需达到 ${fixed(result.target)} 亿元、扣非市盈率 ${fixed(multiple)} 倍，届时扣非归母利润需为 ${fixed(required)} 亿元。相对报告期的 ${fixed(result.core)} 亿元，年复合变化率为 ${fixed(annual)}%。若扣非净利率维持 ${fixed(result.margin)}%，对应收入约 ${fixed(implied)} 亿元。`;
+}
+
+function reversePanel(basis, scope = '本年原文') {
+  return `<p>${esc(scope)} · 扣非归母 ${fixed(Number(basis.profit) / 1e8)} 亿元，收入 ${fixed(Number(basis.revenue) / 1e8)} 亿元。为达到假设回报，企业需要做到什么？</p>
+    <div class="rs-reverse" data-profit="${Number(basis.profit)}" data-revenue="${Number(basis.revenue)}"><label>假设市值（亿元）<input type="number" min="0.01" max="100000000" step="any" name="market" placeholder="输入假设值"></label>
     <label>期末扣非市盈率（倍）<input type="number" min="0.01" max="1000" step="any" name="multiple" placeholder="输入假设值"></label>
-    <label>年数<input type="number" min="1" max="10" name="years" value="3"></label></div>
-    <p role="status">填入正数市值和倍数，选择 1 至 10 个整年。</p><p class="rs-limit">仅为假设，不是实时行情、目标价或收益预测。退出倍数越低，维持同一市值需要的利润越高。</p>
-    <div class="rs-links">${periodSources(basis.sources, '年报基数')}</div>`;
+    <label>年数<input type="number" min="1" max="10" name="years" value="3"></label>
+    <label>要求年化回报（%）<input type="number" min="0" max="100" name="hurdle" step="any" value="10"></label>
+    <label>净利率下降（百分点）<input type="number" min="0" max="50" name="shock" step="any" value="2"></label></div>
+    <div role="status">输入假设市值和期末倍数，比较四种情景。</div><p class="rs-limit">D 级试算 · 期末市值 = 假设市值 × (1 + 年化回报) 的年数次方。未计分红、稀释和税费，不是实时行情、目标价或预测。所需收入不代表已有订单或产能。</p>
+    ${basis.sources?.length ? `<div class="rs-links">${periodSources(basis.sources, '年报基数')}</div>` : ''}`;
 }
 
 function filingChecks(report) {
@@ -391,7 +406,7 @@ function filingChecks(report) {
       const card = cycle.questions.find(item => item.id === key);
       const reverse = key === 'reverse' && cycle.reverse_basis;
       if (!card && !reverse) return `<div class="rs-unavailable"><b>${label}</b><span>${missing}</span></div>`;
-      const lead = reverse ? '维持假设市值，需要赚多少钱？' : card.finding || card.evidence.split('。')[0] + '。';
+      const lead = reverse ? '回报、倍数与利润率变化，要求多高的增长？' : card.finding || card.evidence.split('。')[0] + '。';
       return `<details${key === 'collection_test' ? ' open' : ''}><summary><b>${label}</b><span>${esc(lead)}</span></summary>
         <div class="rs-check-body">${reverse ? reversePanel(reverse) : `<p>${esc(card.evidence)}</p><p>${esc(card.alternative)}</p><p class="rs-limit">${esc(card.limit)}</p>
         <div class="rs-links">${periodSources(card.sources, '核对原文')}</div>`}</div></details>`;
@@ -401,8 +416,19 @@ function filingChecks(report) {
 function updateReverse(input) {
   const panel = input.closest('.rs-reverse');
   if (!panel) return;
-  const values = ['market', 'multiple', 'years'].map(name => panel.querySelector(`[name="${name}"]`).valueAsNumber);
-  panel.nextElementSibling.textContent = reverseEarnings(state.report?.cycle_reading?.reverse_basis, ...values) || '填入正数市值和倍数，选择 1 至 10 个整年。';
+  const values = ['market', 'multiple', 'years', 'hurdle', 'shock'].map(name => panel.querySelector(`[name="${name}"]`).valueAsNumber);
+  const result = reverseScenarios(panel.dataset, ...values);
+  const output = panel.nextElementSibling;
+  if (!result) {
+    output.textContent = '请核对市值、倍数和 1–10 个整年，回报填 0–100%，降幅填 0–50 个百分点。';
+    return;
+  }
+  const table = screenTable(['情景', '期末倍数', '扣非净利率', '所需扣非（亿）', '所需收入（亿）', '收入年复合变化'],
+    result.cases.map(item => [item.label, fixed(item.pe), screenPct(item.rate), fixed(item.required), item.implied == null ? '无法覆盖' : fixed(item.implied), screenPct(item.growth)]));
+  const pressure = result.cases.at(-1);
+  const limit = pressure.implied == null ? '压力下净利率不再为正，仅靠放量无法达到正利润目标。' :
+    `两项同时承压时，比基准还需多实现 ${fixed(pressure.implied - result.cases[0].implied)} 亿元收入。请核对产能与订单能否支持。`;
+  output.innerHTML = `<p>${esc(reverseEarnings(panel.dataset, ...values))}</p>${table}<p>${esc(limit)}</p>`;
 }
 
 function grossSensitivity(scenario, price, cost, volume) {

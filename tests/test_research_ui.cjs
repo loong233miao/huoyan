@@ -220,6 +220,12 @@ assert.match(read('fundingBalance({cashflow:-100,capex:95}, 20, 0)'), /缺口 17
 assert.equal(read('fundingBalance({cashflow:null,capex:95}, 0, 0)'), '');
 const base = {profit:'100000000', revenue:'1000000000', sources:[]};
 context.reverseBase = base;
+const scenario = read('reverseScenarios({profit:2000000000,revenue:20000000000},1000,25,3,10,2)');
+assert.equal(scenario.cases[0].required.toFixed(2), '53.24');
+assert.equal(scenario.cases[3].implied.toFixed(2), '831.88');
+assert.equal(read('reverseScenarios(reverseBase,40,10,2,0,10).cases[3].implied'), null);
+assert.equal(read('reverseScenarios(reverseBase,40,10,2,NaN,2)'), null);
+assert.equal(read('reverseScenarios(reverseBase,40,10,2,5,-2)'), null);
 assert.match(read('reverseEarnings(reverseBase, 40, 10, 2)'), /4.00 亿元.*100.00%.*40.00 亿元/);
 for (const invalid of ['0,10,2','10,-2,1','NaN,10,1','20,10,2.5','20,10,11']) {
   assert.equal(read(`reverseEarnings(reverseBase, ${invalid})`), '');
