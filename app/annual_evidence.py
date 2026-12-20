@@ -2,6 +2,7 @@
 
 import re
 
+from app.annual_comparison import AMOUNT, Incomparable, annual_pairs, replay
 from app.market import MarketUnavailable
 from app.operations import compact, public_pages, verified_year
 from app.product_review import filing_context
@@ -23,7 +24,6 @@ RATIOS = {
     '拨备覆盖率': '拨备覆盖率', '核心一级资本充足率': '核心一级资本充足率', '成本收入比': '成本收入比',
     '普通股加权 ROE': '归属于本行普通股股东的加权平均净资产收益率',
 }
-AMOUNT = r'(?:\d{1,3}(?:,\d{3})+|\d{1,10})(?:\.\d{1,6})?'
 SCALES = {'万亿元': 1e12, '亿元': 1e8, '万元': 1e4}
 
 
@@ -127,6 +127,7 @@ def annual_evidence(catalog, code, period):
     docs = filing_context(catalog, code, period)
     anchor = docs[max(docs)]
     selected = [docs[key] for key in sorted(docs, reverse=True) if docs[key]['kind'] == 'annual' and docs[key]['date'] <= anchor['date']][:2]
+    industrial = anchor['industry'] and not re.search('银行|保险|证券|金融|信托|期货', anchor['industry'])
     reports = []
     for filing in selected:
         report = dict(year=filing['year'], date=filing['date'], url=filing['url'], status='unreadable', plans=[], leads=[], ratios=[])
@@ -142,7 +143,15 @@ def annual_evidence(catalog, code, period):
                       plans=management_plans(pages, filing['year']), leads=note_leads(pages), sales=reported_sales(pages, filing['year']))
         if '银行' in (filing['industry'] or ''):
             report['ratios'] = bank_ratios(pages, filing['year'])
+        if industrial and filing['industry'] == anchor['industry']:
+            try:
+                report['pairs'], report['pair_page'] = annual_pairs(pages, filing['year'])
+            except Incomparable as error:
+                report['pair_issue'] = str(error)
+        elif industrial:
+            report['pair_issue'] = '行业口径发生变化'
     if len(reports) == 2:
         settle_plans(reports[1], reports[0])
     return dict(code=code, requested=period, document=anchor['document_id'], cutoff=anchor['date'], reports=reports,
+                replay=replay(selected, reports) if industrial else None,
                 status='matched' if reports and all(item['status'] == 'read' for item in reports) else 'missing')

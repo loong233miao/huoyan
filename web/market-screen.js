@@ -520,14 +520,17 @@ function researchNote(context) {
   }
   const risksToCheck = annual[0]?.leads || [];
   const coverage = researchCoverage(context);
-  const growth = review.conclusion;
+  const replay = context['annual-evidence']?.replay;
+  const exception = replay && !replay.reason && replay.joint !== replay.actual ?
+    ` ${replay.year} 年${replay.joint ? '三项同增，次年扣非却没有增加' : '三项未能同增，次年扣非却增加了'}。不能直接外推。` : '';
+  const growth = `单季同比：${review.conclusion}${exception}`;
   const moatCheck = moat ? '存在竞争力或治理披露，需用留存、提价后销量与再投资回报验证。' : '缺少直接证据。四季财务表现不能证明长期护城河。';
   const valuation = context.plan?.valuation;
   const cross = context.crossValue?.cases.map(item => `${item.name} ${screenAmount(item.value*1e8)}，安全边际 ${screenPct(item.gap)}`).join('；');
   const price = [valuation ? `倒推首年需扣非 ${screenAmount(valuation.required)}，对应年复合要求 ${screenPct(valuation.annual)}。` : '',cross].filter(Boolean).join(' ') || '尚无有效市值假设，不能判断当前价格是否透支。';
   const summary = [['靠什么赚钱',intro],['增长质量',growth],['优势能持续吗',moatCheck],['利润变量',`${path.name} · ${path.driver}（${path.basis}）`],['价格隐含什么',price],['如何推翻判断',path.check]];
   return {intro,model:path.driver,conflict,tests,clues:anchors,productUrl:products?.url,questions,coverage,summary,scenarios:caseScenarios(context),crossValue:context.crossValue,
-    notes:risksToCheck.map(item => ({...item,url:annual[0].url})),promises};
+    notes:risksToCheck.map(item => ({...item,url:annual[0].url})),promises,replay};
 }
 
 function researchReading(note) {
@@ -541,7 +544,7 @@ function researchReading(note) {
   const parameters = inputs ? `<p>估值假设：折现率 ${screenPct(inputs.discount)}，永续增速 ${screenPct(inputs.terminal)}，比较市值 ${screenAmount(Number.isFinite(inputs.marketValue) ? inputs.marketValue*1e8 : null)}。${Number.isFinite(inputs.cash) ? `基准股权自由现金流 ${screenAmount(inputs.cash*1e8)}，前五年增速 ${screenPct(inputs.growth)}。` : ''}${Number.isFinite(inputs.book) ? `普通股净资产 ${screenAmount(inputs.book*1e8)}，ROE ${screenPct(inputs.roe)}。` : ''}${Number.isFinite(inputs.multiple) ? `中枢倍数 ${esc(inputs.multiple)}。` : ''}</p>` : '';
   return `<section class="ms-verdict"><h3>一页研究判断</h3>${summary}
     ${note.coverage ? `<details><summary>研究覆盖与缺口</summary><dl>${note.coverage.map(([label,status,limit])=>`<dt>${esc(label)} · ${esc(status)}</dt><dd>${esc(limit)}</dd>`).join('')}</dl>${parameters}${marketLink(note.productUrl,'分项所属报告')}${clues}${notes}${promises}</details>` : clues}
-    ${caseScenarioTable(note.scenarios)}<details><summary>同一问题的交叉检验 · ${note.questions?.length || 0} 项</summary>${questions || `<p>${esc(note.conflict)}</p>`}</details>
+    ${growthReplay(note.replay)}${caseScenarioTable(note.scenarios)}<details><summary>同一问题的交叉检验 · ${note.questions?.length || 0} 项</summary>${questions || `<p>${esc(note.conflict)}</p>`}</details>
     <details><summary>看大师怎么说 · ${note.tests.length} 个可用视角</summary>
     <small>用公开方法检验经营改善假设，视角共享财报数据，不是独立信源或本人发言，不按票数决策。</small>
     ${note.tests.map(item => `<div class="ms-idea"><b>${esc(item.name)} · ${esc(item.title)} · ${direction(item.direction)}</b><p>${esc(item.evidence)}</p><p>${esc(item.challenge)}</p></div>`).join('')}</details></section>`;

@@ -70,6 +70,24 @@ function matchedQuestions(context, top, signed) {
   return questions;
 }
 
+function growthReplay(result) {
+  if (!result) return '';
+  if (result.reason) return `<p>年报反例复盘未执行：${esc(result.reason)}。不把缺数视为增长中断。</p>`;
+  const {year,inputs,outcome,actual,scale,margin} = result;
+  const verdict = signal => signal === actual ? '方向相符' : signal ? '误报增长' : '漏掉增长';
+  const metrics = [['revenue','营业收入'],['core','扣非归母'],['cash','经营现金净额']];
+  const rows = metrics.map(([key,label]) =>
+    [label, ...[inputs[key][1],inputs[key][0],outcome[key][1],outcome[key][0]].map(screenAmount)]);
+  const misses = metrics.filter(([key]) => inputs[key][0] <= inputs[key][1]).map(([,label]) => label);
+  const split = Number.isFinite(scale) && Number.isFinite(margin) ?
+    `次年扣非变动 ${screenAmount(outcome.core[0]-outcome.core[1])}：按上年净利率，收入变化贡献 ${screenAmount(scale)}；按次年收入，净利率变化贡献 ${screenAmount(margin)}。${Math.abs(margin) > Math.abs(scale) ? '先复核成本、费用与产品结构。' : '先复核交付量与售价。'}这只是算术分解。` : '跨期基数或正收入条件未满足，不拆解规模和净利率。';
+  return `<details><summary>${esc(year)} → ${esc(year+1)} 年报复盘 · 只看营收${verdict(result.revenue)}，三项联查${verdict(result.joint)}</summary>
+    <p>只用 ${esc(year)} 年报初筛：${misses.length ? `${result.revenue ? '营业收入增长，但' : ''}${misses.join('、')}未同比增加，三项联查不通过` : '营业收入、扣非和经营现金均同比增加'}。次年实际扣非${actual ? '增加' : '未增加'}。</p>
+    ${screenTable(['项目',`${esc(year-1)} 年`,`${esc(year)} 年`, '次年披露的同期数',`${esc(year+1)} 年`],rows)}
+    <p>${esc(split)}</p><small>仅检验把当年增长信号外推一年会怎样，不是当时的真实预测。增加包括亏损缩小，不代表已经盈利。</small>
+    ${operatingPage(result.start_url,result.start_page,'起点')}${operatingPage(result.end_url,result.end_page,'结果')}</details>`;
+}
+
 function researchCoverage(context) {
   const {row,operations,products,forensics,capacity} = context;
   const annual = context['annual-evidence'];

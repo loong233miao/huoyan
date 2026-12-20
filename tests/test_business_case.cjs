@@ -22,4 +22,10 @@ context.products = {period:'2025Q4',rows:[{name:'甲',sales:120,gross:30}]};
 assert.equal(run('caseScenarios({row,operations,products}).lines[0].gross'),null);
 assert.equal(run('caseScenarios({row:{...row,period:"2025Q4"},operations,products}).lines[1].gross'),30);
 assert.equal(run('caseScenarios({row:{...row,period:"2025Q4"},operations,products}).lines[2].sales.toFixed(2)'),'158.40');
+context.sample = {year:2024,inputs:{cash:[5,9],revenue:[100,80],core:[8,7]},outcome:{cash:[2,5],core:[10,8],revenue:[90,100]},
+  revenue:true,joint:false,actual:true,scale:-.8,margin:2.8};
+assert.match(run('growthReplay(sample)'), /只看营收方向相符，三项联查漏掉增长.*经营现金净额未同比增加.*收入变化贡献 -0.8 元.*净利率变化贡献 2.8 元/s);
+assert.match(run('growthReplay({...sample,actual:false})'), /只看营收误报增长/);
+assert.match(run('growthReplay({reason:"存在重述"})'), /复盘未执行：存在重述/);
+assert.equal(run('growthReplay(null)'), '');
 console.log('Business evidence, scenarios and valuation: PASS');
