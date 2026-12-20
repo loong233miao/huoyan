@@ -226,7 +226,8 @@ def answer_report(report, question, model, timeout=65, *, research=None):
     margin = bool(ATTRIBUTION.search(question) and PRODUCT_CAUSE.search(question))
     conclusion, basis, _ = _margin_context(report, question) if margin else ('', [], [])
     if not sources and not basis:
-        return {'status': 'no_evidence', 'question': question, 'conclusion': conclusion or '在本报告可读正文中未找到能回答这句话的证据。', 'findings': [], 'sources': []}
+        return {'status': 'no_evidence', 'question': question, 'reason': 'no_filing_evidence', 'model_invoked': False,
+                'conclusion': conclusion or '在本报告可读正文中未找到能回答这句话的证据。', 'findings': [], 'sources': []}
     view = report.get('interim_view') or {}
     context = research(report, question) if research else {}
     if view.get('risky'):
@@ -239,7 +240,14 @@ def answer_report(report, question, model, timeout=65, *, research=None):
         pack.update(methods=context['methods'], public=context['public'], checks=[
             {key: value for key, value in item.items() if key != 'sources'} for item in context['checks']])
     system = SYSTEM + ('\n' + MARGIN_SYSTEM if margin else '')
-    text = model.chat(system, json.dumps(pack, ensure_ascii=False), max_tokens=5000, timeout=timeout)
+    try:
+        text = model.chat(system, json.dumps(pack, ensure_ascii=False), max_tokens=5000, timeout=timeout)
+    except Exception as error:
+        try:
+            error.model_invoked = True
+        except Exception:
+            pass
+        raise
     if len(text) > 25000:
         raise ValueError('Oversize answer')
     data = json.loads(text[text.find('{'):text.rfind('}')+1])
@@ -292,6 +300,7 @@ def answer_report(report, question, model, timeout=65, *, research=None):
         context['public']['sources'] = [{key: value for key, value in item.items() if key != 'excerpt'}
                                         for item in context['public']['sources']]
         context['checks'] = context['checks'][:3]
-    return {'status': 'answered' if results else 'no_evidence', 'question': question, 'conclusion': conclusion or (
+    return {'status': 'answered' if results else 'no_evidence', 'question': question,
+            'reason': None if results else 'no_validated_answer', 'model_invoked': True, 'conclusion': conclusion or (
         '' if results else '本次未在财报中找到足以支持直接回答的原文。'), 'findings': results, 'sources': basis,
         **({'research': context} if context else {})}

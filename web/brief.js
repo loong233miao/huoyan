@@ -56,7 +56,11 @@ function briefDesk() {
 }
 
 function askResult(a) {
-  if (a.model_failed || a.mode === "unavailable" || a.status === 'model_failed') return `<section class="ask-answer model-error" role="alert"><div class="ask-q"><span>你问</span><q>${esc(a.question)}</q></div><strong>调用模型功能暂时失效</strong><p>本次未生成回答，也没有用规则猜测替代。请稍后重新提交问题。</p><small>报告中已有的本地复算结果不受影响。</small></section>`;
+  if (a.model_failed || a.mode === "unavailable" || a.status === 'model_failed') {
+    const route = a.provider === 'agentarts' ? '华为云 AgentArts' : a.provider === 'direct' ? '模型直连 · 未经过 AgentArts' : '模型调用';
+    const stateText = a.model_invoked === true ? '已发起调用' : a.model_invoked === false ? '未发起调用' : '调用状态未知';
+    return `<section class="ask-answer model-error" role="alert"><div class="ask-q"><span>你问</span><q>${esc(a.question)}</q></div><strong>${route} · ${stateText}</strong><p>本次未生成回答，也没有用规则猜测替代。</p>${a.failure_reason ? `<small>原因：${esc(a.failure_reason)}</small>` : '<small>请稍后重新提交问题。</small>'}<small>报告中已有的本地复算结果不受影响。</small></section>`;
+  }
   if (a.status) return `<div class="ask-answer" aria-live="polite">${filingQuestionResult(a)}</div>`;
   const alt = a.alternatives?.length ? `<div class="ask-alt"><span>不是这个意思？</span>${a.alternatives.map(x => `<button type="button" class="chip" data-action="ask-intent" data-id="${esc(x.intent)}">${esc(x.label)}</button>`).join("")}</div>` : "";
   const summary = a.summary ? `<div class="ask-summary"><p>${esc(a.summary)}</p>${a.firewall_dropped ? `<small>数字防火墙：已删除 ${a.firewall_dropped} 句含未经程序计算数字的模型输出。</small>` : ""}</div>` : "";

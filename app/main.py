@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import sqlite3
+import urllib.error
 from collections import deque
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
@@ -1162,13 +1163,16 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
         if len(text) < 2:
             raise HTTPException(422, '请输入完整的观点或问题。')
         if not question_configured:
-            return {'status': 'not_configured', 'question': text}
+            return {'status': 'not_configured', 'question': text, 'provider': question_provider, 'model_invoked': False,
+                    'failure_reason': 'AgentArts 运行时地址或凭据未配置，本次没有发出模型请求。'
+                    if agentarts_questions else '模型服务未配置 API 地址、模型名或密钥，本次没有发出请求。'}
         with question_lock:
             now_ = monotonic()
             while question_calls and now_ - question_calls[0] >= 3600:
                 question_calls.popleft()
             if len(question_calls) >= 20 or not question_slots.acquire(blocking=False):
-                return {'status': 'busy', 'question': text}
+                return {'status': 'busy', 'question': text, 'provider': question_provider, 'model_invoked': False,
+                        'failure_reason': '问答并发或频率限制已满，本次没有发出模型请求。'}
             question_calls.append(now_)
         try:
             kind = 'interim' if report.get('interim') else 'annual'
@@ -1176,17 +1180,52 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             def context(current, question):
                 return question_research(current, question, market, local=not guest_workspaces)
             result = answer_report(readout(report, store), text, model, research=context if research else None)
-            if result['status'] == 'answered' and agentarts_questions and model.model:
+            result.setdefault('provider', question_provider)
+            result.setdefault('model_invoked', False)
+            if agentarts_questions and model.model:
                 agentarts.connected = True
                 result.update(provider='agentarts', model=model.model)
                 if model.question_id:
                     result['question_id'] = model.question_id
-            elif result['status'] == 'answered' and not agentarts_questions:
+            elif not agentarts_questions and getattr(model, 'model', ''):
                 result.update(provider='direct', model=getattr(model, 'model', ''))
             return result
         except (HTTPError, OSError, ValueError, TypeError, KeyError, AttributeError, IndexError) as error:
             logging.getLogger(__name__).warning('Report question failed (%s)', type(error).__name__)
-            return {'status': 'model_failed', 'question': text}
+            provider = 'agentarts' if agentarts_questions else 'direct'
+            response = getattr(error, 'response', None)
+            status = response.status_code if isinstance(error, HTTPError) and response is not None else getattr(error, 'code', None)
+            if status in (401, 403):
+                reason = f'AgentArts 运行时鉴权或访问授权失败（HTTP {status}）。请检查调用身份和运行时访问权限。'
+            elif status == 404:
+                reason = 'AgentArts 运行时入口或访问版本不存在（HTTP 404）。请检查运行时地址与 Latest 版本。'
+            elif status == 429:
+                reason = 'AgentArts 运行时请求频率受限（HTTP 429），请稍后重试。'
+            elif status is not None and status >= 500:
+                reason = f'AgentArts 运行时或上游模型暂不可用（HTTP {status}）。请检查运行时日志与模型服务状态。'
+            elif status is not None:
+                reason = f'AgentArts 运行时返回 HTTP {status}，本次未得到可用回答。'
+            elif isinstance(error, (HTTPError, urllib.error.URLError)):
+                reason = 'AgentArts 运行时连接或响应超时，请检查网络、入口状态和响应时限。'
+            elif isinstance(error, OSError):
+                reason = '模型请求无法连接服务，请检查网络和 API 地址。'
+            elif isinstance(error, (ValueError, TypeError, KeyError, AttributeError, IndexError)):
+                reason = '回答处理或证据校验未通过；上游原始内容已隐藏。'
+            else:
+                reason = '问答处理异常，本次未返回回答；详细错误已隐藏。'
+            if provider == 'direct':
+                reason = reason.replace('AgentArts 运行时鉴权或访问授权失败', '模型服务鉴权或访问授权失败')
+                reason = reason.replace('AgentArts 运行时入口或访问版本不存在', '模型 API 地址或模型版本不存在')
+                reason = reason.replace('AgentArts 运行时请求频率受限', '模型服务请求频率受限')
+                reason = reason.replace('AgentArts 运行时或上游模型暂不可用', '模型服务暂不可用')
+                reason = reason.replace('AgentArts 运行时返回', '模型服务返回')
+                reason = reason.replace('AgentArts 运行时连接或响应超时', '模型服务连接或响应超时')
+            return {'status': 'model_failed', 'question': text, 'provider': provider,
+                    'model_invoked': bool(getattr(error, 'model_invoked', False)
+                                          or getattr(locals().get('model'), 'invoked', False)
+                                          or getattr(locals().get('model'), 'last_call_started', False)
+                                          or locals().get('model') is not None),
+                    'failure_reason': reason}
         finally:
             question_slots.release()
 

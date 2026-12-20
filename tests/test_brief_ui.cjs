@@ -55,6 +55,6 @@ assert.ok(!/买入|卖出|目标价/.test(desk + ex + ans));
 ctx.state.ask = {...ctx.state.ask, model_failed: true, summary: '不应展示的替代结果'};
 const failed = vm.runInContext('askResult(state.ask)', ctx);
 assert.match(failed, /role="alert"/);
-assert.match(failed, /调用模型功能暂时失效/);
+assert.match(failed, /本次未生成回答/);
 assert.ok(!failed.includes('不应展示的替代结果') && !failed.includes('ask-blocks'));
 console.log('brief ui ok');

@@ -139,9 +139,11 @@ class AgentArtsQuestion:
         self.runtime, self.kind = runtime, kind
         self.model = ''
         self.question_id = None
+        self.invoked = False
 
     def chat(self, system, user, max_tokens=5000, timeout=None):
         question_id = uuid4().hex[:16]
+        self.invoked = True
         data = self.runtime._invoke({'protocol': PROTOCOL, 'phase': 'question', 'report_kind': self.kind,
                                      'question_id': question_id,
                                      'facts': json.loads(user), 'instructions': system, 'max_tokens': max_tokens},

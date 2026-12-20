@@ -92,7 +92,10 @@ class AgentArtsQuestionTest(unittest.TestCase):
                     direct_chat.assert_not_called()
                     self.assertEqual(len(requests), 1)
                     if fail:
-                        self.assertEqual(result, {'status': 'model_failed', 'question': question})
+                        self.assertEqual(result['status'], 'model_failed')
+                        self.assertEqual(result['provider'], 'agentarts')
+                        self.assertTrue(result['model_invoked'])
+                        self.assertIn('暂不可用', result['failure_reason'])
                     else:
                         self.assertEqual(result['provider'], 'agentarts')
                         self.assertEqual(result['question_id'], requests[0]['question_id'])
@@ -103,7 +106,8 @@ class AgentArtsQuestionTest(unittest.TestCase):
                         self.assertEqual(result['findings'][0]['source']['page'], 1)
                     no_evidence = client.post(route, json={'text': '🧪🪁', 'consent': True}).json()
                     self.assertEqual(no_evidence['status'], 'no_evidence')
-                    self.assertNotIn('provider', no_evidence)
+                    self.assertEqual(no_evidence['provider'], 'agentarts')
+                    self.assertFalse(no_evidence['model_invoked'])
                     self.assertEqual(len(requests), 1)
                 else:
                     self.assertEqual(requests, [])

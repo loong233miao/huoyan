@@ -65,6 +65,7 @@ class LLM:
         return bool(self.base_url and self.api_key and self.model)
 
     def chat(self, system, user, max_tokens=400, timeout=None):
+        self.last_call_started = False
         if not self.enabled:
             raise ValueError('Model is not configured.')
         if self.api_type == 'responses':
@@ -80,6 +81,7 @@ class LLM:
         body = json.dumps(payload).encode()
         request = urllib.request.Request(f"{self.base_url}/{endpoint}", data=body, method="POST",
                                          headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"})
+        self.last_call_started = True
         with urllib.request.urlopen(request, timeout=timeout or self.timeout) as response:
             data = json.loads(response.read())
         if not isinstance(data, dict):

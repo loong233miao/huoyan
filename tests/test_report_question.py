@@ -183,4 +183,7 @@ class ReportQuestionTest(unittest.TestCase):
                     lookup.assert_called_once()
                 with patch.object(model, 'chat', side_effect=TimeoutError('raw provider message')):
                     response = client.post(url, json={'text': TEXT, 'consent': True}).json()
-                self.assertEqual(response, {'status': 'model_failed', 'question': TEXT})
+                self.assertEqual(response['status'], 'model_failed')
+                self.assertEqual(response['provider'], 'direct')
+                self.assertTrue(response['model_invoked'])
+                self.assertIn('failure_reason', response)

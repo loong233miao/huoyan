@@ -136,7 +136,7 @@ try {
           return originalFetch(url,options);
         }`);
       await ev(`askHuoyan('现金怎么样')`);
-      assert.ok(await ev('document.querySelector(".ask-answer[role=alert]").textContent.includes("调用模型功能暂时失效")'));
+      assert.ok(await ev('document.querySelector(".ask-answer[role=alert]").textContent.includes("本次未生成回答")'));
       assert.ok(await ev('!document.querySelector(".ask-answer").textContent.includes("不得展示")'));
       await ev('document.querySelector("[data-tab=claim]").click(); document.querySelector(".claim-form textarea").value="现金怎么样"; document.querySelector(".claim-form").requestSubmit()');
       await until('!state.busy && !!document.querySelector(".claim-answer [role=alert]")');

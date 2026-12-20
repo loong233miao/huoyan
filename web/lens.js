@@ -103,7 +103,8 @@ function claimPanel() {
   const draft = state.claimDraft ?? "";
   const interim = state.report?.interim_view;
   const model = state.report?.question_model_configured;
-  const route = !model ? '未配置模型' : state.report.question_model_provider === 'agentarts' ? '华为云 AgentArts' : '模型直连 · 未经过 AgentArts';
+  const route = !model ? (state.report.question_model_provider === 'agentarts' ? 'AgentArts 未配置' : '未配置模型')
+    : state.report.question_model_provider === 'agentarts' ? '华为云 AgentArts' : '模型直连（未经过 AgentArts）';
   const help = '先核对你的前提，再分析经营原因、反证和下期验证条件。确认后结合财报、可用的文章方法卡和巨潮资讯近 90 天公司公告。' + (interim
     ? `未注明时，${interim.half_year ? "半年报按半年累计" : "季报按单季"}，默认对比上年同期。`
     : '只想核对指标，用「仅规则核对」。');
@@ -137,15 +138,22 @@ function filingParagraph(finding) {
 }
 
 function filingQuestionResult(result) {
-  const notes = {model_failed: '调用模型功能暂时失效，本次未生成分析。', not_configured: '当前服务未配置提问模型。', busy: '模型请求较多，请稍后重试。', route_changed: '问答服务已切换，请刷新页面后重新确认。'};
-  if (notes[result.status]) return `<div class="claim-result filing-answer" role="alert"><p>${notes[result.status]}</p></div>`;
+  const agentarts = result.provider === 'agentarts';
+  const route = agentarts ? '华为云 AgentArts' : result.provider === 'direct' ? '模型直连 · 未经过 AgentArts' : '';
+  const notes = {model_failed: '调用失败，本次未生成回答。', not_configured: '当前问答服务未配置，本次没有发出模型请求。', busy: '问答请求达到并发或频率限制，本次没有发出模型请求。', route_changed: '问答服务已切换，请刷新页面后重新确认。'};
+  const callState = result.model_invoked === true ? '已发起调用' : result.model_invoked === false ? '未发起调用' : '调用状态未知';
+  if (notes[result.status]) return `<section class="claim-result filing-answer" role="alert"><header><strong class="filing-byline">${route ? `${route} · ` : ''}${callState}</strong></header><p>${notes[result.status]}</p>${result.failure_reason ? `<p class="subtle">原因：${esc(result.failure_reason)}</p>` : ''}</section>`;
   const analysis = (result.findings || []).filter(f => f.answer && f.source);
   const answered = result.status === 'answered' && analysis.length;
-  const cloud = answered && result.provider === 'agentarts';
-  const label = !answered ? '财报问答 · 证据不足' : cloud ? '由 AI 大模型通过华为云 AgentArts 生成' : 'AI 大模型分析 · 模型直连';
+  const cloud = answered && agentarts;
+  const label = answered ? cloud ? '回答由华为云 AgentArts 生成' : '模型直连生成 · 未经过 AgentArts'
+    : agentarts ? result.model_invoked ? '已通过华为云 AgentArts 调用 · 未生成可核验回答' : 'AgentArts 通道 · 未调用模型'
+      : result.model_invoked ? '模型直连 · 未生成可核验回答' : '财报问答 · 未调用模型';
+  const reason = result.reason === 'no_filing_evidence' ? '本地检索没有找到足以支持回答的财报原文，因此没有调用模型。'
+    : result.reason === 'no_validated_answer' ? '模型已返回内容，但没有段落通过证据校验（财报引文与数字），火眼没有把未经核验的内容显示为答案。' : '';
   const receipt = cloud && /^[a-f0-9]{16}$/.test(result.question_id) ? ` · 核对编号 ${esc(result.question_id)}` : '';
   return `<section class="claim-result filing-answer"><header><strong class="filing-byline">${label}</strong>${answered && result.model ? ` · ${esc(result.model)}` : ''}${receipt}<h3>${esc(result.question)}</h3></header>
-    ${answered ? analysis.map(filingParagraph).join('') : '<p>本次未生成有原文支持的模型分析。</p>'}
+    ${answered ? analysis.map(filingParagraph).join('') : `<p>${reason || '本次未生成有原文支持的模型分析。'}</p>`}
     ${result.conclusion ? `<article><h4>可核实的事实</h4><p class="filing-answer-conclusion">${esc(result.conclusion)}</p>${periodSources(result.sources, '复算依据')}</article>` : ''}
     ${filingResearch(result.research)}</section>`;
 }
