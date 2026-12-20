@@ -113,6 +113,21 @@ function expectationReading(snapshot) {
   return `<p><b>最新机构预期 · 独立于历史判断</b>　${estimates}</p><small>东方财富 RPT_WEB_RESPREDICT · 查询日 ${esc(snapshot.observed)}。评级机构数 ${esc(snapshot.ratings ?? '未知')}，不代表各年预测样本数。没有历史快照时间，不能用来判断过去是否超预期或与扣非总额直接比较。</small>`;
 }
 
+function noteAmountText(item) {
+  const amount = entry => `${screenAmount(entry.part)} / ${screenAmount(entry.total)} = ${screenPct(entry.rate)}`;
+  return `${item.label}：本期 ${amount(item.current)}${item.prior ? `，上期 ${amount(item.prior)}` : ''}。${item.issue || `变化 ${screenGap(item.delta)}。`}`;
+}
+
+function managementRecord(records) {
+  if (!records?.length) return '';
+  const settled = records.flatMap(record=>record.plans).filter(plan=>Number.isFinite(plan.actual));
+  const entries = records.map(record=>{
+    const body = record.plans.map(plan=>`<p>${esc(plan.text)} ${operatingPage(record.url,plan.page,'计划')}${(plan.other_pages || []).map(page=>operatingPage(record.url,page,'同一目标')).join('')}</p>${Number.isFinite(plan.actual) ? `<p>${esc(plan.year)} 年营业收入 ${screenAmount(plan.actual)}，相差 ${screenAmount(plan.gap)}，${plan.met ? '达标' : '未达标'}。${operatingPage(plan.actual_url,plan.actual_page,'实绩')}</p>` : '<p>没有可自动核验的同口径结果。</p>'}`).join('');
+    return `<p><b>${esc(record.year)} 年报</b>　${esc(record.issue || (body ? '' : '未识别到明确经营计划'))}</p>${body}`;
+  }).join('');
+  return `<details><summary>五年经营计划 · 可比 ${settled.length} 项，达标 ${settled.filter(plan=>plan.met).length} 项</summary><small>仅查询每份年报前 130 页文字层。集团营业收入目标与次年同名金额比较，需另核合并范围；不作为诚信评级。</small>${entries}</details>`;
+}
+
 function researchHearing(context,tests,questions) {
   const {row,review,comparison,capacity,plan,basis} = context;
   const long = context['long-review'];
@@ -129,6 +144,20 @@ function researchHearing(context,tests,questions) {
   const support = [];
   const limits = [];
   const sources = [];
+  const settled = (long?.plans || []).flatMap(record=>record.plans).filter(plan=>Number.isFinite(plan.actual));
+  if (settled.length) {
+    const misses = settled.filter(plan=>!plan.met);
+    const record = `五年经营计划中有 ${settled.length} 项可比营业收入目标，${misses.length} 项未达到。`;
+    if (misses.length) opposing.push(`${record} 先区分行业冲击、合并范围变动与执行偏差。`);
+    questions.push({title:'过去的收入计划能当作未来业绩吗？',first:record,second:`最近可比的 ${settled[0].year} 年目标与实际之差为 ${screenAmount(settled[0].gap)}。`,action:'比较同业需求、项目进度和回款，不能用目标代替实绩或将偏差等同失信。'});
+  }
+  for (const item of annual?.amounts || []) {
+    const text = `${annual.year} 年报 · ${noteAmountText(item)}`;
+    sources.push({text,url:annual.url,page:item.page});
+    if (item.issue) limits.push(`${item.label}：${item.issue}`);
+    if (item.label.includes('应收') && item.delta > 0) opposing.push(`${text} 核实期后回款和信用损失。`);
+    if (item.label.includes('存货') && item.delta < 0 && item.current.total>item.prior.total) opposing.push(`${text} 存货余额增加且准备率下降，核查库龄与售价，不代表少提。`);
+  }
   const add = (name,evidence,challenge,source) => {
     const view = tests.find(item=>item.name === name);
     if (view) {
@@ -196,7 +225,7 @@ function researchHearing(context,tests,questions) {
   const positive = [...support,...(review.pro || [])].slice(0,3);
   const negative = [...opposing,...review.risks.map(item=>item.title),...(review.con || [])].slice(0,3);
   const conclusion = positive.length && negative.length ? '证据有分歧，不能把改善直接外推。' : !positive.length ? '支持增长延续的证据不足。' : '已有支持证据，仍需下一期验证。';
-  return {positive,negative,limits,conclusion,next,sources,performance:history,expectations:long?.expectations};
+  return {positive,negative,limits,conclusion,next,sources,performance:history,expectations:long?.expectations,plans:long?.plans};
 }
 
 function hearingReading(hearing) {
@@ -205,7 +234,7 @@ function hearingReading(hearing) {
   return `<details><summary>正方、反方与复核 · ${esc(hearing.conclusion)}</summary>
     ${list('支持经营改善',hearing.positive)}${list('反对直接外推',hearing.negative)}${list('证据边界',hearing.limits)}
     <p>复核顺序：先查口径与缺失，再查同业、现金与利润是否相互印证。跨期快照不当作原始披露，方法数量不当作独立证据数量。</p>
-    ${hearing.performance?.first ? `<p>${esc(capitalSummary(hearing.performance))}</p>` : ''}${expectationReading(hearing.expectations)}</details>`;
+    ${hearing.performance?.first ? `<p>${esc(capitalSummary(hearing.performance))}</p>` : ''}${expectationReading(hearing.expectations)}</details>${managementRecord(hearing.plans)}`;
 }
 
 function capitalSummary(performance) {

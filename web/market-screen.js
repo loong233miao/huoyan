@@ -420,7 +420,7 @@ function annualReading(data) {
     const plans = report.plans.map(plan => `<div class="ms-idea"><b>${esc(plan.year)} · ${esc(plan.category)}</b><p>${esc(plan.text)}</p>${operatingPage(report.url,plan.page,'计划')}
       ${Number.isFinite(plan.actual) ? `<p>营业收入目标${plan.strict ? '超过' : ''} ${screenAmount(plan.target)}，实际 ${screenAmount(plan.actual)}，差额 ${screenAmount(plan.gap)}，${plan.met ? '达到' : '未达到'}。需复核合并范围变化。</p>${operatingPage(plan.actual_url,plan.actual_page,'实际')}` : '<p>暂无可自动核对的同口径结果。</p>'}</div>`);
     return `<details><summary>${esc(report.year)} 年报 · ${report.leads.length} 类核查线索，${plans.length} 条经营计划</summary>
-      <p>扫描 ${report.scanned}/${report.total} 页，${report.readable} 页有至少 30 字符。仅检索文字层，未命中不代表不存在。</p>${ratios}${plans.join('')}
+      <p>扫描 ${report.scanned}/${report.total} 页，${report.readable} 页有至少 30 字符。仅检索文字层，未命中不代表不存在。</p>${ratios}${(report.amounts || []).map(item=>`<p>${esc(noteAmountText(item))} ${operatingPage(report.url,item.page)}</p>`).join('')}${plans.join('')}
       ${report.leads.map(item => `<details><summary>${esc(item.label)} · ${esc(item.key)}</summary><p>…${esc(item.text)}…</p><p>${esc(item.check)}</p>${operatingPage(report.url,item.page)}</details>`).join('')}${marketLink(report.url)}</details>`;
   }).join('');
 }

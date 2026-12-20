@@ -5,8 +5,11 @@ import re
 from datetime import date, datetime
 from urllib.parse import urlencode
 
+from app.annual_comparison import eligible
+from app.annual_evidence import management_plans, reported_sales, settle_plans
 from app.market import CHINA, MarketUnavailable, annual_title, belongs, disclosure_row, payload
 from app.market_facts import BASE
+from app.operations import public_pages, verified_year
 from app.product_review import filing_context
 
 
@@ -204,6 +207,31 @@ def capital_events(market, anchor, first):
     return [item for item in events if 'year' in item], [item for item in events if 'year' not in item][:24], partial
 
 
+def plan_history(anchor, reports, last, limit=5):
+    result = []
+    for year in range(last, last-limit, -1):
+        candidates = [doc for doc in reports if doc['year'] == year and doc['date'] <= anchor['date']]
+        record = dict(year=year, plans=[])
+        result.append(record)
+        if len(candidates) != 1 or not eligible(candidates[0],year):
+            record['issue'] = '年报缺失、版本不唯一或非原期披露'
+            continue
+        doc = candidates[0]
+        record.update(date=doc['date'],url=doc['url'])
+        try:
+            pages, _ = public_pages(doc['url'],doc['id'],130)
+        except MarketUnavailable:
+            record['issue'] = '原件读取失败'
+            continue
+        if not verified_year(pages,doc | dict(name=anchor['name'],board=anchor['board'])):
+            record['issue'] = '主体或年度未确认'
+            continue
+        record.update(plans=management_plans(pages,year),sales=reported_sales(pages,year))
+        if len(result) > 1 and not result[-2].get('issue'):
+            settle_plans(record,result[-2])
+    return result
+
+
 def long_review(catalog, market, code, period):
     docs = filing_context(catalog,code,period)
     anchor = docs[max(docs)]
@@ -222,6 +250,7 @@ def long_review(catalog, market, code, period):
     if partial:
         result['issues'].append('公告检索有分页或来源缺口，只列最近命中项')
     result['reports'] = reports
+    result['plans'] = plan_history(anchor,reports,last)
     try:
         dividends = query_rows('RPT_SHAREBONUS_DET',code,['ORG_CODE','REPORT_DATE','EX_DIVIDEND_DATE','ASSIGN_PROGRESS','IMPL_PLAN_PROFILE'],first,last)
         for item in dividends:

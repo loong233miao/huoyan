@@ -1,11 +1,41 @@
 import unittest
 from unittest.mock import patch
 
-from app.long_review import FIELDS, expectations, long_checks, performance, statements
+from app.annual_evidence import management_plans, settle_plans
+from app.long_review import FIELDS, expectations, long_checks, performance, plan_history, statements
 from app.market import MarketUnavailable
 
 
 class LongReviewTests(unittest.TestCase):
+    def test_repeated_target_preserves_evidence_and_strict_threshold(self):
+        plans = management_plans(['公司2025年计划实现营业收入超过2.01万亿元。',
+                                  '公司2025年力争实现营业收入超过20100亿元。'], 2024)
+        self.assertEqual(len(plans), 1)
+        self.assertEqual(plans[0]['other_pages'], [2])
+        self.assertEqual(plans[0]['target'], 2010000000000)
+        prior = dict(plans=plans, date='2025-03-23', year=2024)
+        actual = dict(year=2025, date='2026-03-25', url='pdf', sales=dict(page=11, value=2010000000000))
+        settle_plans(prior, actual)
+        self.assertFalse(plans[0]['met'])
+        conflicting = management_plans(['公司2025年计划实现营业收入超过100亿元。公司2025年计划实现营业收入不低于100亿元。'], 2024)
+        self.assertEqual(len(conflicting), 2)
+        settle_plans(prior | dict(plans=conflicting), actual)
+        self.assertTrue(all('met' not in plan for plan in conflicting))
+
+    def test_plans_never_cross_a_gap_or_duplicate_version(self):
+        anchor = dict(date='2026-04-30',name='示例',board='sh')
+        reports = [dict(year=year,date=f'{year+1}-04-20',title='年度报告',url='pdf',id=str(year),disclosed_code='600001')
+                   for year in (2025,2024,2022)]
+        def read(url,document,limit):
+            year = int(document)
+            return [f'公司代码：600001 {year}年度报告', f'公司{year+1}年计划实现营业收入100亿元。',
+                    f'单位：万元 {year}年 {year-1}年\n营业收入 900000 700000'],3
+        with patch('app.long_review.public_pages',side_effect=read):
+            records = plan_history(anchor,reports,2025)
+            self.assertFalse(records[1]['plans'][0]['met'])
+            self.assertNotIn('actual',records[3]['plans'][0])
+            self.assertIn('issue',plan_history(anchor,reports+[reports[1]],2025)[1])
+
     def test_require_identity_date_and_balance(self):
         anchor = dict(code='000001', org='org', date='2026-04-10', kind='annual', year=2025)
         rows = {}

@@ -1,9 +1,11 @@
 """Bounded annual-report evidence with separate dates for plans and outcomes."""
 
 import re
+from decimal import Decimal
 
 from app.annual_comparison import AMOUNT, RESTATED, UNITS, Incomparable, annual_pairs, replay
 from app.market import MarketUnavailable
+from app.note_amounts import note_amounts
 from app.operations import compact, public_pages, verified_year
 from app.product_review import filing_context
 
@@ -24,7 +26,7 @@ RATIOS = {
     '拨备覆盖率': '拨备覆盖率', '核心一级资本充足率': '核心一级资本充足率', '成本收入比': '成本收入比',
     '普通股加权 ROE': '归属于本行普通股股东的加权平均净资产收益率',
 }
-SCALES = {'万亿元': 1e12, '亿元': 1e8, '万元': 1e4}
+SCALES = {'万亿元': 10**12, '亿元': 10**8, '万元': 10**4}
 
 
 def note_leads(pages):
@@ -73,6 +75,7 @@ def bank_ratios(pages, year):
 
 def management_plans(pages, year):
     candidates = []
+    targets = {}
     for number, page in enumerate(pages[:130], 1):
         for sentence in re.split('[。！？]', compact(page)):
             match = re.search(rf'(?:公司|本集团)?{year+1}年(?:度)?[，,]?(?:本公司|公司|本集团)?(?:工作计划|经营计划|计划|力争|经营目标|预计实现)', sentence)
@@ -89,9 +92,16 @@ def management_plans(pages, year):
                 prefix = excerpt[match.end()-match.start():hit.start()]
                 scope = re.fullmatch(r'[：:，,]?(?:公司|本集团)?(?:实现|完成|达到)?(?:新签合同额(?:超过|不低于)?' + AMOUNT + r'(?:万亿元|亿元|万元)[、，,])?(?:合并口径|合并)?', prefix)
                 if scope and hit[1] != '约' and category == '经营目标':
-                    target = float(hit[2].replace(',', '')) * SCALES[hit[3]]
+                    target = float(Decimal(hit[2].replace(',', '')) * SCALES[hit[3]])
                     if 0 < target < 1e16:
                         entry.update(target=target, strict=hit[1] == '超过')
+                        key = (target, entry['strict'])
+                        if key in targets:
+                            original = targets[key]
+                            if number != original['page'] and number not in original.get('other_pages', []):
+                                original.setdefault('other_pages', []).append(number)
+                            continue
+                        targets[key] = entry
             candidates.append(entry)
     return sorted(candidates, key=lambda item: 'target' not in item)[:4]
 
@@ -106,7 +116,7 @@ def reported_sales(pages, year):
             units = re.findall(r'(?:单位[：:]?|人民币)(百万元|万元|千元|元)', header)
             unit = match[1] or (units[-1] if units else None)
             if unit:
-                value = float(match[2].replace(',', '')) * UNITS[unit]
+                value = float(Decimal(match[2].replace(',', '')) * UNITS[unit])
                 found[value] = dict(value=value, page=number)
     return next(iter(found.values())) if len(found) == 1 else None
 
@@ -146,6 +156,7 @@ def annual_evidence(catalog, code, period):
         if '银行' in (filing['industry'] or ''):
             report['ratios'] = bank_ratios(pages, filing['year'])
         if industrial and filing['industry'] == anchor['industry']:
+            report['amounts'] = note_amounts(pages,filing.get('inventory'))
             try:
                 report['pairs'], report['pair_page'] = annual_pairs(pages, filing['year'])
                 report['adjusted'] = bool(RESTATED.search(compact(pages[report['pair_page'] - 1])))
