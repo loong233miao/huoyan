@@ -113,6 +113,101 @@ function expectationReading(snapshot) {
   return `<p><b>最新机构预期 · 独立于历史判断</b>　${estimates}</p><small>东方财富 RPT_WEB_RESPREDICT · 查询日 ${esc(snapshot.observed)}。评级机构数 ${esc(snapshot.ratings ?? '未知')}，不代表各年预测样本数。没有历史快照时间，不能用来判断过去是否超预期或与扣非总额直接比较。</small>`;
 }
 
+function researchHearing(context,tests,questions) {
+  const {row,review,comparison,capacity,plan,basis} = context;
+  const long = context['long-review'];
+  const history = long?.performance;
+  const recent = long?.rows.at(-1);
+  const alerts = long?.checks.filter(item=>item.year === recent?.year) || [];
+  const annual = context['annual-evidence']?.reports?.[0];
+  const groups = comparison?.groups || [];
+  const drivers = groups.filter(item=>item.count>=3 && Number.isFinite(item.median));
+  const chain = drivers.map(item=>`${item.side}${item.industry} ${item.count} 家，单季增速中位数 ${screenPct(item.median)}，${item.growing} 家增收`).join('；');
+  const downstream = drivers.filter(item=>item.side === '下游');
+  const pressure = Number.isFinite(row.rates.inventory) && Number.isFinite(row.rates.revenue) ? row.rates.inventory-row.rates.revenue : null;
+  const opposing = [];
+  const support = [];
+  const limits = [];
+  const sources = [];
+  const add = (name,evidence,challenge,source) => {
+    const view = tests.find(item=>item.name === name);
+    if (view) {
+      view.evidence += ` ${evidence}`;
+      view.challenge += ` ${challenge}`;
+      view.source = source;
+    } else tests.push({name,title:'长期经营反证',direction:0,evidence,challenge,source});
+  };
+  if (history?.count >= 3 && Number.isFinite(history.free)) {
+    const cash = `${history.first}–${history.last} 有 ${history.positive}/${history.count} 年购建后现金为正，去掉最好一年后合计 ${screenAmount(history.excluding_best)}。`;
+    add('巴菲特',cash,'扣购建后的现金还不是可分配给股东的钱。区分扩产和维持投入，再看现金是否依赖单年。','股东盈余检验 · 伯克希尔 1986 年股东信；这里采用购建后现金作为代理');
+    (history.excluding_best > 0 ? support : opposing).push(cash);
+    if (Number.isFinite(history.incremental)) {
+      const efficiency = `留存余额每增加 1 元，末年相较首年扣非变动 ${history.incremental.toFixed(3)} 元。`;
+      add('段永平',efficiency,'把新增盈利与并表、新增股本、补贴分开；若扣非增长而每股盈利下滑，重新检查稀释。','再投资与机会成本 · 火眼留存余额代理，不是年化回报');
+      if (history.incremental <= 0) opposing.push(efficiency);
+      questions.push({title:'现金充裕能否证明资本配置有效？',first:`巴菲特｜${cash}`,second:`段永平｜${efficiency}`,action:'对照实施分配、并购和股数变化。现金积累与再投资效率是两个问题，不能互相代替。'});
+    }
+  } else if (row.industrial) limits.push('连续三年以上的购建后现金未确认');
+  if (alerts.length) {
+    const flags = alerts.map(item=>item.title).join('；');
+    const distinct = new Set(alerts.map(item=>item.group)).size;
+    const text = `${recent.year} 年有 ${distinct} 类异常：${flags}。`;
+    opposing.push(text);
+    add('查理·芒格',text,alerts.map(item=>item.check).join(''),'逆向检验 · 东方财富年度合并三表，不据此认定舞弊');
+    for (const alert of alerts) {
+      const topic = {资金:'资金可用性',周转:alert.title.includes('存货')?'资产减值':'收入确认与回款',收现:'收入确认与回款',付款:'现金流与供应商融资',研发:'利润与费用跨期',扩产:'资产减值',并购:'资产减值'}[alert.group];
+      const lead = annual?.year === recent.year && annual.leads.find(item=>item.label===topic);
+      if (lead) sources.push({text:`${alert.title}：${alert.evidence} 附注线索「${lead.key}」，需核实是否同一事项。`,url:annual.url,page:lead.page});
+    }
+  }
+  if (chain) {
+    add('霍华德·马克斯',chain+'。','若下游增收家数不足半数而供给扩张，先推演降价；行业映射不是实际客户名单。','二阶思维 · 《投资最重要的事》；同行数据仅作背景');
+    if (downstream.length && Number.isFinite(row.yoy.revenue)) {
+      const divergence = downstream.every(item=>item.median <= 0) && row.yoy.revenue > 0;
+      if (divergence) opposing.push('公司增收，但所映射下游行业增速中位数均非正；终端需求还需验证。');
+      questions.push({title:'如果终端并未复苏，本季增收还有什么解释？',first:`林奇｜本季收入同比 ${screenPct(row.yoy.revenue)}。`,second:`马克斯｜${chain}。`,action:divergence ? '分开检验提价、补库存与份额转移。下一季若应收和库存继续快于收入，先否定回款同步改善。' : '行业收入含量价和结构变化。用下一期同品销量、均价与渠道库存区分真实动销和补库。'});
+    }
+  } else limits.push('上下游样本未可靠映射');
+  if (capacity?.status === 'matched' && pressure > 0 && capacity.delta < 0) opposing.push(`大类利用率下行，存货增速比累计收入快 ${screenGap(pressure)}，先核实新增产能和价格压力。`);
+  const streak = long?.rows.filter(item=>Number.isFinite(item.eps) && Number.isFinite(item.profit)) || [];
+  if (streak.length >= 2 && streak.at(-1).year === recent.year && streak.at(-2).year === recent.year-1) {
+    const prior = streak.at(-2);
+    const text = `${recent.year} 归母变动 ${screenAmount(recent.profit-prior.profit)}，基本 EPS 从 ${prior.eps.toFixed(3)} 到 ${recent.eps.toFixed(3)} 元。`;
+    add('彼得·林奇',text,'每股收益和总利润不同向时，核实送转、增发和股本加权口径。','增长质量 · 《彼得·林奇的成功投资》；报告年度每股口径');
+    if (recent.profit>prior.profit && recent.eps<=prior.eps) opposing.push('归母利润增加而每股收益未增加，警惕增长被稀释。');
+  }
+  if (recent && !recent.reason && [recent.inventory,recent.receivables,recent.core].every(Number.isFinite) && recent.inventory+recent.receivables>0 && recent.core>0) {
+    const ratio = recent.core/(recent.inventory+recent.receivables)*100;
+    add('格雷厄姆',`以 ${recent.year} 年末应收和存货为暴露，按一比一冲减全年扣非的盈亏平衡损失率为 ${screenPct(ratio)}。`,'忽略税盾、回收和少数股东。若比率高于 100%，即使两项全部损失也不足以单独抹去该年扣非。','安全边际 · 《聪明的投资者》第 20 章；压力算式为火眼假设');
+  }
+  if (recent?.revised) limits.push('长期三表含所选披露日之后的更新，不能作为当时的预测依据');
+  if (long?.issues.length) limits.push(...long.issues);
+  if (!annual || annual.status!=='read') limits.push('年报附注尚未核对');
+  if (!row.industrial && /银行/.test(row.industry)) {
+    for (const item of annual?.ratios || []) {
+      if (!['净息差','信用成本','不良贷款率','拨备覆盖率'].includes(item.label)) continue;
+      const good = ['净息差','拨备覆盖率'].includes(item.label) ? item.delta>0 : item.delta<0;
+      if (item.delta) (good ? support : opposing).push(`${annual.year} 年${item.label}同比 ${screenGap(item.delta)}。`);
+    }
+  }
+  const target = plan?.targets[0] || (!plan && plan !== null && basis ? quarterScenario(row,basis,0,0)?.targets[0] : null);
+  const levels = target ? [['revenue','营收'],['core','扣非'],['cash','经营现金']].filter(([key])=>Number.isFinite(target[key])).map(([key,label])=>`${label} ${screenAmount(target[key])}`).join('、') : '';
+  const next = levels ? `${target.period} 查单季${levels}。任一低于门槛，重新核对当前假设；未设情景时用上年同季。` : '缺完整、有效的季度假设或可比基数，不设数字门槛。';
+  const positive = [...support,...(review.pro || [])].slice(0,3);
+  const negative = [...opposing,...review.risks.map(item=>item.title),...(review.con || [])].slice(0,3);
+  const conclusion = positive.length && negative.length ? '证据有分歧，不能把改善直接外推。' : !positive.length ? '支持增长延续的证据不足。' : '已有支持证据，仍需下一期验证。';
+  return {positive,negative,limits,conclusion,next,sources,performance:history,expectations:long?.expectations};
+}
+
+function hearingReading(hearing) {
+  if (!hearing) return '';
+  const list = (title,items) => `<p><b>${title}</b>　${esc(items.join('；') || '暂无可核依据。')}</p>`;
+  return `<details><summary>正方、反方与复核 · ${esc(hearing.conclusion)}</summary>
+    ${list('支持经营改善',hearing.positive)}${list('反对直接外推',hearing.negative)}${list('证据边界',hearing.limits)}
+    <p>复核顺序：先查口径与缺失，再查同业、现金与利润是否相互印证。跨期快照不当作原始披露，方法数量不当作独立证据数量。</p>
+    ${hearing.performance?.first ? `<p>${esc(capitalSummary(hearing.performance))}</p>` : ''}${expectationReading(hearing.expectations)}</details>`;
+}
+
 function capitalSummary(performance) {
   if (!performance?.first) return '缺连续两年同主体三表，不判断长期投入回报。';
   const text = [`${performance.first}–${performance.last}，连续 ${performance.count} 年。`];

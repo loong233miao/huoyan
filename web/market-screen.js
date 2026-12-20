@@ -376,7 +376,7 @@ function evidenceDebate(context) {
 function refreshEvidenceDebate(context) {
   const node = $('#ms-evidence-debate');
   if (!node || context !== activeMarketReview) return;
-  const labels = {operations:'巨潮', capacity:'行业产能', products:'产品分项', forensics:'排雷', 'annual-evidence':'年报'};
+  const labels = {operations:'巨潮', capacity:'行业产能', products:'产品分项', forensics:'排雷', 'annual-evidence':'年报','long-review':'长期记录'};
   const status = Object.entries(labels).filter(([key]) => !['capacity','forensics'].includes(key) || context.row.industrial)
     .map(([key, label]) => `${label}：${context.evidenceStatus[key] || '未查'}`).join(' · ');
   node.innerHTML = `<p class="subtle">${esc(status)}</p>${evidenceDebate(context)}`;
@@ -511,6 +511,8 @@ function researchNote(context) {
   if (signed) anchors.push({text:`累计新签合同 ${screenAmount(signed.contracts.amount)}，同比 ${screenPct(signed.contracts.growth)}，不代表已实现收入。`,url:signed.url,page:signed.contracts.page});
   const path = businessPath(context);
   const questions = matchedQuestions(context,top,signed);
+  const hearing = researchHearing(context,tests,questions);
+  anchors.push(...hearing.sources);
   const conflict = questions[0]?.action || '尚无同一问题的双向检验依据，不把不同指标的判断当成冲突。';
   const annual = context['annual-evidence']?.reports || [];
   const promises = annual.flatMap(report => report.plans.map(plan => ({...plan,url:report.url})));
@@ -529,9 +531,9 @@ function researchNote(context) {
   const valuation = context.plan?.valuation;
   const cross = context.crossValue?.cases.map(item => `${item.name} ${screenAmount(item.value*1e8)}，${item.fragile ? '终值占比过高，不判安全边际' : `安全边际 ${screenPct(item.gap)}`}`).join('；');
   const price = [valuation ? `倒推首年需扣非 ${screenAmount(valuation.required)}，对应年复合要求 ${screenPct(valuation.annual)}。` : '',cross,operatingExpectations(context)].filter(Boolean).join(' ') || '尚无有效市值假设，不能判断当前价格是否透支。';
-  const summary = [['靠什么赚钱',intro],['增长质量',growth],['优势能持续吗',moatCheck],['利润变量',`${path.name} · ${path.driver}（${path.basis}）`],['价格隐含什么',price],['如何推翻判断',path.check]];
+  const summary = [['靠什么赚钱',intro],['增长质量',growth],['利润变量',`${path.name} · ${path.driver}（${path.basis}）`],['优势能持续吗',moatCheck],['价格与预期差',price],['最值得反查',hearing.negative[0] || path.check],['下一季如何改判',hearing.next]];
   return {intro,model:path.driver,conflict,tests,clues:anchors,productUrl:products?.url,questions,coverage,summary,scenarios:caseScenarios(context),crossValue:context.crossValue,
-    notes:risksToCheck.map(item => ({...item,url:annual[0].url})),promises,replay};
+    notes:risksToCheck.map(item => ({...item,url:annual[0].url})),promises,replay,hearing};
 }
 
 function researchReading(note) {
@@ -545,10 +547,10 @@ function researchReading(note) {
   const parameters = inputs ? `<p>估值假设：折现率 ${screenPct(inputs.discount)}，永续增速 ${screenPct(inputs.terminal)}，比较市值 ${screenAmount(Number.isFinite(inputs.marketValue) ? inputs.marketValue*1e8 : null)}。${Number.isFinite(inputs.cash) ? `基准股权自由现金流 ${screenAmount(inputs.cash*1e8)}，前五年增速 ${screenPct(inputs.growth)}。` : ''}${Number.isFinite(inputs.book) ? `普通股净资产 ${screenAmount(inputs.book*1e8)}，ROE ${screenPct(inputs.roe)}。` : ''}${Number.isFinite(inputs.multiple) ? `中枢倍数 ${esc(inputs.multiple)}。` : ''}</p>` : '';
   return `<section class="ms-verdict"><h3>一页研究判断</h3>${summary}
     ${note.coverage ? `<details><summary>研究覆盖与缺口</summary><dl>${note.coverage.map(([label,status,limit])=>`<dt>${esc(label)} · ${esc(status)}</dt><dd>${esc(limit)}</dd>`).join('')}</dl>${parameters}${marketLink(note.productUrl,'分项所属报告')}${clues}${notes}${promises}</details>` : clues}
-    ${growthReplay(note.replay)}${caseScenarioTable(note.scenarios)}<details><summary>同一问题的交叉检验 · ${note.questions?.length || 0} 项</summary>${questions || `<p>${esc(note.conflict)}</p>`}</details>
+    ${hearingReading(note.hearing)}${growthReplay(note.replay)}${caseScenarioTable(note.scenarios)}<details><summary>同一问题的交叉检验 · ${note.questions?.length || 0} 项</summary>${questions || `<p>${esc(note.conflict)}</p>`}</details>
     <details><summary>看大师怎么说 · ${note.tests.length} 个可用视角</summary>
     <small>用公开方法检验经营改善假设，视角共享财报数据，不是独立信源或本人发言，不按票数决策。</small>
-    ${note.tests.map(item => `<div class="ms-idea"><b>${esc(item.name)} · ${esc(item.title)} · ${direction(item.direction)}</b><p>${esc(item.evidence)}</p><p>${esc(item.challenge)}</p></div>`).join('')}</details></section>`;
+    ${note.tests.map(item => `<div class="ms-idea"><b>${esc(item.name)} · ${esc(item.title)} · ${direction(item.direction)}</b><p>${esc(item.evidence)}</p><p>${esc(item.challenge)}</p>${item.source ? `<small>${esc(item.source)}</small>` : ''}</div>`).join('')}</details></section>`;
 }
 
 function refreshResearchNote(context) {
