@@ -32,4 +32,16 @@ assert.match(run('growthReplay(sample)'), /只看营收方向相符，三项联�
 assert.match(run('growthReplay({...sample,actual:false})'), /只看营收误报增长/);
 assert.match(run('growthReplay({reason:"存在重述"})'), /复盘未执行：存在重述/);
 assert.equal(run('growthReplay(null)'), '');
+context.basis = Array.from({length:4},(_,index)=>({period:`2026Q${index+1}`,base_period:`2025Q${index+1}`,industry:'化学制品',base:{revenue:100,core:10,cash:15,capex:9}}));
+context.drivers = {share:50,gross:20,volume:0,price:10,cost:0,pass:80,working:20,investment:0,pe:10,shares:10,nonrecurring:1};
+assert.equal(run('operatingPlan(row,basis,drivers).linked.totals.core'),56);
+assert.equal(run('operatingPlan(row,basis,drivers).linked.totals.free'),36);
+assert.equal(run('operatingPlan(row,basis,drivers).linked.value'),560);
+assert.equal(run('operatingPlan(row,basis,drivers).linked.balance.residual'),0);
+assert.match(run('operatingExpectations({plan:{...operatingPlan(row,basis,drivers),valuation:{required:72}},"long-review":{expectations:{estimates:[{year:2026,eps:2}]}}})'),/最新机构快照 2.000 元.*需变化 20.00%/);
+assert.equal(run('operatingPlan(row,basis,{...drivers,pass:101})'),null);
+assert.equal(run('operatingPlan(row,basis.slice(1),drivers)'),null);
+assert.equal(run('operatingPlan(row,basis.map(item=>({...item,period:"2026Q3"})),drivers).linked.eps'),null);
+assert.match(run('operatingReading(operatingPlan(row,basis,drivers))'),/九格压力测试/);
+assert.match(run('valuationGrid({cash:10,growth:0,discount:10,terminal:2},false)'),/折现率与永续增长敏感性/);
 console.log('Business evidence, scenarios and valuation: PASS');

@@ -184,6 +184,115 @@ function stableAssumptions(discount,terminal) {
   return Number.isFinite(discount) && Number.isFinite(terminal) && discount <= 80 && terminal >= 0 && terminal <= 5 && discount-terminal >= 2;
 }
 
+function operatingInputs() {
+  const field = (name,label,value=0) => `<label>${label}<input name="${name}" type="number" step="any" value="${value}"></label>`;
+  return `<details><summary>量价成本联动 · 从经营变化推到四季与估值</summary>
+    <p>勾选后替代上方统一增速和利润率。对每个同季基数，按假设业务收入占比调整销量、均价与单位成本，其他业务不变。下方比例由你核实，不把产品累计金额当作季度数据。</p>
+    <label><input type="checkbox" name="linked"> 使用经营联动情景</label><button type="button" class="btn" data-action="use-business-base">从已核平的全年分项代入占比与毛利率</button><p id="ms-linked-basis"></p>
+    <div class="ms-cost">${field('share','受影响业务收入占比（%）','')}${field('gross','该业务基期毛利率（%）','')}${field('volume','销量变化（%）')}${field('price','售价变化（%）')}${field('cost','单位成本变化（%）')}${field('pass','毛利增量转为扣非的比例（%）','')}${field('working','新增营运资金 / 收入增量（%）')}${field('investment','四季额外购建付现（亿元）')}${field('pe','情景扣非倍数（可选）','')}${field('shares','假设加权股数（亿股，可选）','')}${field('nonrecurring','四季归母减扣非（亿元，可选）','')}</div>
+    <small>按收入增量估算营运资金变化，假设其余非现金调整及少数股东损益不变。购建支出平均落在四季。不假设新增借款和分红，负现金余量不代表必然违约。与机构预测对照须为完整日历年且填写股数、非经常性差额。</small></details>`;
+}
+
+function adoptOperatingBase(context,panel) {
+  const {products,row} = context;
+  const product = mainBusiness(products);
+  const info = panel.querySelector('#ms-linked-basis');
+  if (!product || !row.period.endsWith('Q4') || products.period !== row.period || !products.complete ||
+      !Number.isFinite(products.gap) || Math.abs(products.gap) >= 1 || !Number.isFinite(product.margin) ||
+      !(product.share > 0 && product.share <= 100) || Math.abs(products.revenue-row.ttm.revenue) >= 1 || !Number.isFinite(products.revenue)) {
+    info.textContent = '未取得同一完整年度、分项合计与近四季收入核平的主营数据。季度或口径不一致时请手填假设。';
+    return;
+  }
+  panel.querySelector('[name=share]').value = product.share;
+  panel.querySelector('[name=gross]').value = product.margin;
+  panel.querySelector('[name=linked]').checked = true;
+  context.adopted = {period:products.period,name:product.name,share:product.share,gross:product.margin};
+  info.textContent = `${products.period} 最大分项「${product.name}」。将全年业务结构假设用于每一季，不表示实际季度构成。`;
+  updateQuarterPlan();
+}
+
+function operatingPlan(row,basis,inputs) {
+  const {share,gross,volume,price,cost,pass,working,investment,pe,shares,nonrecurring} = inputs;
+  const within = (value,min,max) => Number.isFinite(value) && value >= min && value <= max;
+  if (!row.industrial || !within(share,.01,100) || !within(gross,-100,100) || !within(pass,0,100) ||
+      !within(working,0,100) || !within(investment,0,1e6) || ![volume,price,cost].every(value=>within(value,-99.99,300)) ||
+      (Number.isFinite(pe) && !within(pe,.01,200)) || (Number.isFinite(shares) && !within(shares,.0001,1e6)) ||
+      (Number.isFinite(nonrecurring) && !within(nonrecurring,-1e6,1e6))) return null;
+  const growth = share*((1+volume/100)*(1+price/100)-1);
+  const plan = quarterScenario(row,basis,growth,0);
+  if (!plan || plan.targets.some((target,index)=>!Number.isFinite(target.core) || !Number.isFinite(basis[index].base.cash) || !(basis[index].base.capex >= 0 && Number.isFinite(basis[index].base.capex)))) return null;
+  plan.targets.forEach((target,index) => {
+    const base = basis[index].base;
+    const salesDelta = target.revenue-base.revenue;
+    const costsDelta = base.revenue*share/100*(1-gross/100)*((1+volume/100)*(1+cost/100)-1);
+    target.grossChange = salesDelta-costsDelta;
+    target.working = salesDelta*working/100;
+    target.core = base.core+target.grossChange*pass/100;
+    target.cash = base.cash+target.core-base.core-target.working;
+    target.capex = base.capex+investment*1e8/4;
+    target.free = target.cash-target.capex;
+  });
+  const totals = Object.fromEntries(['revenue','grossChange','core','working','cash','capex','free'].map(key=>[key,plan.targets.reduce((sum,item)=>sum+item[key],0)]));
+  const baseTotal = key => basis.reduce((sum,item)=>sum+item.base[key],0);
+  const earnings = totals.core-baseTotal('core');
+  const fixed = investment*1e8;
+  const cash = totals.free-baseTotal('cash')+baseTotal('capex');
+  const balance = {cash,working:totals.working,fixed,earnings,residual:cash+totals.working+fixed-earnings};
+  if (Math.abs(balance.residual) > 1 || !Object.values(balance).every(Number.isFinite)) return null;
+  const first = plan.targets[0].period;
+  const calendar = /^20\d\dQ1$/.test(first) && plan.targets.every((item,index)=>item.period === `${first.slice(0,4)}Q${index+1}`);
+  const eps = calendar && shares > 0 && Number.isFinite(nonrecurring) ? (totals.core/1e8+nonrecurring)/shares : null;
+  plan.linked = {inputs,totals,balance,eps,year:calendar ? Number(first.slice(0,4)) : null,value:pe > 0 && totals.core > 0 ? totals.core*pe : null};
+  return plan;
+}
+
+function operatingReading(plan) {
+  if (!plan?.linked) return '';
+  const {inputs,totals,eps,year,value,balance,source} = plan.linked;
+  const matrix = [-5,0,5].map(priceShift=>[screenPct(inputs.price+priceShift),...[-5,0,5].map(costShift=>{
+    if (inputs.price+priceShift <= -100 || inputs.cost+costShift <= -100) return '—';
+    const baseSales = totals.revenue/(1+plan.growth/100);
+    const impact = baseSales*(inputs.share/100)*(1+inputs.volume/100)*(priceShift-costShift*(1-inputs.gross/100))/100;
+    return screenAmount(totals.core+impact*inputs.pass/100);
+  })]);
+  return `<p>${source ? `${esc(source.period)} 全年「${esc(source.name)}」结构外推。` : '手填业务假设。'}业务占比 ${screenPct(inputs.share)}，基期毛利率 ${screenPct(inputs.gross)}，销量 ${screenPct(inputs.volume)}、售价 ${screenPct(inputs.price)}、单位成本 ${screenPct(inputs.cost)}。毛利传导 ${screenPct(inputs.pass)}，营运资金比例 ${screenPct(inputs.working)}，额外购建 ${screenAmount(inputs.investment*1e8)}。</p>
+    ${screenTable(['目标季','毛利变化','营运资金增量','购建付现','购建后现金'],plan.targets.map(item=>[esc(item.period),...[item.grossChange,item.working,item.capex,item.free].map(screenAmount)]))}
+    <p>毛利变化 ${screenAmount(totals.grossChange)} → 扣非 ${screenAmount(totals.core)} → 经营现金 ${screenAmount(totals.cash)} → 购建后现金 ${screenAmount(totals.free)}。${value ? `按 ${esc(inputs.pe)} 倍扣非测算股权价值 ${screenAmount(value)}。` : '未填倍数或扣非非正，不估值。'}${Number.isFinite(eps) ? `按 ${esc(inputs.shares)} 亿股、非经常性差额 ${screenAmount(inputs.nonrecurring*1e8)}，${esc(year)} 年归母 EPS ${eps.toFixed(3)} 元。` : ''}</p>
+    ${balance ? `<details><summary>增量三表勾稽 · 残差 ${screenAmount(balance.residual)}</summary><p>相对同季不变基准，货币资金变化 ${screenAmount(balance.cash)} + 非现金营运资金变化 ${screenAmount(balance.working)} + 新增固定投入 ${screenAmount(balance.fixed)} = 留存收益变化 ${screenAmount(balance.earnings)}。假设利润增量全部留存、负债和折旧不变，仅核对情景增量，不是完整资产负债表。</p></details>` : ''}
+    <details><summary>九格压力测试 · 四季扣非</summary>${screenTable(['售价变化 / 单位成本变化',...[-5,0,5].map(shift=>screenPct(inputs.cost+shift))],matrix)}<small>在输入值上下各变动 5 个百分点；其余条件不变。</small></details>`;
+}
+
+function operatingExpectations(context) {
+  const scenario = context.plan?.linked;
+  if (!scenario) return '';
+  const {totals,value,eps,year,inputs} = scenario;
+  const estimate = context['long-review']?.expectations?.estimates.find(item=>item.year === year);
+  const parts = [`四季情景扣非 ${screenAmount(totals.core)}，购建后现金 ${screenAmount(totals.free)}。`];
+  if (value) parts.push(`按 ${inputs.pe} 倍扣非测算股权价值 ${screenAmount(value)}。`);
+  if (Number.isFinite(eps) && estimate) parts.push(`${year} 年情景 EPS ${eps.toFixed(3)} 元，最新机构快照 ${estimate.eps.toFixed(3)} 元，相差 ${(eps-estimate.eps).toFixed(3)} 元。不是历史一致预期。`);
+  const required = context.plan.valuation?.required;
+  if (Number.isFinite(required)) {
+    const gap = required-totals.core;
+    parts.push(`与倒推首年扣非门槛相比${gap>0 ? '还差' : '多出'} ${screenAmount(Math.abs(gap))}。`);
+    if (inputs.pass > 0) {
+      const base = totals.revenue/(1+context.plan.growth/100)*inputs.share/100*(1+inputs.volume/100);
+      const threshold = inputs.price+gap/(base*inputs.pass/100)*100;
+      if (Number.isFinite(threshold) && threshold > -100 && threshold <= 300) parts.push(`销量与成本假设不变时，该业务售价相对基期需变化 ${screenPct(threshold)} 才能达到门槛。`);
+    }
+  }
+  return parts.join('');
+}
+
+function valuationGrid(values,bank) {
+  const shifts = [-1,0,1];
+  const rows = shifts.map(rate=>[screenPct(values.discount+rate),...shifts.map(growth=>{
+    const sample = valuationCases({...values,discount:values.discount+rate,terminal:values.terminal+growth});
+    const model = sample.find(item=>item.name === (bank ? '稳定增长 PB–ROE' : '股权现金流折现'));
+    return model ? screenAmount(model.value*1e8) + (model.fragile ? ' *' : '') : '—';
+  })]);
+  return `<details><summary>折现率与永续增长敏感性</summary>${screenTable(['折现率 / 永续增速',...shifts.map(shift=>screenPct(values.terminal+shift))],rows)}<small>各上下 1 个百分点。* 终值占比过高；— 不满足试算条件。</small></details>`;
+}
+
 function valuationCases({cash,growth,discount,terminal,roe,book,market,multiple,normal}) {
   const valid = value => Number.isFinite(value) && value > 0;
   if (!stableAssumptions(discount,terminal)) return [];
@@ -232,5 +341,6 @@ function updateValuation(panel, context) {
   const cases = valuationCases({...values,market:values.marketValue,normal:normal?.core/1e8});
   context.crossValue = cases.length ? {values,cases} : null;
   panel.nextElementSibling.innerHTML = cases.length ? screenTable(['方法','假设价值','安全边际'],cases.map(item => [item.name,screenAmount(item.value*1e8),screenPct(item.gap)])) + cases.map(item => `<p>${esc(item.detail)}</p>`).join('') : '暂停估值：核对正数基数、永续增速（0–5%）和折现率（至少高 2 个百分点，不超过 80%）；ROE 需高于永续增速。';
+  if (cases.some(item=>item.name !== '历史中枢利润 × 倍数')) panel.nextElementSibling.innerHTML += valuationGrid(values,/银行/.test(context.row.industry));
   refreshResearchNote(context);
 }

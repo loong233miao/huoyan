@@ -493,6 +493,10 @@ function analysisConsent() {
 
 document.addEventListener('input', event => {
   if (event.target.matches('.rs-reverse input')) updateReverse(event.target);
+  if (event.target.matches('#ms-quarter-plan [name=share], #ms-quarter-plan [name=gross]') && activeMarketReview) {
+    delete activeMarketReview.adopted;
+    $('#ms-linked-basis').textContent = '已改为手填业务假设。';
+  }
   if (event.target.matches('#screen-detail .rs-reverse input, #ms-quarter-plan input')) updateQuarterPlan();
   if (event.target.matches('#ms-valuation input')) updateValuation(event.target.closest('#ms-valuation'), activeMarketReview);
   if (event.target.matches('.rs-gross input')) updateGross(event.target);
@@ -652,6 +656,7 @@ document.addEventListener("click", async event => {
     applyClosingValue(element);
     if (element.closest('#screen-detail')) updateQuarterPlan();
   }
+  else if (action === 'use-business-base') adoptOperatingBase(activeMarketReview,element.closest('#ms-quarter-plan'));
   else if (action === 'pin-review') {
     try { updateQuarterPlan(); pinMarketReview(activeMarketReview); modal.close(); setView('tracking'); }
     catch (error) { toast(error.message, true); }

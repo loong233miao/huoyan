@@ -504,7 +504,7 @@ function pinnedPanel() {
     const prior = item.history.filter(result => latest.get(result.period) !== result);
     const results = [...latest.values()].sort((left,right) => left.period.localeCompare(right.period));
     const record = item.plan ? `<details data-track="basis-${esc(item.id)}"><summary>保存时的生意判断与四季假设</summary>${researchReading(item.note)}
-      <p>假设营收同比 ${screenPct(item.plan.growth)}${item.plan.targets.some(target => target.core != null) ? `，扣非净利率变化 ${screenGap(item.plan.margin)}` : ''}。</p>
+      <p>假设营收同比 ${screenPct(item.plan.growth)}${item.plan.linked ? '，采用量价成本联动' : item.plan.targets.some(target => target.core != null) ? `，扣非净利率变化 ${screenGap(item.plan.margin)}` : ''}。</p>
       ${item.plan.valuation ? `<p>市值 ${esc(item.plan.valuation.assumptions[0])} 亿，期末 ${esc(item.plan.valuation.assumptions[1])} 倍，${esc(item.plan.valuation.assumptions[2])} 年，要求年化 ${screenPct(item.plan.valuation.assumptions[3])}，匀速首年需扣非 ${screenAmount(item.plan.valuation.required)}。</p>` : ''}
       ${scenarioReading(item.plan,item.plan)}</details>` : '';
     const actual = results.map(result => result.checks.find(check => check.key === 'core')?.change);

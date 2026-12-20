@@ -528,7 +528,7 @@ function researchNote(context) {
   const moatCheck = moat ? '存在竞争力或治理披露，需用留存、提价后销量与再投资回报验证。' : '缺少直接证据。四季财务表现不能证明长期护城河。';
   const valuation = context.plan?.valuation;
   const cross = context.crossValue?.cases.map(item => `${item.name} ${screenAmount(item.value*1e8)}，${item.fragile ? '终值占比过高，不判安全边际' : `安全边际 ${screenPct(item.gap)}`}`).join('；');
-  const price = [valuation ? `倒推首年需扣非 ${screenAmount(valuation.required)}，对应年复合要求 ${screenPct(valuation.annual)}。` : '',cross].filter(Boolean).join(' ') || '尚无有效市值假设，不能判断当前价格是否透支。';
+  const price = [valuation ? `倒推首年需扣非 ${screenAmount(valuation.required)}，对应年复合要求 ${screenPct(valuation.annual)}。` : '',cross,operatingExpectations(context)].filter(Boolean).join(' ') || '尚无有效市值假设，不能判断当前价格是否透支。';
   const summary = [['靠什么赚钱',intro],['增长质量',growth],['优势能持续吗',moatCheck],['利润变量',`${path.name} · ${path.driver}（${path.basis}）`],['价格隐含什么',price],['如何推翻判断',path.check]];
   return {intro,model:path.driver,conflict,tests,clues:anchors,productUrl:products?.url,questions,coverage,summary,scenarios:caseScenarios(context),crossValue:context.crossValue,
     notes:risksToCheck.map(item => ({...item,url:annual[0].url})),promises,replay};
@@ -581,7 +581,7 @@ function scenarioReading(plan, row, reverse) {
     const required = row.ttm.core * (1 + annual / 100);
     summary += `按倒推基准的年复合要求 ${screenPct(annual)} 匀速推进，第一年需扣非 ${screenAmount(required)}，本情景与门槛相差 ${screenAmount(core-required)}。匀速是假设，不是唯一实现路径。`;
   }
-  return `${table}<p>${esc(summary)}</p>`;
+  return `${table}<p>${esc(summary)}</p>${operatingReading(plan)}`;
 }
 
 function updateQuarterPlan() {
@@ -593,9 +593,13 @@ function updateQuarterPlan() {
   const inputs = $('#screen-detail .rs-reverse');
   const assumptions = inputs && ['market','multiple','years','hurdle','shock'].map(name => inputs.querySelector(`[name="${name}"]`).valueAsNumber);
   const reverse = inputs && reverseScenarios(inputs.dataset,...assumptions);
-  context.plan = quarterScenario(context.row,context.basis,growth,margin);
+  const linked = panel.querySelector('[name="linked"]')?.checked;
+  const drivers = Object.fromEntries([...panel.querySelectorAll('details input[type=number]')].map(input=>[input.name,input.valueAsNumber]));
+  context.plan = linked ? operatingPlan(context.row,context.basis,drivers) : quarterScenario(context.row,context.basis,growth,margin);
+  if (context.plan?.linked && context.adopted) context.plan.linked.source = context.adopted;
+  panel.querySelectorAll('[name="growth"],[name="margin"]').forEach(input=>{input.disabled=Boolean(linked);});
   if (context.plan && reverse) context.plan.valuation = {assumptions, annual:reverse.cases[0].annual, required:context.row.ttm.core * (1 + reverse.cases[0].annual / 100)};
-  panel.querySelector('[role=status]').innerHTML = scenarioReading(context.plan,context.row,reverse);
+  panel.querySelector('[role=status]').innerHTML = linked && !context.plan ? '请核对四季可比数据和输入：占比、传导、营运资金比例不超过 100%，毛利率 ±100%，量价成本变化大于 -100% 且不超过 300%，公司增速不超过 500%，购建非负，倍数须在 0–200 之间。' : scenarioReading(context.plan,context.row,reverse);
   refreshResearchNote(context);
 }
 
@@ -603,7 +607,7 @@ function quarterPanel(row, basis) {
   if (!basis) return '';
   return `<section id="ms-quarter-plan"><h3>未来四季要做到什么？</h3><p>以去年同季为基准，默认持平，可改成自己的经营假设。${row.industrial ? '扣非按情景营收 × 调整后的同期扣非净利率；现金底线取上年同季。' : '金融或行业未确认，只对营收设门槛。'}缺基期不设目标。</p>
     <div class="ms-cost"><label>营收同比（%）<input type="number" name="growth" value="0" step="any" min="-99.99" max="500"></label>${row.industrial ? '<label>扣非净利率变化（百分点）<input type="number" name="margin" step="any" min="-50" max="50" value="0"></label>' : ''}</div>
-    <div role="status">${scenarioReading(quarterScenario(row,basis,0,0),row)}</div><small>${row.industrial && row.ttm.core > 0 && row.ttm.revenue > 0 ? '输入下方市值倒推假设后可与第一年扣非门槛比较。' : ''}仅为压力情景，非盈利预测。历史期间可能已有后续披露。</small></section>`;
+    ${row.industrial ? operatingInputs() : ''}<div role="status">${scenarioReading(quarterScenario(row,basis,0,0),row)}</div><small>${row.industrial && row.ttm.core > 0 && row.ttm.revenue > 0 ? '输入下方市值倒推假设后可与第一年扣非门槛比较。' : ''}仅为压力情景，非盈利预测。历史期间可能已有后续披露。</small></section>`;
 }
 
 function screenDetail(context, report) {
