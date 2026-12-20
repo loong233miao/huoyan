@@ -134,6 +134,47 @@ function screenRevisions(item) {
   return (item.revisions || []).map(prior => `<p>本机旧快照 ${esc(prior.observed.slice(0, 10))} · 公告 ${esc(prior.document)}：${Object.entries(prior.amounts).map(([key, amount]) => `${esc(labels[key])} ${screenAmount(amount)}`).join('，') || '金额相同，版本或日期变化'}。非首发数据。</p>`).join('');
 }
 
+function productBreakdown(data) {
+  const {rows, period, requested, symbol, financial} = data;
+  const timing = period === requested ? `${period} 累计` : `${requested} 未列产品，以下仅参考 ${period} 累计，不能作为本季实绩`;
+  const driver = rows.find(item => item.name === data.driver);
+  const leader = rows.find(item => !item.offset && !/^(?:其他|其它|未分配|未分类|未列明|未披露)/.test(item.name));
+  const columns = ['产品 / 业务', '累计收入', '来源占比', '收入同比增量'];
+  if (!financial) columns.push('毛利率', '毛利同比增量');
+  const table = screenTable(columns, rows.map(item => {
+    const cells = [esc(item.name), screenAmount(item.sales), screenPct(item.share), screenAmount(item.change)];
+    if (!financial) cells.push(screenPct(item.margin), screenAmount(item.gross_change));
+    return cells;
+  }));
+  const total = data.complete ? `产品净合计 ${screenAmount(data.total)}，三表营业总收入 ${screenAmount(data.revenue)}。` +
+    (Math.abs(data.gap) >= 1 ? `两者相差 ${screenAmount(Math.abs(data.gap))}，先查业务范围及后续调整，不据此归因全公司。` : '两个来源在 1 元以内相符。') :
+    `分项未核齐${data.skipped ? `，已排除 ${data.skipped} 个异常或重复项目` : ''}，不计算公司合计。`;
+  const business = leader ? `<p>已列明的具体业务中，<b>${esc(leader.name)}</b> 收入最大，来源列示占比 ${screenPct(leader.share)}。${leader.change == null ? '没有同名同期对照，不把更名当作新增。' : `较上年同期变动 ${screenAmount(leader.change)}。`}</p>` : '';
+  const test = driver ? `<div class="ms-idea"><b>${esc(driver.name)} · 毛利为什么变了？</b>
+    <p>在 ${data.comparable} 个可比项目中，毛利变动绝对额最大。收入由 ${screenAmount(driver.previous_sales)} 变为 ${screenAmount(driver.sales)}，毛利率由 ${screenPct(driver.previous_margin)} 变为 ${screenPct(driver.margin)}。</p>
+    <p>按上年同期毛利率，收入变化贡献 ${screenAmount(driver.sales_effect)}；按本期收入，毛利率变化贡献 ${screenAmount(driver.margin_effect)}。两项合计 ${screenAmount(driver.gross_change)}。</p>
+    <p>${Math.abs(driver.sales_effect) > Math.abs(driver.margin_effect) ? '收入项影响更大。需要用出货量与成交单价分辨放量和提价。' : '毛利率项影响更大。先核对原料成本、产品组合和产能利用率，不能仅凭毛利率认定定价权。'}若毛利率下降 1 个百分点，收入不变时毛利将减少 ${screenAmount(driver.sales / 100)}。</p></div>` :
+    `<p>${financial ? '金融或行业未确认，展示分部收入，不套用工业企业毛利率。' : '无可归因的同名毛利变化。未列成本、项目更名或勾稽不符时不推算。'}</p>`;
+  const link = /^(SH|SZ|BJ)\d{6}$/.test(symbol) ? `<a class="btn" href="https://emweb.securities.eastmoney.com/PC_HSF10/BusinessAnalysis/Index?type=web&amp;code=${symbol}" target="_blank" rel="noopener noreferrer">东方财富 F10 ↗</a>` : '';
+  return `<h3>${esc(timing)}</h3>${business}${table}<p>${esc(total)}</p>${test}
+    <p class="subtle">C 级公开分项 · D 级拆算。只匹配同名同期间，不累加“其中”子项。“其他”和内部抵销不作驱动归因。来源可能有重述；同名不保证范围相同。</p>
+    <div class="market-actions">${link}${marketLink(data.url, `${esc(period)} 原文`)}${marketLink(data.prior_url, `${esc(data.prior_period)} 原文`)}</div>`;
+}
+
+async function loadProducts(button) {
+  const row = activeMarketReview?.row;
+  const node = button.nextElementSibling;
+  if (!row || !node) return;
+  button.disabled = true;
+  try {
+    await marketInto(node, async () => {
+      const data = await marketApi(`products/${row.code}?period=${row.period}`, {method:'POST'});
+      if (data.document !== row.id || data.code !== row.code || data.requested !== row.period) throw new Error('公告或期间变化，请重新打开公司。');
+      return productBreakdown(data);
+    }, '正在核对公开产品分项与同期口径…');
+  } finally { button.disabled = false; }
+}
+
 function screenDetail({row, history, samples, synced, bridge, review}, report) {
   const figures = Object.entries(screenMetrics).map(([key, label]) => [label, screenAmount(row.quarter[key]), screenPct(row.yoy[key]), screenPct(row.qoq[key]), screenAmount(row.ttm[key])]);
   const peer = (key, label) => `${label}：本公司 ${screenPct(row.yoy[key])}，其余 ${row.peers[key].count} 家中位数 ${screenPct(row.peers[key].median)}，差 ${screenGap(row.peers[key].gap)}`;
@@ -145,6 +186,7 @@ function screenDetail({row, history, samples, synced, bridge, review}, report) {
     <p class="subtle">公开三表快照 · ${esc(synced.slice(0, 10))} 同步。${row.kind === 'annual' ? '年报拆出第四季度，近四季为全年。' : ''} 可能含后续重述，不替代原文核对。</p>
     ${screenDiscrepancies(row, history[0].cumulative, report)}
     ${businessReview(review)}
+    ${state.status?.workspace === 'local' ? `<section class="ms-products"><button class="btn" data-action="screen-products">查产品收入与毛利贡献</button><div aria-live="polite"><small>按需查询东方财富 F10，只发送公开证券代码，不上传财报。</small></div></section>` : ''}
     ${review?.checks?.length ? `<div class="ms-pin"><button type="button" class="btn" data-action="pin-review">保存判断，下一季复盘</button><small>检验${review.checks.map(item => esc(item.label)).join('、')}是否延续本季同比方向。仅保存在当前浏览器。</small></div>` : ''}
     <details><summary>市值倒推 · 回报与利润率压力测试</summary>${row.industrial && row.ttm.core > 0 && row.ttm.revenue > 0
       ? reversePanel({profit:row.ttm.core, revenue:row.ttm.revenue}, '公开三表近四季 · C 级基数')

@@ -637,6 +637,7 @@ document.addEventListener("click", async event => {
   else if (action === "catalog-page") { loadCatalog(Number(id)); }
   else if (action === 'screen-page') loadMarketScreen(Number(id));
   else if (action === 'screen-detail') openScreenDetail(id, element.dataset.period);
+  else if (action === 'screen-products') await loadProducts(element);
   else if (action === 'pin-review') {
     try { pinMarketReview(activeMarketReview); modal.close(); setView('tracking'); }
     catch (error) { toast(error.message, true); }

@@ -41,6 +41,8 @@
 .ms-sides section+section{border-color:#9c4a31}
 .ms-sides p{margin-bottom:0}
 .ms-pin{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.ms-products{margin:14px 0;padding:14px 0;border-block:1px solid var(--line);min-width:0}
+.ms-products>div{margin-top:8px}
 .ms-pins{margin:24px 0;line-height:1.75;overflow-wrap:anywhere}
 .ms-pins article{margin:12px 0}
 .ms-pins p{margin:6px 0}

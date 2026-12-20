@@ -55,6 +55,7 @@ from app import market_facts, market_screen
 from app.company_search import company_initials
 from app.listing_sources import ListingScreen
 from app.public_company import lookup_public_profile
+from app.product_review import product_review
 from app.report_question import answer_report, retrieve_question
 from app.question_research import question_research
 from app.reading_ranker import current_weights, topics_for
@@ -653,6 +654,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     company_brief_slots = BoundedSemaphore(2)
     trend_slots = BoundedSemaphore(2)
     chain_slot = BoundedSemaphore(1)
+    public_research_slots = BoundedSemaphore(2)
     company_brief_cache = {}
     company_brief_lock = Lock()
     public_brief_cache = {}
@@ -920,6 +922,23 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
         if not result:
             raise HTTPException(404, '这家公司本期尚未匹配公开三表，或公告已更新。请先查阅原件。')
         return result
+
+    @contextmanager
+    def public_research():
+        if guest_workspaces:
+            raise HTTPException(403, '访客工作台不发起外部研究查询。')
+        if not public_research_slots.acquire(blocking=False):
+            raise HTTPException(429, '公开资料正在查询，请稍后再试。')
+        try:
+            yield
+        finally:
+            public_research_slots.release()
+
+    @app.post('/api/market/products/{code}')
+    def company_products(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                         period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        with public_research():
+            return product_review(catalog, code, period)
 
     @app.get('/api/market/follow-up/{code}')
     def follow_up_market(code: str = PathParam(pattern=r'^[0-9]{6}$'),

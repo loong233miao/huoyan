@@ -29,4 +29,8 @@ context.report = {code:'600001',year:'2025'};
 assert.match(run('screenDiscrepancies({code:"600001",period:"2025Q4"},{revenue:110},report)'), /有差异.*100.*110/);
 assert.equal(run('screenDiscrepancies({code:"600001",period:"2025Q4"},{revenue:100,profit:20},report)'), '');
 assert.equal(run('screenDiscrepancies({code:"600001",period:"2025Q3"},{revenue:110},report)'), '');
+context.products = {rows:[{name:'产品<甲>',sales:120,share:100,margin:30,previous_margin:20,previous_sales:100,change:20,gross_change:16,sales_effect:4,margin_effect:12}],
+  requested:'2025Q3',period:'2025Q2',prior_period:'2024Q2',symbol:'SH600001',driver:'产品<甲>',comparable:1,complete:true,total:120,revenue:130,gap:10};
+assert.match(run('productBreakdown(products)'), /仅参考 2025Q2.*产品&lt;甲>.*相差 10 元.*贡献 4 元.*贡献 12 元.*合计 16 元/s);
+assert.doesNotMatch(run('productBreakdown({...products, symbol:"not-valid",driver:null,financial:true})'), /F10|毛利率由/);
 console.log('Market screen: PASS');
