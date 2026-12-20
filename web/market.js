@@ -20,12 +20,12 @@ async function marketApi(path, options) {
 }
 
 const marketRequests = new WeakMap();
-async function marketInto(node, action) {
+async function marketInto(node, action, loading = '正在向巨潮资讯查询…') {
   if (!node) return;
   const token = {};
   marketRequests.set(node, token);
   const current = () => node.isConnected && marketRequests.get(node) === token;
-  node.textContent = "正在向巨潮资讯查询…";
+  node.textContent = loading;
   try { const content = await action(); if (current()) node.innerHTML = content; }
   catch (error) { console.error(error); if (current()) node.textContent = error.message; }
 }

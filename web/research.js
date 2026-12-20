@@ -327,7 +327,7 @@ function masterPerspectives(report) {
   const finance = cycle?.questions?.find(item => item.id === 'finance');
   const blocked = report.synthetic || report.interim_view?.risky || finance;
   const views = blocked ? [] : cycle?.perspectives || [];
-  const notice = '<p class="rs-limit">火眼按公开投资方法推演，不是本人发言或投资建议。只使用已核对的财报数据，缺少依据的视角不展示。</p>';
+  const notice = '<p class="rs-limit">火眼按公开投资方法推演，不是本人发言或投资建议。只使用已核对的财报数据，缺少依据的视角不展示。</p>' + (typeof screenReportLink === 'function' ? screenReportLink(report, '用公开三表检验同行差额') : '');
   if (!views.length && (blocked || !cycle?.thesis)) {
     const reason = report.synthetic ? '合成演示不用于投资方法推演。' : report.interim_view?.risky
       ? '本期有追溯调整或合并范围变化，暂不跨期推演。' : finance
@@ -640,6 +640,7 @@ function researchOpinion(report, lead = researchLead(report)) {
       ? `<button type="button" class="rs-more rs-basis-button" data-action="research-basis" aria-haspopup="dialog">${cards.length === 1 ? '查看判断依据' : `查看全部 ${cards.length} 条依据`} ${icon('arrow')}</button>`
       : `<button type="button" class="rs-more" data-action="research-tab" data-id="sources">回到原文 ${icon('arrow')}</button>`}
     <button type="button" class="rs-more rs-masters-button" data-action="research-masters" aria-haspopup="dialog">看看大师怎么说 ${icon('arrow')}</button>
+    ${typeof screenReportLink === 'function' ? screenReportLink(report) : ''}
     ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>${growthDrivers(report)}${capitalPanel(report)}${samplePanel(report)}${industryChainPanel(report)}${filingChecks(report)}`;
 }
 

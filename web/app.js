@@ -210,7 +210,11 @@ function render() {
   $('.rs-mast').outerHTML = researchMast();
   main.classList.toggle('rs-secondary', state.view !== 'workspace');
   if (state.view === "workspace") main.innerHTML = researchWorkspace();
-  else if (state.view === "library") { main.innerHTML = libraryView(); if (state.libraryMode !== "saved") loadCatalog(); }
+  else if (state.view === "library") {
+    main.innerHTML = libraryView();
+    if (state.libraryMode === 'screen') loadMarketScreen();
+    else if (state.libraryMode !== 'saved') loadCatalog();
+  }
   else if (state.view === "compare") main.innerHTML = compareView();
   else if (state.view === "tracking") main.innerHTML = trackingPanel();
   else if (state.view === "statistics") {
@@ -431,7 +435,10 @@ function openReportSearch(query) {
 
 function libraryView() {
   const attention = state.reports.filter(r => (r.diagnosis?.attention_count ?? 0) > 0).length;
-  return `<div><div class="library-heading"><div class="eyebrow"><i></i>资料库</div><h1>报告资料库</h1><p><b>${state.reports.length}</b> 份已入库报告<span class="dot-sep"></span><b>${attention}</b> 份有关注信号<span class="dot-sep"></span>勾选 2–4 份年报可对比</p></div><nav class="catalog-switch" aria-label="资料库范围"><button class="btn ${state.libraryMode !== "saved" ? "btn-primary" : ""}" data-action="catalog-mode" data-id="all" aria-pressed="${state.libraryMode !== "saved"}">全市场财报</button><button class="btn ${state.libraryMode === "saved" ? "btn-primary" : ""}" data-action="catalog-mode" data-id="saved" aria-pressed="${state.libraryMode === "saved"}">已入库 · ${state.reports.length}</button></nav>${state.libraryMode !== "saved" ? catalogView() : `${intake()}<div class="lib-toolbar"><label class="search-box">${icon("search")}<input id="lib-search" placeholder="搜索公司、代码或年份" aria-label="搜索报告" value="${esc(state.libQuery)}"></label><div class="lib-filters">${[["all", "全部"], ["attention", "有关注信号"], ["calm", "未触发"], ["interim", "季报 / 半年报"], ["none", "未诊断"]].map(([k, n]) => `<button class="filter ${state.libFilter === k ? "active" : ""}" data-action="lib-filter" data-id="${k}">${n}</button>`).join("")}</div><label class="lib-sort">排序<select id="lib-sort"><option value="recent" ${state.libSort === "recent" ? "selected" : ""}>最近上传</option><option value="attention" ${state.libSort === "attention" ? "selected" : ""}>关注信号多→少</option><option value="name" ${state.libSort === "name" ? "selected" : ""}>公司名称</option></select></label></div><div id="lib-results">${libraryGrid()}</div>`}</div>`;
+  const mode = ['screen', 'saved'].includes(state.libraryMode) ? state.libraryMode : 'all';
+  const modes = {all: '全市场财报', screen: '全市场筛选', saved: `已入库 · ${state.reports.length}`};
+  const tabs = Object.entries(modes).map(([key, label]) => `<button class="btn ${mode === key ? 'btn-primary' : ''}" data-action="catalog-mode" data-id="${key}" aria-pressed="${mode === key}">${label}</button>`).join('');
+  return `<div><div class="library-heading"><div class="eyebrow"><i></i>资料库</div><h1>报告资料库</h1><p><b>${state.reports.length}</b> 份已入库报告<span class="dot-sep"></span><b>${attention}</b> 份有关注信号<span class="dot-sep"></span>勾选 2–4 份年报可对比</p></div><nav class="catalog-switch" aria-label="资料库范围">${tabs}</nav>${mode === 'screen' ? '<section id="market-screen" aria-live="polite"></section>' : mode === 'all' ? catalogView() : `${intake()}<div class="lib-toolbar"><label class="search-box">${icon("search")}<input id="lib-search" placeholder="搜索公司、代码或年份" aria-label="搜索报告" value="${esc(state.libQuery)}"></label><div class="lib-filters">${[["all", "全部"], ["attention", "有关注信号"], ["calm", "未触发"], ["interim", "季报 / 半年报"], ["none", "未诊断"]].map(([k, n]) => `<button class="filter ${state.libFilter === k ? "active" : ""}" data-action="lib-filter" data-id="${k}">${n}</button>`).join("")}</div><label class="lib-sort">排序<select id="lib-sort"><option value="recent" ${state.libSort === "recent" ? "selected" : ""}>最近上传</option><option value="attention" ${state.libSort === "attention" ? "selected" : ""}>关注信号多→少</option><option value="name" ${state.libSort === "name" ? "selected" : ""}>公司名称</option></select></label></div><div id="lib-results">${libraryGrid()}</div>`}</div>`;
 }
 
 function rulesView() {
@@ -583,6 +590,7 @@ document.addEventListener("change", e => {
   }
   if (e.target.id === "lib-sort") { state.libSort = e.target.value; $("#lib-results").innerHTML = libraryGrid(); }
   if (e.target.matches('select') && e.target.form?.dataset.form === "catalog") applyCatalogForm(e.target.form);
+  if (e.target.matches('select') && e.target.form?.dataset.form === 'market-screen') e.target.form.requestSubmit();
 });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
@@ -627,6 +635,9 @@ document.addEventListener("click", async event => {
   if (action === "upload") $("#file-input").click();
   else if (action === "catalog-mode") { state.libraryMode = id; render(); }
   else if (action === "catalog-page") { loadCatalog(Number(id)); }
+  else if (action === 'screen-page') loadMarketScreen(Number(id));
+  else if (action === 'screen-detail') openScreenDetail(id, element.dataset.period);
+  else if (action === 'screen-reset') { screenFilters = {}; loadMarketScreen(1); }
   else if (action === 'tracking-edit') editTracking(id, element.dataset.company);
   else if (action === 'tracking-refresh') await refreshTracking(true);
   else if (action === 'tracking-import') await refreshTracking(true, id);
@@ -823,6 +834,11 @@ document.addEventListener("submit", async event => {
       refreshTracking();
     } catch (error) { toast(error.name === 'Error' ? error.message : '当前浏览器无法保存关注设置。', true); }
     return;
+  }
+  if (event.target.dataset.form === 'market-screen') {
+    event.preventDefault();
+    screenFilters = Object.fromEntries(new FormData(event.target));
+    return loadMarketScreen(1);
   }
   if (event.target.dataset.form === "catalog") {
     event.preventDefault();

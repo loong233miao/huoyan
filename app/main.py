@@ -51,6 +51,7 @@ from app.cycle_reading import cycle_reading
 from app import industry_chain
 from app.market import CHINA as market_timezone, Market, MarketUnavailable, YEARS, belongs, disclosure_row, download_annual, report_signals
 from app.catalog import Catalog, KINDS
+from app import market_facts, market_screen
 from app.company_search import company_initials
 from app.listing_sources import ListingScreen
 from app.public_company import lookup_public_profile
@@ -647,6 +648,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     market = Market()
     listing_screen = ListingScreen(market, parse_upload)
     catalog = Catalog(catalog_path or ROOT / "data/runtime/catalog.db")
+    market_facts.prepare(catalog)
     import_lock = Lock()
     company_brief_slots = BoundedSemaphore(2)
     trend_slots = BoundedSemaphore(2)
@@ -891,6 +893,22 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     @app.get("/api/market/stocks")
     def market_stocks(q: str = Query(default="", max_length=40), page: int = Query(default=1, ge=1, le=5000)):
         return market.stocks(q, page)
+
+    @app.get('/api/market/screen')
+    def screen_market(period: str = Query(default='', pattern=r'^(?:20[0-9]{2}Q[1-4])?$'),
+                      q: str = Query(default='', max_length=40), industry: str = Query(default='', max_length=50),
+                      board: Literal['sh', 'sz', 'bj', ''] = '', page: int = Query(default=1, ge=1, le=5000),
+                      signal: Literal['', 'turn', 'slow', 'steady', 'cash', 'inventory', 'receivables', 'recovery',
+                                      'loss', 'diverge', 'ahead'] = '', order: Literal['code', 'revenue', 'profit', 'gap'] = 'code'):
+        return market_screen.screen(catalog, period, q, industry, board, signal, order, page)
+
+    @app.get('/api/market/screen/{code}')
+    def screen_company(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                       period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        result = market_screen.screen(catalog, period, code=code)
+        if not result:
+            raise HTTPException(404, '这家公司本期尚未匹配公开三表，或公告已更新。请先查阅原件。')
+        return result
 
     @app.get("/api/market/catalog")
     def market_catalog(q: str = Query(default="", max_length=40), year: str = Query(default="", pattern=r"^(?:20[0-9]{2})?$"),
