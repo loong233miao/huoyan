@@ -118,6 +118,22 @@
 .rs-scenario output{color:var(--rs-red);font-variant-numeric:tabular-nums}
 .rs-scenario input[type=range]{grid-column:1/-1;width:100%;margin:0;accent-color:var(--rs-red);cursor:pointer}
 .rs-scenario [role=status]{font-weight:600;margin-bottom:4px}
+.rs-checks{margin:26px 0;color:var(--rs-ink);font:15px/1.75 'Microsoft YaHei UI','PingFang SC',sans-serif}
+.rs-checks>div:first-child{display:flex;align-items:baseline;gap:14px;margin-bottom:12px}
+.rs-checks h2{margin:0;font:700 22px/1.5 var(--rs-serif)}
+.rs-checks small,.rs-unavailable{color:var(--rs-muted)}
+.rs-checks summary,.rs-unavailable{display:grid;grid-template-columns:108px 1fr 20px;gap:10px;align-items:baseline;padding:15px 6px;border-top:1px solid var(--rs-line)}
+.rs-checks summary{cursor:pointer;list-style:none;font-weight:600}
+.rs-checks summary::-webkit-details-marker{display:none}
+.rs-checks summary b,.rs-checks summary:after{color:var(--rs-red)}
+.rs-checks summary:after{content:'＋'}
+.rs-checks details[open] summary:after{content:'−'}
+.rs-check-body{padding:0 36px 18px 124px;max-width:1050px;font-variant-numeric:tabular-nums}
+.rs-check-body p{margin:0 0 10px;line-height:1.85}
+.rs-reverse{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:14px 0}
+.rs-reverse label{font-size:14px}
+.rs-reverse input{display:block;background:white;width:100%;min-width:0;border:1px solid var(--rs-line);padding:9px 10px;border-radius:6px;color:var(--rs-ink);font:inherit}
+@media(max-width:690px){.rs-checks summary,.rs-unavailable{grid-template-columns:1fr 20px;gap:5px;padding:12px 0}.rs-checks summary span,.rs-unavailable span{grid-column:1/-1}.rs-checks summary:after{grid-row:1;grid-column:2}.rs-check-body{padding:0 0 14px}.rs-reverse{grid-template-columns:1fr}}
 .rs-lead-actions .rs-basis-button:focus-visible{outline:2px solid var(--rs-ink);outline-offset:3px}
 .rs-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:32px 0 37px}
 .rs-switch{display:flex;align-items:center;gap:8px;margin-top:20px;font-size:13px;color:var(--rs-muted)}

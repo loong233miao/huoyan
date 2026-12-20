@@ -133,7 +133,8 @@ def operating_case(report):
 def case_from_reading(report_id, reading):
     if not reading:
         return None
-    questions = sorted(reading['questions'], key=lambda item: item['id'] != reading.get('thesis'))
+    focus = [reading.get('thesis'), *reading.get('review_ids', [])]
+    questions = sorted(reading['questions'], key=lambda item: focus.index(item['id']) if item['id'] in focus else len(focus))
     return {'scope': reading['scope'], 'hypothesis': reading['title'], 'falsifier': reading['watch'],
             'checks': [{'test': question['title'], 'result': (question['finding'] + '。' if question.get('finding') else '') + question['detail'], 'limit': question['limit'],
                         'pages': sorted({source['page'] for source in question['sources'] if source['report_id'] == report_id}),
@@ -155,6 +156,7 @@ def decision_context(announcements, verification, report, *, checked_case=None):
 
 
 DECISION_PROMPT = '''
+若有直接现金流核对，区分销售收现与采购付款，用它检验经营现金净额的解释。销售收现含税且可能跨期，不代表本期应收回收率。它与间接法调节解释同一笔现金，不能累加。前五名客户销售占比只说明敞口，情景不是实际丢单。
 另返回 judgments 数组（只写最重要的一至三条）。不要复述财报，把注意力放在现在最关键的经营矛盾、风险与判断条件。
 decision_context.operating_cycle 是本期核算和待检验的假设，不是管理层原话或行业结论。先用同口径证据比较主解释与最强的替代解释，说清当前更支持哪一个、反证是什么；证据打平就保留分歧。若有后续可比材料，说明它使原判断增强还是减弱。不能把累计数拿来解释单季。
 checks 的 pages 对应本期，prior_pages 对应同公司上年年报。挑一项最能改变判断的对照：若应付对现金的贡献不变，增长还在吗？费用不再下降，毛利还能留下吗？周转天数和期末余额是否支持同一解释？购建支出不增加，缺口还在吗？区分估算与实绩，不把应付当拖欠、毛利减四费当营业利润、权益倍数当有息杠杆，或把周转加快当旧账已收回。不要复述整套指标。

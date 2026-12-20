@@ -158,6 +158,20 @@ assert.match(read('fundingBalance({cashflow:100,capex:95}, -20, 0)'), /缺口 15
 assert.match(read('fundingBalance({cashflow:100,capex:95}, 0, -20)'), /余量 24.00 元/);
 assert.match(read('fundingBalance({cashflow:-100,capex:95}, 20, 0)'), /缺口 175.00 元/);
 assert.equal(read('fundingBalance({cashflow:null,capex:95}, 0, 0)'), '');
+const base = {profit:'100000000', revenue:'1000000000', sources:[]};
+context.reverseBase = base;
+assert.match(read('reverseEarnings(reverseBase, 40, 10, 2)'), /4.00 亿元.*100.00%.*40.00 亿元/);
+for (const invalid of ['0,10,2','10,-2,1','NaN,10,1','20,10,2.5','20,10,11']) {
+  assert.equal(read(`reverseEarnings(reverseBase, ${invalid})`), '');
+}
+report.cycle_reading.reverse_basis = base;
+report.cycle_reading.review_ids = ['collection_test'];
+report.cycle_reading.questions.push({id:'collection_test', finding:'反证<script>', evidence:'收现', alternative:'重算', limit:'非回款率', sources:[]});
+assert.match(read('researchOpinion(state.report)'), /投研核查[\s\S]*反证&lt;script>[\s\S]*市值倒推/);
+assert.equal(read('filingChecks({...state.report, synthetic:true})'), '');
+assert.equal(read('filingChecks({...state.report, interim_view:{risky:true}})'), '');
+delete report.cycle_reading.reverse_basis;
+delete report.cycle_reading.review_ids;
 for (const [query, id] of [['净现比','cash_test'], ['应收增速','gap_receivables'], ['库存偏离','gap_inventory'], ['利润增量','profit_bridge']]) {
   report.cycle_reading.questions.push({id, title: `核对-${id}`, detail:'分解', limit:'验证条件', sources:[]});
   assert.match(read(`researchCycleAnswer(state.report, '${query}')`), new RegExp('核对-' + id));

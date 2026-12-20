@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app import financial_checks, master_views, operating_lenses, profit_outlook, research_thesis
+from app import filing_review, financial_checks, master_views, operating_lenses, profit_outlook, research_thesis
 from app.core import UNITS
 from app.filing_verification import identity
 from app.narrative import money
@@ -478,6 +478,9 @@ def cycle_reading(report, prior_reports=(), *, products=()):
     history = None if view else _history(report, prior_reports, revenue)
     previous, previous_report = history or ({}, None)
     prior = previous.get('revenue')
+    direct = filing_review.direct_cash(report, facts, year)
+    if direct and 'capex' in direct[0] and not facts.get('capex'):
+        facts['capex'] = Pair(*direct[0]['capex'], direct[1])
     if not view and 'capex' not in facts:
         facts['capex'] = _annual_capex(report, facts.get('cashflow'))
     economics = _economics(facts, bool(view))
@@ -598,6 +601,17 @@ def cycle_reading(report, prior_reports=(), *, products=()):
     checks, summary = financial_checks.cross_checks(facts, bool(view))
     questions.extend(_question(item.key, item.title, item.detail, item.limit, item.sources) for item in checks)
     reading = dict(scope=scope, title=title, detail=detail, questions=questions, watch=watch)
+    audit = filing_review.review(report, previous_report, facts, direct)
+    if audit:
+        reading['review_ids'] = [item['id'] for item in audit]
+        for item in audit:
+            question = _question(item['id'], item['title'], item['detail'] + item['alternative'], item['limit'], item['sources'])
+            question.update(evidence=item['detail'], alternative=item['alternative'])
+            if item.get('finding'):
+                question['finding'] = item['finding']
+            questions.append(question)
+    if not view and (basis := filing_review.reverse_basis(facts)):
+        reading['reverse_basis'] = basis
     tests = research_thesis.evaluate(facts, previous, bridge, economics, expenses)
     reading['perspectives'] = master_views.perspectives(facts, checks, economics, tests)
     reading['contrast'] = master_views.contrast(facts)
@@ -612,6 +626,8 @@ def cycle_reading(report, prior_reports=(), *, products=()):
         reading['synthesis'] = research_thesis.synthesis(facts, tests)
         if tests[0].priority >= 85 and not (gap or selected or recheck or lead or spending and spending.watch):
             reading['watch'] = tests[0].reversal
+    elif direct and revenue.now > 0:
+        reading['thesis'] = 'collection_test'
     if summary:
         reading['cross_check'] = summary
     if facts.get('profit'):

@@ -212,12 +212,16 @@ def dated_key_data(report, e, text, positions, start, period, direct, cumulative
                         yoy_na=row.groups()[offset+3] == '不适用')
 
 
-def statement_pairs(report, pages, period):
+def statement_pairs(report, pages, period, *, cash_review=False):
     """Only read explicit two-column consolidated statements, including adjacent continuations."""
     tables = []
     fields = {"利润表": {"revenue": KEY_ROWS["revenue"], "cost": LABELS["cost"], "profit": "归属于母公司股东的净利润"},
               "现金流量表": {"cashflow": KEY_ROWS["cashflow"], "capex": CAPEX_LABEL},
               "资产负债表": BALANCE_LABELS}
+    if cash_review:
+        fields = {'现金流量表': {**fields['现金流量表'], 'collections': '销售商品、提供劳务收到的现金',
+                              'purchases': '购买商品、接受劳务支付的现金', 'inflow': '经营活动现金流入小计',
+                              'outflow': '经营活动现金流出小计', 'rebate': '收到的税费返还'}}
     context = None
     for e in pages:
         raw = e["text"]
@@ -240,6 +244,8 @@ def statement_pairs(report, pages, period):
             context["page"] = e["page"]
             t, _ = compact_with_positions(part)
             if FOREIGN.search(t[:400]):
+                if cash_review:
+                    context['invalid'] = True
                 context = None
                 continue
             kind = context["kind"]
@@ -251,7 +257,10 @@ def statement_pairs(report, pages, period):
                 day = 30 if month in (6, 9) else 31
                 y = period['year']
                 snap = rf"{y}年0?{month}月{day}日"
-                if kind == "资产负债表":
+                if cash_review and period['quarter'] == 4:
+                    cols = re.search(rf'项目(?:附注)?{y}年度{y-1}年度', head)
+                    date_ok = not context['marker']
+                elif kind == "资产负债表":
                     cols = re.search(rf"项目(?:期末余额期初余额|期末余额上年年末余额|{snap}{y-1}年12月31日)", head)
                     date_ok = re.search(snap, head)
                 else:
@@ -264,6 +273,13 @@ def statement_pairs(report, pages, period):
                 if not (unit and cols and date_ok) or re.search(r"调整前|调整后|重述", head[:cols.end()]):
                     continue
                 context["unit"] = PERIOD_UNITS[unit[1]]
+            if cash_review:
+                new_unit = REPORT_UNIT.search(t[:400])
+                if re.search(r'调整前|调整后|重述', t[:300]) or (new_unit and PERIOD_UNITS[new_unit[1]] != context['unit']):
+                    context['invalid'] = True
+                if '三、筹资活动产生的现金流量' in part:
+                    part = part.split('三、筹资活动产生的现金流量', 1)[0]
+                    context['complete'] = True
             for key, label in fields[kind].items():
                 words = r"\s*".join(map(re.escape, label))
                 if key == 'profit':
@@ -273,7 +289,9 @@ def statement_pairs(report, pages, period):
                 for row in re.finditer(rf"(?m)^[ \t]*(?:(?:其中|减)[:：][ \t]*)?{words}[ \t]+({PERIOD_AMOUNT})[ \t]+({PERIOD_AMOUNT})[ \t\r]*$", part):
                     c, p = (dec(row[n]) * context["unit"] for n in (1, 2))
                     collect(context["rows"], key, c, source(report, e, row[0]), previous=p)
-    return [(table["kind"], unique(table["rows"])) for table in tables]
+            if context.get('complete'):
+                context = None
+    return [(table["kind"], unique(table["rows"])) for table in tables if not table.get('invalid')]
 
 
 def amount_ties(item, anchor):

@@ -205,6 +205,9 @@ function researchCycleAnswer(report, query) {
     return '<div class="rs-local"><p>利润同比和市场预期是两回事。先比公告前的同口径预期，再看公告后相对行业的走势和成交量。</p></div>';
   }
   const topics = [
+    [/销售收现|销售收款|采购付现|采购付款/, ['direct_cash']],
+    [/大客户|客户集中|前五.*客户/, ['customer_exposure']],
+    [/付款更快|收现比例|收现比/, ['collection_test']],
     [/每百元.*现金|现金.*跟得上|扣非.*现金|现金.*扣非/, ['conversion_test','cash_test']],
     [/现金效率|现金缺口|投入.*(覆盖|缺口)|购建.*(覆盖|缺口)/, ['funding_test','investment']],
     [/营运资金|结算节奏|应收.*应付/, ['cash_bridge_test','settlement']],
@@ -338,6 +341,55 @@ function masterPerspectives(report) {
       <div class="rs-links">${periodSources(view.sources, '原文')}</div></details>`).join('')}</div>`;
 }
 
+function reverseEarnings(basis, market, multiple, years) {
+  const core = Number(basis?.profit) / 1e8, sales = Number(basis?.revenue) / 1e8;
+  if (![core, sales, market, multiple, years].every(value => Number.isFinite(value) && value > 0) ||
+      !Number.isInteger(years) || years > 10 || market > 1e8 || multiple > 1000) return '';
+  const required = market / multiple;
+  const annual = (Math.pow(required / core, 1 / years) - 1) * 100;
+  const implied = sales * required / core;
+  if (![annual, implied, required].every(Number.isFinite)) return '';
+  return `按第 ${years} 年末市值仍为 ${fixed(market)} 亿元、扣非市盈率 ${fixed(multiple)} 倍，届时扣非归母利润需为 ${fixed(required)} 亿元。相对报告期的 ${fixed(core)} 亿元，年复合变化率为 ${fixed(annual)}%。若扣非净利率维持 ${fixed(core / sales * 100)}%，对应收入约 ${fixed(implied)} 亿元。`;
+}
+
+function reversePanel(basis) {
+  return `<p>只问一个问题：若未来市值保持不变，利润要做到多少？以本年扣非归母利润为起点，不计分红、稀释和资金时间价值。</p>
+    <div class="rs-reverse"><label>假设市值（亿元）<input type="number" min="0.01" max="100000000" step="any" name="market" placeholder="输入假设值"></label>
+    <label>期末扣非市盈率（倍）<input type="number" min="0.01" max="1000" step="any" name="multiple" placeholder="输入假设值"></label>
+    <label>年数<input type="number" min="1" max="10" name="years" value="3"></label></div>
+    <p role="status">填入正数市值和倍数，选择 1 至 10 个整年。</p><p class="rs-limit">仅为假设，不是实时行情、目标价或收益预测。退出倍数越低，维持同一市值需要的利润越高。</p>
+    <div class="rs-links">${periodSources(basis.sources, '年报基数')}</div>`;
+}
+
+function filingChecks(report) {
+  const cycle = report.cycle_reading;
+  if (!cycle || report.synthetic || report.interim_view?.risky || cycle.questions?.some(item => item.id === 'finance')) return '';
+  if (!cycle.review_ids?.length && !cycle.reverse_basis) return '';
+  const rows = [
+    ['collection_test', '反方检验', '缺少两期核对一致的销售收现与经营现金。'],
+    ['customer_exposure', '大客户压力', report.interim_view ? '只采用年报前五名客户销售占比。' : '未定位前五名客户销售占比。'],
+    ['reverse', '市值倒推', report.interim_view ? '不把累计利润直接年化，请打开年报。' : '需要正的年度收入和扣非归母利润。'],
+    ['direct_cash', '现金去向', '未获得两期均能对平的合并现金流量表。'],
+  ];
+  return `<section class="rs-checks" aria-label="投研核查"><div><h2>投研核查</h2><small>${esc(cycle.scope)}</small></div>
+    ${rows.map(([key, label, missing]) => {
+      const card = cycle.questions.find(item => item.id === key);
+      const reverse = key === 'reverse' && cycle.reverse_basis;
+      if (!card && !reverse) return `<div class="rs-unavailable"><b>${label}</b><span>${missing}</span></div>`;
+      const lead = reverse ? '维持假设市值，需要赚多少钱？' : card.finding || card.evidence.split('。')[0] + '。';
+      return `<details${key === 'collection_test' ? ' open' : ''}><summary><b>${label}</b><span>${esc(lead)}</span></summary>
+        <div class="rs-check-body">${reverse ? reversePanel(reverse) : `<p>${esc(card.evidence)}</p><p>${esc(card.alternative)}</p><p class="rs-limit">${esc(card.limit)}</p>
+        <div class="rs-links">${periodSources(card.sources, '核对原文')}</div>`}</div></details>`;
+    }).join('')}</section>`;
+}
+
+function updateReverse(input) {
+  const panel = input.closest('.rs-reverse');
+  if (!panel) return;
+  const values = ['market', 'multiple', 'years'].map(name => panel.querySelector(`[name="${name}"]`).valueAsNumber);
+  panel.nextElementSibling.textContent = reverseEarnings(state.report?.cycle_reading?.reverse_basis, ...values) || '填入正数市值和倍数，选择 1 至 10 个整年。';
+}
+
 function researchOpinion(report, lead = researchLead(report)) {
   const cycle = report.cycle_reading;
   const thesis = !report.synthetic && !report.interim_view?.risky && cycle?.thesis && cycle.questions?.find(item => item.id === cycle.thesis);
@@ -354,7 +406,7 @@ function researchOpinion(report, lead = researchLead(report)) {
       ? `<button type="button" class="rs-more rs-basis-button" data-action="research-basis" aria-haspopup="dialog">${cards.length === 1 ? '查看判断依据' : `查看全部 ${cards.length} 条依据`} ${icon('arrow')}</button>`
       : `<button type="button" class="rs-more" data-action="research-tab" data-id="sources">回到原文 ${icon('arrow')}</button>`}
     <button type="button" class="rs-more rs-masters-button" data-action="research-masters" aria-haspopup="dialog">看看大师怎么说 ${icon('arrow')}</button>
-    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>`;
+    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>${filingChecks(report)}`;
 }
 
 function annualFigureDetails(report) {

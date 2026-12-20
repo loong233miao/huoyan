@@ -484,6 +484,10 @@ function analysisConsent() {
   return `${target}将收到本期复算指标、经营判断、少量原文和相关公开公告材料。跨年对照还会发送同公司上年年报的复算摘要和页码。出现值得验证的变化时，才补用后续财报中核实过的指标。整份 PDF 和跟踪笔记不发送。调用可能产生费用，是否继续？`;
 }
 
+document.addEventListener('input', event => {
+  if (event.target.matches('.rs-reverse input')) updateReverse(event.target);
+});
+
 function openModal(title, body, actions = "") {
   modal.classList.remove("source-reader");
   $("#modal-content").innerHTML = `<div class="modal-head"><h2 id="modal-title">${esc(title)}</h2><button class="icon-button" data-action="close-modal" aria-label="关闭弹窗">${icon("close")}</button></div>${body}${actions}`;
