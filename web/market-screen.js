@@ -74,9 +74,21 @@ function loadMarketScreen(page = screenFilters.page || 1) {
   return marketInto($('#market-screen'), async () => screenResults(await marketApi(`screen?${params}`)), '正在核对本地公开三表和行业样本…');
 }
 
-function screenChallenges(row) {
+function businessReview(review) {
+  if (!review) return '';
+  const {model, conclusion, pro, con, unknown, risks} = review;
+  const side = (title, items) => `<section><b>${title}</b><p>${items.map(esc).join('；') || '暂无直接证据'}</p></section>`;
+  return `<section class="ms-verdict"><h3>增长经得住核对吗？</h3><p>${esc(conclusion)}</p>
+    <p class="subtle">${esc(model.label)} · 按行业提出假设，不是已确认的业务结构</p><p>${esc(model.driver)}。${esc(model.check)}</p>
+    <div class="ms-sides">${side('支持增长', pro)}${side('反方证据', con)}</div>
+    ${unknown.length ? `<p class="subtle">${unknown.map(esc).join('')}</p>` : ''}
+    ${risks.map(item => `<details><summary>${esc(item.title)}</summary><p>${esc(item.detail)}${esc(item.check)}</p></details>`).join('')}
+    <small>C 级公开快照 → D 级推演 · 同比按单季，资产按期末。异常是核查线索，不是舞弊结论。</small></section>`;
+}
+
+function screenChallenges(row, review) {
   const {quarter, base, ttm, peers, rates} = row;
-  const ideas = [];
+  const ideas = (review?.perspectives || []).map(view => [`${view.name}｜${view.title}`, view.finding + view.challenge]);
   const gap = peers.revenue.gap;
   if (Number.isFinite(gap)) {
     const benchmark = base.revenue * (1 + peers.revenue.median / 100);
@@ -98,7 +110,7 @@ function screenChallenges(row) {
     if (key) ideas.push(['霍华德·马克斯｜先看下行风险', `期末${key === 'inventory' ? '存货' : '应收账款'}增长 ${screenPct(rates[key])}，比累计营收增速高 ${screenGap(rates[key] - rates.revenue)}。${key === 'inventory' ? '区分原料备货和滞销成品。若下季库存下降、毛利稳定且收现改善，积压假设减弱。' : '检查账龄、信用政策和期后收款。如果回款恢复且长账龄占比没有上升，放宽信用换增长的解释就减弱。'}`]);
   }
   return `<h3>大师方法交叉检验</h3><p class="subtle">火眼基于公开数据推演，不是本人发言或买卖建议。${row.industrial ? '' : '金融或行业未确认，不套用一般企业的经营现金判断。'}</p>
-    ${ideas.map(([title, detail]) => `<div class="ms-idea"><b>${title}</b><p>${esc(detail)}</p></div>`).join('') || '<p>可比数据不足，暂不推演。</p>'}`;
+    ${ideas.map(([title, detail]) => `<details class="ms-idea"><summary>${esc(title)}</summary><p>${esc(detail)}</p></details>`).join('') || '<p>可比数据不足，暂不推演。</p>'}`;
 }
 
 function screenDiscrepancies(row, cumulative, report) {
@@ -121,7 +133,7 @@ function screenRevisions(item) {
   return (item.revisions || []).map(prior => `<p>本机旧快照 ${esc(prior.observed.slice(0, 10))} · 公告 ${esc(prior.document)}：${Object.entries(prior.amounts).map(([key, amount]) => `${esc(labels[key])} ${screenAmount(amount)}`).join('，') || '金额相同，版本或日期变化'}。非首发数据。</p>`).join('');
 }
 
-function screenDetail({row, history, samples, synced, bridge}, report) {
+function screenDetail({row, history, samples, synced, bridge, review}, report) {
   const figures = Object.entries(screenMetrics).map(([key, label]) => [label, screenAmount(row.quarter[key]), screenPct(row.yoy[key]), screenPct(row.qoq[key]), screenAmount(row.ttm[key])]);
   const peer = (key, label) => `${label}：本公司 ${screenPct(row.yoy[key])}，其余 ${row.peers[key].count} 家中位数 ${screenPct(row.peers[key].median)}，差 ${screenGap(row.peers[key].gap)}`;
   const trend = history.map(item => item.missing ? [esc(item.period), '未匹配', '—', '—', '—'] : [esc(item.period), ...['revenue', 'profit', 'core', 'cash'].map(key => screenAmount(item.quarter[key]))]);
@@ -131,11 +143,12 @@ function screenDetail({row, history, samples, synced, bridge}, report) {
   return `<h3>${esc(row.name)} · ${esc(row.code)} · ${esc(row.period)}</h3><p>${screenFlags(row)}</p>
     <p class="subtle">公开三表快照 · ${esc(synced.slice(0, 10))} 同步。${row.kind === 'annual' ? '年报拆出第四季度，近四季为全年。' : ''} 可能含后续重述，不替代原文核对。</p>
     ${screenDiscrepancies(row, history[0].cumulative, report)}
+    ${businessReview(review)}
     ${screenTable(['项目', '本季', '同比', '环比', '近四季'], figures)}
     ${bridge ? `<h3>归母净利为什么变了？</h3><p>单季同比变化 ${screenAmount(bridge.change)}。固定去年同期归母净利率 ${screenPct(bridge.prior)}，收入变化贡献 ${screenAmount(bridge.sales)}；净利率变为 ${screenPct(bridge.current)}，贡献 ${screenAmount(bridge.margin)}。</p><p class="subtle">这是算术拆分，不等于因果。${Math.abs(bridge.sales) > Math.abs(bridge.margin) ? '收入项影响更大，需核对量价和并表范围。' : '利润率项影响不小，需核对成本、费用、税率和非经常损益。'}</p>` : ''}
     <h3>${esc(row.industry || '未确认行业')} · 同行单季同比</h3><p>${peer('revenue', '营收')}<br>${peer('profit', '归母')}</p>
     ${samples.length ? `<details><summary>看营收规模最接近的 ${samples.length} 家（不是全部样本）</summary>${screenTable(['公司', '单季营收', '营收同比', '归母同比'], samples.map(item => [screenButton(item), screenAmount(item.quarter.revenue), screenPct(item.yoy.revenue), screenPct(item.yoy.profit)]))}</details>` : ''}
-    ${screenChallenges(row)}<h3>单季变化</h3>${screenTable(['报告期', '营业总收入', '归母', '扣非', '经营现金'], trend)}
+    ${screenChallenges(row, review)}<h3>单季变化</h3>${screenTable(['报告期', '营业总收入', '归母', '扣非', '经营现金'], trend)}
     <p>上季营收同比 ${screenPct(row.prior_growth)} → 本季 ${screenPct(row.yoy.revenue)}。累计营收同比 ${screenPct(row.rates.revenue)}，期末应收同比 ${screenPct(row.rates.receivables)}，存货同比 ${screenPct(row.rates.inventory)}。</p>
     ${screenMethod()}<details><summary>逐期查看累计数、更新日期和原文</summary>${sources}</details>
     <div class="market-actions">${marketLink(row.url, '本期原文')}${catalogImportButton(row, '导入并深读本期')}</div><p id="market-import-status" role="status"></p>`;

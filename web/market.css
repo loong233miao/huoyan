@@ -35,6 +35,11 @@
 .ms-detail p,.ms-method p{margin:5px 0 10px}
 .ms-idea{border-left:3px solid #aa8550;padding:5px 12px;background:#fcf8ef;margin:10px 0}
 .ms-detail .market-actions{margin-top:16px}
+.ms-verdict{background:#f9f6ec;border-block:1px solid var(--line);margin:14px 0;padding:14px}
+.ms-sides{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:10px;margin:12px 0}
+.ms-sides section{padding:10px 12px;border-left:3px solid #366b57;background:#fffdf9}
+.ms-sides section+section{border-color:#9c4a31}
+.ms-sides p{margin-bottom:0}
 #market-screen select{min-width:0;max-width:100%}
 @media(max-width:600px){#market-screen .catalog-search>*{flex:1 1 124px}#market-screen .catalog-search input{flex-basis:100%}.ms-scroll td,.ms-scroll th{padding:9px 8px}}
 .company-overview{display:block}
