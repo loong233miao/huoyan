@@ -274,7 +274,10 @@ def perspectives(facts, checks, economics, tests=(), *, audit=(), direct=None, b
             _defence_case(view, facts)
         else:
             _downside_case(view, facts, direct)
-        driver = evidence.get({'彼得·林奇': 'region_test', '查理·芒格': 'physical_test', '段永平': 'unit_test'}.get(view['name']))
+        methods = {'彼得·林奇': ('region_test', 'capital_review'), '查理·芒格': ('physical_test',),
+                   '段永平': ('unit_test', 'research_test'), '巴菲特': ('capital_review', 'asset_test', 'research_test'),
+                   '霍华德·马克斯': ('depreciation_test', 'asset_test')}
+        driver = next((evidence[key] for key in methods.get(view['name'], ()) if key in evidence), None)
         if driver:
             view['driver'] = driver['id']
             _cite(view, driver['sources'])
@@ -284,6 +287,8 @@ def perspectives(facts, checks, economics, tests=(), *, audit=(), direct=None, b
                 view['check'] = '先用未取整的产销存明细核对差异，再判断备货是否合理。' + view['check']
             elif driver['id'] == 'unit_test':
                 view['check'] = '先核对同规格产品的成交价、良率和单位材料成本；均价提高也可能只是产品组合变了。' + view['check']
+            elif driver['id'] in ('capital_review', 'asset_test', 'research_test', 'depreciation_test'):
+                view['check'] = driver['limit'] + view['check']
         result.append(view)
     return result
 

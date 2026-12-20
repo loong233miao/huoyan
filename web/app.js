@@ -487,6 +487,7 @@ function analysisConsent() {
 document.addEventListener('input', event => {
   if (event.target.matches('.rs-reverse input')) updateReverse(event.target);
   if (event.target.matches('.rs-gross input')) updateGross(event.target);
+  if (event.target.matches('.rs-depreciation input')) updateDepreciation(event.target);
 });
 
 function openModal(title, body, actions = "") {

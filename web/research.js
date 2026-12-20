@@ -205,6 +205,11 @@ function researchCycleAnswer(report, query) {
     return '<div class="rs-local"><p>利润同比和市场预期是两回事。先比公告前的同口径预期，再看公告后相对行业的走势和成交量。</p></div>';
   }
   const topics = [
+    [/转固|折旧|投产/, ['depreciation_test','asset_test']],
+    [/上年投入|扩产.*(回报|兑现)|投入.*(兑现|回报)/, ['capital_review','asset_test','research_test','financial_mix']],
+    [/在建工程|固定资产|产能利用率/, ['asset_test','depreciation_test']],
+    [/研发费用|研发投入|无形资产/, ['research_test','expenses']],
+    [/净息差|赔付率|承保|归母利润占比/, ['financial_mix','finance']],
     [/境外|境内|国外|海外|国内|地区|区域/, ['region_test']],
     [/库存量|实物库存|产销差|产量|生产量|销售量|销量.*库存/, ['physical_test','volume']],
     [/单位成本|售价|量价|价差|降价|保住毛利|均价/, ['unit_test','unit_margin','economics']],
@@ -330,7 +335,7 @@ function masterPerspectives(report) {
     return `<div class="modal-body rs-basis">${notice}<h3>${reason}</h3>${finance && !report.synthetic && !report.interim_view?.risky ? researchBasis(finance) : ''}</div>`;
   }
   const debate = masterDebate(cycle, views);
-  const drivers = Object.fromEntries((cycle.questions || []).filter(item => cycle.driver_ids?.includes(item.id)).map(item => [item.id, item]));
+  const drivers = Object.fromEntries((cycle.questions || []).filter(item => cycle.driver_ids?.includes(item.id) || cycle.capital_ids?.includes(item.id)).map(item => [item.id, item]));
   const chain = report.industry_chain;
   const combined = cycle.synthesis;
   const sources = combined ? cycle.questions.filter(item => combined.tests.includes(item.id)).flatMap(item => item.sources) : [];
@@ -448,6 +453,49 @@ function growthDrivers(report) {
       <div class="rs-check-body">${researchBasis(card)}${card.id === 'unit_test' ? grossControls(card.scenario) : ''}</div></details>`).join('')}</section>`;
 }
 
+function depreciationImpact(scenario, share, years, contribution) {
+  const base = researchNumber(scenario?.base), revenue = researchNumber(scenario?.revenue);
+  if (!(base > 0 && revenue > 0) || ![share, years, contribution].every(Number.isFinite) || share < 0 || share > 100 ||
+      !Number.isInteger(years) || years < 1 || years > 40 || contribution < 0 || contribution > 100) return '';
+  const annual = base * share / 100 / years;
+  const amount = value => researchAmount({unit:'元', value});
+  if (!annual) return '假设没有转固，不产生这部分新增折旧。';
+  const cost = `全年新增折旧约 ${amount(annual)}。`;
+  if (!contribution) return cost + '新增业务不贡献利润，增加销售额也无法覆盖这笔折旧。';
+  const required = annual * 100 / contribution;
+  return cost + `若只靠新业务覆盖，需新增收入约 ${amount(required)}，相当于本期收入的 ${fixed(required/revenue*100)}%。`;
+}
+
+function updateDepreciation(input) {
+  const panel = input.closest('.rs-depreciation');
+  const scenario = state.report?.cycle_reading?.questions?.find(card => card.id === 'depreciation_test')?.scenario;
+  const values = [...panel.querySelectorAll('input')].map(slider => {
+    slider.previousElementSibling.textContent = `${slider.value}${slider.dataset.unit}`;
+    return slider.valueAsNumber;
+  });
+  panel.querySelector('[role="status"]').textContent = depreciationImpact(scenario, ...values);
+}
+
+function depreciationControls(scenario) {
+  const result = depreciationImpact(scenario, 100, 10, 20);
+  if (!result) return '';
+  const controls = [['下期初转固比例', 0, 100, 100, '%'], ['折旧年限', 1, 40, 10, '年'], ['新增收入贡献率', 0, 100, 20, '%']];
+  return `<div class="rs-scenario rs-depreciation"><b>试算：新业务能否覆盖新增折旧？</b>${controls.map(([label, min, max, value, unit]) =>
+    `<label>${label}<output>${value}${unit}</output><input type="range" min="${min}" max="${max}" value="${value}" data-unit="${unit}" aria-label="${label}"></label>`).join('')}
+    <p role="status">${esc(result)}</p><small>假设零残值、全年直线折旧。贡献率指新增收入扣除变动成本后、扣新增折旧前的比例，默认 20% 仅为示例，不是公司披露值。</small></div>`;
+}
+
+function capitalPanel(report) {
+  const cycle = report.cycle_reading;
+  if (!cycle?.capital_ids?.length || report.synthetic || report.interim_view?.risky) return '';
+  const labels = {asset_test:'固定资产', research_test:'研发投入', depreciation_test:'折旧压力', capital_review:'跨年复盘', financial_mix:'盈利拆解', finance:'金融业务'};
+  const cards = cycle.capital_ids.map(key => cycle.questions.find(card => card.id === key)).filter(Boolean);
+  const title = cycle.capital_ids.some(key => ['financial_mix','finance'].includes(key)) ? '收入与盈利' : '投入与回报';
+  return `<section class="rs-checks rs-capital" aria-label="${title}"><div><h2>${title}</h2><small>${esc(cycle.scope)}</small></div>
+    ${cards.map((card, index) => `<details${index === 0 ? ' open' : ''}><summary><b>${esc(labels[card.id])}</b><span>${esc(card.title)}</span></summary>
+      <div class="rs-check-body">${researchBasis(card)}${card.id === 'depreciation_test' ? depreciationControls(card.scenario) : ''}</div></details>`).join('')}</section>`;
+}
+
 let chainRequest = null;
 
 function chainSources(row, report) {
@@ -528,7 +576,7 @@ function researchOpinion(report, lead = researchLead(report)) {
       ? `<button type="button" class="rs-more rs-basis-button" data-action="research-basis" aria-haspopup="dialog">${cards.length === 1 ? '查看判断依据' : `查看全部 ${cards.length} 条依据`} ${icon('arrow')}</button>`
       : `<button type="button" class="rs-more" data-action="research-tab" data-id="sources">回到原文 ${icon('arrow')}</button>`}
     <button type="button" class="rs-more rs-masters-button" data-action="research-masters" aria-haspopup="dialog">看看大师怎么说 ${icon('arrow')}</button>
-    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>${growthDrivers(report)}${industryChainPanel(report)}${filingChecks(report)}`;
+    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>${growthDrivers(report)}${capitalPanel(report)}${industryChainPanel(report)}${filingChecks(report)}`;
 }
 
 function annualFigureDetails(report) {

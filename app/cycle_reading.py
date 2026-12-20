@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app import filing_review, financial_checks, growth_drivers, master_views, operating_lenses, profit_outlook, research_thesis
+from app import capital_review, filing_review, financial_checks, growth_drivers, master_views, operating_lenses, profit_outlook, research_thesis
 from app.core import UNITS
 from app.filing_verification import identity
 from app.narrative import money
@@ -476,8 +476,11 @@ def cycle_reading(report, prior_reports=(), *, products=()):
         watch = ('净息差是否企稳？对照逾期和不良生成，区分拨备变化与信用恶化。' if sector == '银行' else
                  '区分承保与投资收益，核对赔付率和新业务价值，不能只看保费。')
         questions = [_question('finance', '还要核实哪些经营数据？', growth, watch, revenue.sources + sector_sources)]
+        capital = capital_review.analyze(report, facts, {}, None, sector)
+        if capital:
+            questions[0] = capital[0] | {'id': 'finance', 'sources': capital[0]['sources'] + sector_sources}
         return dict(scope=scope, title=f'{sector}业务，收入不能代替盈利质量', detail=growth + watch,
-                    questions=questions, watch=watch)
+                    questions=questions, watch=watch, capital_ids=['finance'] if capital else [])
     physical = [] if view else _volumes(report, year, include_conflicts=True)
     volumes = [item for item in physical if not item.stock_conflict]
     history = None if view else _history(report, prior_reports, revenue)
@@ -521,7 +524,8 @@ def cycle_reading(report, prior_reports=(), *, products=()):
     elif cash:
         detail += cash['detail'].split('。')[0] + '。'
     selected = profit_outlook.target(facts)
-    if not prior and not economics and not cash and not physical and not gap and not selected:
+    if not prior and not economics and not cash and not physical and not gap and not selected and not any(
+            facts.get(key) and facts[key].before is not None for key in ('fixed_assets', 'construction', 'research', 'profit')):
         return None
     boundary = '公司收入不是行业景气指数。缺少可比的行业供需和价格序列，不能据此确定周期高低点。'
     signal = _question('cycle', '收入变化能证明行业反转吗？', growth, boundary + watch,
@@ -607,6 +611,10 @@ def cycle_reading(report, prior_reports=(), *, products=()):
     checks, summary = financial_checks.cross_checks(facts, bool(view))
     questions.extend(_question(item.key, item.title, item.detail, item.limit, item.sources) for item in checks)
     reading = dict(scope=scope, title=title, detail=detail, questions=questions, watch=watch)
+    capital = capital_review.analyze(report, facts, previous, bridge, sector)
+    if capital:
+        reading['capital_ids'] = [item['id'] for item in capital]
+        questions.extend(capital)
     drivers = [] if view else growth_drivers.analyze(report, year, facts, physical, earlier, unit_margin)
     if drivers:
         reading['driver_ids'] = [item['id'] for item in drivers]
@@ -624,7 +632,7 @@ def cycle_reading(report, prior_reports=(), *, products=()):
         reading['reverse_basis'] = basis
     tests = research_thesis.evaluate(facts, previous, bridge, economics, expenses)
     reading['perspectives'] = master_views.perspectives(facts, checks, economics, tests, audit=audit, direct=direct,
-                                                       bridge=bridge, unit_margin=unit_margin, drivers=drivers)
+                                                       bridge=bridge, unit_margin=unit_margin, drivers=drivers + capital)
     reading['contrast'] = master_views.contrast(facts)
     for test in tests:
         question = _question(test.key, test.question, test.evidence + test.alternative, test.reversal, test.sources)

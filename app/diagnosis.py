@@ -7,7 +7,7 @@ from app.automatic import (AMOUNT, CELL, analyze_automatically, compact_with_pos
                            empty_item, extract_item, fingerprint, shanghai_rows, beijing_rows)
 from app.core import UNITS, number
 
-VERSION = "business-diagnosis-v2"
+VERSION = "business-diagnosis-v3"
 NOTICE = "本地规则经营诊断，未经人工确认；信号不是因果结论、审计意见或投资建议，不判断周期位置或预测股价。"
 LABELS = {
     "revenue": "营业收入", "profit": "归母净利润", "cashflow": "经营现金流净额",
@@ -15,12 +15,14 @@ LABELS = {
     "cost": "营业成本", "selling": "销售费用", "administrative": "管理费用",
     "research": "研发费用", "financial": "财务费用", "total_profit": "合并净利润", "profit_before_tax": "合并利润总额",
     "receivables": "应收账款账面价值", "inventory": "存货账面价值", "equity": "期末归母净资产",
+    "fixed_assets": "固定资产", "construction": "在建工程", "assets": "资产总计", "intangibles": "无形资产",
 }
 ROWS = {
     "income": {"statement_revenue": "营业收入", "cost": "营业成本", "selling": "销售费用",
                "administrative": "管理费用", "research": "研发费用", "financial": "财务费用",
                "total_profit": "净利润", "profit_before_tax": "利润总额"},
-    "balance": {"receivables": "应收账款", "inventory": "存货", "equity": "归属于母公司所有者权益合计"},
+    "balance": {"receivables": "应收账款", "inventory": "存货", "equity": "归属于母公司所有者权益合计",
+                "fixed_assets": "固定资产", "construction": "在建工程", "assets": "资产总计", "intangibles": "无形资产"},
 }
 SECTION = re.compile(r"(合并|母公司)(资产负债表|利润表|现金流量表|所有者权益变动表)")
 STOP = re.compile(r"财务报表附注|公司基本情况|审计报告")
