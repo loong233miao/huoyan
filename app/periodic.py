@@ -389,7 +389,7 @@ def extract(report):
                      "direct": direct, "cumulative": cumulative, "balance": snapshot}
 
 
-def product_signals(report, revenue=None, include_gains=False, limit=3):
+def product_signals(report, revenue=None, include_gains=False, limit=3, *, industries=False):
     rows = []
     active, unit, heading = None, None, None
     pages = text_evidence(report)
@@ -414,7 +414,7 @@ def product_signals(report, revenue=None, include_gains=False, limit=3):
                 if block.startswith("分") and block in ("分产品", "分产品或服务", "分产品与服务", "分行业", "分地区", "分销售模式", "分服务"):
                     heading = block
                     continue
-                if not heading or not heading.startswith("分产品") or not unit:
+                if not heading or not unit or not (heading == '分行业' if industries else heading.startswith('分产品')):
                     continue
                 # Some PDFs split a decimal or product name across extracted lines.
                 amount_cell = AMOUNT.replace(r"\.\d{2}", r"\.\s*\d\s*\d")

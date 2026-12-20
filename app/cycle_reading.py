@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app import filing_review, financial_checks, master_views, operating_lenses, profit_outlook, research_thesis
+from app import filing_review, financial_checks, growth_drivers, master_views, operating_lenses, profit_outlook, research_thesis
 from app.core import UNITS
 from app.filing_verification import identity
 from app.narrative import money
@@ -120,6 +120,7 @@ class Volume:
     current: tuple
     previous: tuple | None
     source: dict
+    stock_conflict: bool = False
 
 
 def _vertical(lines, year, source):
@@ -140,11 +141,13 @@ def _vertical(lines, year, source):
             if len({part[2] for part in parts}) != 1:
                 continue
             numbers = [tuple(map(dec, part.groups()[2:])) for part in parts]
-            if any(now < 0 or prev <= 0 or abs((now / prev - 1) * 100 - rate) > Decimal('.06')
-                   for now, prev, rate in numbers):
+            if any(now < 0 or prev <= 0 for now, prev, rate in numbers):
                 continue
+            errors = [abs((now / prev - 1) * 100 - rate) > Decimal('.06') for now, prev, rate in numbers]
             current, previous, rates = zip(*numbers)
-            yield Volume(name, parts[0][2], *rates, current, previous, source)
+            if any(errors[:2]) or (errors[2] and current[1] - current[0] != current[2] - previous[2]):
+                continue
+            yield Volume(name, parts[0][2], *rates, current, previous, source, errors[2])
 
 
 def _horizontal(lines, source):
@@ -168,7 +171,7 @@ def _horizontal(lines, source):
             yield Volume(cells[0], cells[1], sales_rate, output_rate, stock_rate, (sales, output, stock), None, source)
 
 
-def _volumes(report, year):
+def _volumes(report, year, *, include_conflicts=False):
     rows = {}
     pages = _pages(report)
     for page in text_evidence(report):
@@ -184,7 +187,7 @@ def _volumes(report, year):
                 continue
             if _PHYSICAL.fullmatch(item.unit):
                 rows.setdefault(item.name, []).append(item)
-    return [group[0] for group in rows.values() if len(group) == 1]
+    return [group[0] for group in rows.values() if len(group) == 1 and (include_conflicts or not group[0].stock_conflict)]
 
 
 def _question(key, title, detail, limit, sources):
@@ -290,6 +293,7 @@ def _unit_margin(report, volumes, products, revenue):
         limit = '上期收入和成本按披露增幅反推，含舍入误差。规格和客户结构变化也会改变均价，不能单凭均价判断涨价或降本。'
         question = _question('unit_margin', f'{item.name}每卖一{item.unit}，赚得更多了吗？', detail, limit, [item.source, row])
         question['comparison'] = (item.name, item.sales, price_change, cost_change, unit_change)
+        question['breakdown'] = growth_drivers.breakdown(item, sales, old_sales, cost, old_cost, question['sources'])
         return question
 
 
@@ -474,7 +478,8 @@ def cycle_reading(report, prior_reports=(), *, products=()):
         questions = [_question('finance', '还要核实哪些经营数据？', growth, watch, revenue.sources + sector_sources)]
         return dict(scope=scope, title=f'{sector}业务，收入不能代替盈利质量', detail=growth + watch,
                     questions=questions, watch=watch)
-    volumes = [] if view else _volumes(report, year)
+    physical = [] if view else _volumes(report, year, include_conflicts=True)
+    volumes = [item for item in physical if not item.stock_conflict]
     history = None if view else _history(report, prior_reports, revenue)
     previous, previous_report = history or ({}, None)
     prior = previous.get('revenue')
@@ -516,7 +521,7 @@ def cycle_reading(report, prior_reports=(), *, products=()):
     elif cash:
         detail += cash['detail'].split('。')[0] + '。'
     selected = profit_outlook.target(facts)
-    if not prior and not economics and not cash and not volumes and not gap and not selected:
+    if not prior and not economics and not cash and not physical and not gap and not selected:
         return None
     boundary = '公司收入不是行业景气指数。缺少可比的行业供需和价格序列，不能据此确定周期高低点。'
     signal = _question('cycle', '收入变化能证明行业反转吗？', growth, boundary + watch,
@@ -533,8 +538,8 @@ def cycle_reading(report, prior_reports=(), *, products=()):
         if facts.get('profit'):
             cash['sources'].extend(facts['profit'].sources)
     unit_margin = None
+    earlier = _volumes(previous_report, year - 1) if previous_report and physical else []
     if volumes:
-        earlier = _volumes(previous_report, year - 1) if previous_report else []
         title, volume_summary, watch, volume = _volume_signal(volumes, earlier, sector, facts)
         detail = volume_summary
         if pressure:
@@ -545,7 +550,8 @@ def cycle_reading(report, prior_reports=(), *, products=()):
             volume['limit'] += _CHECKS.get(sector, '')
         volume['sources'].extend(sector_sources)
         questions.insert(0, volume)
-        unit_margin = _unit_margin(report, volumes, products, revenue)
+    if physical:
+        unit_margin = _unit_margin(report, physical, products, revenue)
         if unit_margin:
             questions.insert(1, unit_margin)
     spending = operating_lenses.investment(facts)
@@ -601,6 +607,10 @@ def cycle_reading(report, prior_reports=(), *, products=()):
     checks, summary = financial_checks.cross_checks(facts, bool(view))
     questions.extend(_question(item.key, item.title, item.detail, item.limit, item.sources) for item in checks)
     reading = dict(scope=scope, title=title, detail=detail, questions=questions, watch=watch)
+    drivers = [] if view else growth_drivers.analyze(report, year, facts, physical, earlier, unit_margin)
+    if drivers:
+        reading['driver_ids'] = [item['id'] for item in drivers]
+        questions.extend(drivers)
     audit = filing_review.review(report, previous_report, facts, direct)
     if audit:
         reading['review_ids'] = [item['id'] for item in audit]
@@ -614,7 +624,7 @@ def cycle_reading(report, prior_reports=(), *, products=()):
         reading['reverse_basis'] = basis
     tests = research_thesis.evaluate(facts, previous, bridge, economics, expenses)
     reading['perspectives'] = master_views.perspectives(facts, checks, economics, tests, audit=audit, direct=direct,
-                                                       bridge=bridge, unit_margin=unit_margin)
+                                                       bridge=bridge, unit_margin=unit_margin, drivers=drivers)
     reading['contrast'] = master_views.contrast(facts)
     for test in tests:
         question = _question(test.key, test.question, test.evidence + test.alternative, test.reversal, test.sources)

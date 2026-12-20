@@ -237,11 +237,12 @@ def _downside_case(view, facts, direct):
         view['challenge'] = f'经营现金净额每恶化相当于本期绝对值的 1%，购建后余量就减少 {money(abs(cash.now)/100)}。这不等于现金余额或偿债能力。'
 
 
-def perspectives(facts, checks, economics, tests=(), *, audit=(), direct=None, bridge=None, unit_margin=None):
+def perspectives(facts, checks, economics, tests=(), *, audit=(), direct=None, bridge=None, unit_margin=None, drivers=()):
     views = [_owner(facts), _growth(facts), _inversion(facts, {item.key: item for item in checks}),
              _business(facts, economics), _defence(facts), _downside(facts)]
     tests_by_key = {item.key: item for item in tests}
     review = {item['id']: item for item in audit}
+    evidence = {item['id']: item for item in drivers}
     roles = [('funding_test', 'conversion_test', 'cash_bridge_test'), ('earnings_test', 'margin_test'),
              ('cash_bridge_test', 'earnings_test'), ('margin_test',), ('earnings_test',), ('funding_test',)]
     result = []
@@ -273,6 +274,16 @@ def perspectives(facts, checks, economics, tests=(), *, audit=(), direct=None, b
             _defence_case(view, facts)
         else:
             _downside_case(view, facts, direct)
+        driver = evidence.get({'彼得·林奇': 'region_test', '查理·芒格': 'physical_test', '段永平': 'unit_test'}.get(view['name']))
+        if driver:
+            view['driver'] = driver['id']
+            _cite(view, driver['sources'])
+            if driver['id'] == 'region_test':
+                view['check'] = '先核对增长来源地区的后续交付与回款。地区集中和客户集中可能重叠，不能把两次压力测试相加。' + view['check']
+            elif driver['id'] == 'physical_test' and driver['conflict']:
+                view['check'] = '先用未取整的产销存明细核对差异，再判断备货是否合理。' + view['check']
+            elif driver['id'] == 'unit_test':
+                view['check'] = '先核对同规格产品的成交价、良率和单位材料成本；均价提高也可能只是产品组合变了。' + view['check']
         result.append(view)
     return result
 

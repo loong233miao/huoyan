@@ -205,6 +205,9 @@ function researchCycleAnswer(report, query) {
     return '<div class="rs-local"><p>利润同比和市场预期是两回事。先比公告前的同口径预期，再看公告后相对行业的走势和成交量。</p></div>';
   }
   const topics = [
+    [/境外|境内|国外|海外|国内|地区|区域/, ['region_test']],
+    [/库存量|实物库存|产销差|产量|生产量|销售量|销量.*库存/, ['physical_test','volume']],
+    [/单位成本|售价|量价|价差|降价|保住毛利|均价/, ['unit_test','unit_margin','economics']],
     [/销售收现|销售收款|采购付现|采购付款/, ['direct_cash']],
     [/大客户|客户集中|前五.*客户/, ['customer_exposure']],
     [/付款更快|收现比例|收现比/, ['collection_test']],
@@ -225,8 +228,7 @@ function researchCycleAnswer(report, query) {
     [/四费|费用|获客成本|销售投入|研发投入|降费|省下来的/, ['expenses']],
     [/周转|应收账款|应收款|收得快|收钱|回款速度|卖得慢/, ['turnover']],
     [/资本开支|资本支出|购建|扩产|投入加大|增加投入/, ['investment']],
-    [/库存|积压|备货|滞销|产销|去库/, ['volume','recheck']],
-    [/单位成本|售价|量价|价差|降价/, ['unit_margin','economics']],
+    [/库存|积压|备货|滞销|产销|去库/, ['physical_test','volume','recheck']],
     [/毛利|成本优势|竞争力/, ['economics']],
     [/扣非|非经常/, ['recurring']],
     [/现金|占款|回款/, ['recheck','settlement','cash_check']],
@@ -328,6 +330,7 @@ function masterPerspectives(report) {
     return `<div class="modal-body rs-basis">${notice}<h3>${reason}</h3>${finance && !report.synthetic && !report.interim_view?.risky ? researchBasis(finance) : ''}</div>`;
   }
   const debate = masterDebate(cycle, views);
+  const drivers = Object.fromEntries((cycle.questions || []).filter(item => cycle.driver_ids?.includes(item.id)).map(item => [item.id, item]));
   const chain = report.industry_chain;
   const combined = cycle.synthesis;
   const sources = combined ? cycle.questions.filter(item => combined.tests.includes(item.id)).flatMap(item => item.sources) : [];
@@ -341,6 +344,7 @@ function masterPerspectives(report) {
     ${views.map((view, index) => `<details${index === 0 ? ' open' : ''}>
       <summary><span><strong>${esc(view.name)}</strong><small>${esc(view.focus)}</small></span>${esc(view.title)}</summary>
       <p><b>数据依据</b>${esc(view.detail)}</p>
+      ${drivers[view.driver] ? `<p class="rs-challenge"><b>${esc(drivers[view.driver].title)}</b>${esc(drivers[view.driver].detail)}</p>` : ''}
       ${chain?.tests?.[view.name] ? `<p class="rs-synthesis"><b>换成同业表现</b>${esc(chain.tests[view.name])}</p>` : ''}
       ${view.challenge ? `<p class="rs-challenge"><b>反过来看</b>${esc(view.challenge)}</p>` : ''}
       <p class="rs-limit"><b>改判条件</b>${esc(view.check)}</p>
@@ -394,6 +398,54 @@ function updateReverse(input) {
   if (!panel) return;
   const values = ['market', 'multiple', 'years'].map(name => panel.querySelector(`[name="${name}"]`).valueAsNumber);
   panel.nextElementSibling.textContent = reverseEarnings(state.report?.cycle_reading?.reverse_basis, ...values) || '填入正数市值和倍数，选择 1 至 10 个整年。';
+}
+
+function grossSensitivity(scenario, price, cost, volume) {
+  const sales = researchNumber(scenario?.sales), spend = researchNumber(scenario?.cost);
+  if (!(sales > spend && spend > 0) || ![price, cost, volume].every(value => Number.isFinite(value) && Math.abs(value) <= 50)) return '';
+  const base = sales - spend;
+  const revised = sales * (1 + price / 100) - spend * (1 + cost / 100);
+  const gross = revised * (1 + volume / 100);
+  const change = (gross / base - 1) * 100;
+  const summary = `情景毛利 ${researchAmount({unit:'元', value:gross})}，较本期 ${change > 0 ? '+' : ''}${change.toFixed(2)}%。`;
+  if (revised <= sales * Number.EPSILON) return summary + '单位毛利不再为正，靠增加销量无法保住原毛利。';
+  const required = (base / revised - 1) * 100;
+  const threshold = Math.abs(required) < .005 ? '维持本期销量即可保住毛利。' :
+    `要保住本期毛利，销量${required > 0 ? '至少增加' : '最多可下降'} ${Math.abs(required).toFixed(2)}%（相对本期）。`;
+  const sold = researchNumber(scenario.sold), made = researchNumber(scenario.made);
+  if (!(sold > 0 && made != null && made >= 0 && scenario.unit)) return summary + threshold;
+  const target = sold * base / revised;
+  const difference = target - made;
+  return summary + threshold + `所需销量约 ${fixed(target)} ${scenario.unit}，比本期产量${difference > 0 ? '多' : '少'} ${fixed(Math.abs(difference))} ${scenario.unit}。`;
+}
+
+function updateGross(input) {
+  const controls = input.closest('.rs-gross');
+  const scenario = state.report?.cycle_reading?.questions?.find(card => card.id === 'unit_test')?.scenario;
+  const values = [...controls.querySelectorAll('input')].map(slider => {
+    slider.previousElementSibling.textContent = `${slider.valueAsNumber > 0 ? '+' : ''}${slider.value}%`;
+    return slider.valueAsNumber;
+  });
+  controls.querySelector('[role="status"]').textContent = grossSensitivity(scenario, ...values);
+}
+
+function grossControls(scenario) {
+  const result = grossSensitivity(scenario, -5, 0, 0);
+  if (!result) return '';
+  const controls = [['单位收入变化', -5], ['单位成本变化', 0], ['销量变化', 0]];
+  return `<div class="rs-scenario rs-gross"><b>试算：降价后要多卖多少？</b>${controls.map(([label, value]) =>
+    `<label>${label}<output>${value}%</output><input type="range" min="-50" max="50" step="1" value="${value}" aria-label="${label}"></label>`).join('')}
+    <p role="status">${esc(result)}</p><small>以本期为基准，假设单位收入、单位成本与销量可以独立变化；不代表订单、产能或预测。</small></div>`;
+}
+
+function growthDrivers(report) {
+  const cycle = report.cycle_reading;
+  if (!cycle?.driver_ids?.length || report.synthetic || report.interim_view) return '';
+  const labels = {region_test:'地区贡献', physical_test:'产销核对', unit_test:'量价成本'};
+  const cards = cycle.driver_ids.map(key => cycle.questions.find(card => card.id === key)).filter(Boolean);
+  return `<section class="rs-checks rs-drivers" aria-label="增长从哪里来"><div><h2>增长从哪里来？</h2><small>${esc(cycle.scope)}</small></div>
+    ${cards.map((card, index) => `<details${index === 0 || card.conflict ? ' open' : ''}><summary><b>${card.proxy ? '假设试算' : esc(labels[card.id])}</b><span>${esc(card.title)}</span></summary>
+      <div class="rs-check-body">${researchBasis(card)}${card.id === 'unit_test' ? grossControls(card.scenario) : ''}</div></details>`).join('')}</section>`;
 }
 
 let chainRequest = null;
@@ -476,7 +528,7 @@ function researchOpinion(report, lead = researchLead(report)) {
       ? `<button type="button" class="rs-more rs-basis-button" data-action="research-basis" aria-haspopup="dialog">${cards.length === 1 ? '查看判断依据' : `查看全部 ${cards.length} 条依据`} ${icon('arrow')}</button>`
       : `<button type="button" class="rs-more" data-action="research-tab" data-id="sources">回到原文 ${icon('arrow')}</button>`}
     <button type="button" class="rs-more rs-masters-button" data-action="research-masters" aria-haspopup="dialog">看看大师怎么说 ${icon('arrow')}</button>
-    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>${industryChainPanel(report)}${filingChecks(report)}`;
+    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>${growthDrivers(report)}${industryChainPanel(report)}${filingChecks(report)}`;
 }
 
 function annualFigureDetails(report) {
