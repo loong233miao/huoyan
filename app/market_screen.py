@@ -7,8 +7,8 @@ from collections import defaultdict
 from datetime import datetime
 
 from app.company_search import company_initials, initials_query, search_text
-from app.market import CHINA
-from app.market_facts import KINDS, TABLES, VERSION, gaps
+from app.market import CHINA, MarketUnavailable
+from app.market_facts import END, KINDS, TABLES, VERSION, gaps, match_statement, read_table
 from app.business_review import quarter_checks, review
 from app.business_evidence import comparisons
 from app.industry_evidence import peer_breadth
@@ -172,13 +172,42 @@ def source_history(db, row, position, today):
                                       amounts={key: original[key] for key in (*FLOW, 'inventory', 'receivables')
                                                if original[key] != item[key]}))
         results.append(dict(period=period_key(number), url=item['url'], date=item['date'], notice=json.loads(item['notice']),
-                            revisions=revisions, document=item['document_id'],
+                            revisions=revisions, document=item['document_id'], industry=item['industry'],
                             quarter=quarterly(history, number), cumulative={key: item[key] for key in FLOW},
                             inventory=item['inventory'], receivables=item['receivables']))
     return results
 
 
-def follow_up(catalog, code, period):
+def plan_basis(history, position):
+    result = []
+    for number in range(position - 3, position + 1):
+        item = history.get(number, {})
+        previous = history.get(number - 1, {}) if number % 4 else {}
+        result.append(dict(period=period_key(number + 4), base_period=period_key(number),
+                           document=item.get('document_id'), subtract=previous.get('document_id'),
+                           industry=item.get('industry'), base=quarterly(history, number),
+                           comparable=not previous or previous['industry'] == item.get('industry')))
+    return result
+
+
+def subsequent(history, position, current):
+    rows = []
+    for target in range(position + 1, position + 5):
+        item = dict(period=period_key(target), status='pending')
+        if target in history:
+            following = analyze(history, target)
+            previous = history.get(target - 1) if target % 4 else None
+            same = (following['industrial'] == current['industrial'] and following['industry'] == current['industry']
+                    and (not previous or previous['industry'] == current['industry']))
+            item.update(status='ready' if same else 'scope', date=history[target]['date'], document=following['id'],
+                        url=following['url'], notice=json.loads(history[target]['notice']),
+                        quarter=following['quarter'] if same else None,
+                        checks=quarter_checks(following['quarter'], following['base'], following['industrial']) if same else [])
+        rows.append(item)
+    return rows
+
+
+def follow_up(catalog, code, period, *, online=False):
     position = int(period[:4]) * 4 + int(period[-1]) - 1
     target = position + 1
     result = dict(period=period_key(target), code=code, status='unavailable')
@@ -192,19 +221,42 @@ def follow_up(catalog, code, period):
         source = anchor[0]
         history = {}
         for item in db.execute(FIELDS + JOIN + ' AND docs.issuer=? AND facts.org=? AND docs.year BETWEEN ? AND ?',
-                               (VERSION, today, source['issuer'], source['org'], (position - 5) // 4, target // 4)):
+                               (VERSION, today, source['issuer'], source['org'], (position - 5) // 4, (position + 4) // 4)):
             number = index(item['year'], item['kind'])
-            if number <= target:
+            if number <= position + 4:
                 history[number] = dict(item)
+        candidates = []
+        if online:
+            for record in db.execute('''SELECT * FROM periodic_disclosures WHERE issuer=? AND code=? AND date<=?
+                                     AND year BETWEEN ? AND ?''', (source['issuer'], code, today, position // 4, position // 4 + 1)):
+                number = index(record['year'], record['kind'])
+                if position < number <= position + 4 and number not in history:
+                    candidates.append((number, dict(record)))
+    for number, record in candidates:
+        day = f"{record['year']}-{END[record['kind']]}"
+        codes = {record['code'], record['disclosed_code']}
+        try:
+            row, _ = match_statement(record, [read_table(table, day, codes=codes) for table in TABLES])
+        except (ValueError, KeyError, TypeError, MarketUnavailable):
+            result['partial'] = True
+            continue
+        if row and row['org'] == source['org']:
+            with catalog.connection() as db:
+                current = db.execute('SELECT document_id FROM periodic_disclosures WHERE issuer=? AND year=? AND kind=?',
+                                     (record['issuer'], record['year'], record['kind'])).fetchone()
+            if current and current[0] == record['document_id']:
+                history[number] = record | row
+    if candidates:
+        with catalog.connection() as db:
+            live = {index(item['year'], item['kind']): item['document_id'] for item in db.execute(
+                'SELECT year,kind,document_id FROM periodic_disclosures WHERE issuer=?', (source['issuer'],))}
+        if any(live.get(number) != row['document_id'] for number, row in history.items()):
+            return result
     current = analyze(history, position)
-    result.update(anchor=current['id'], original=quarter_checks(current['quarter'], current['base'], current['industrial']))
-    if target not in history:
-        return result | {'status': 'pending'}
-    following = analyze(history, target)
-    if following['industrial'] != current['industrial']:
-        return result | {'status': 'scope'}
-    return result | dict(status='ready', date=history[target]['date'], document=following['id'], url=following['url'],
-                         checks=quarter_checks(following['quarter'], following['base'], following['industrial']))
+    periods = subsequent(history, position, current)
+    result.update(anchor=current['id'], original=quarter_checks(current['quarter'], current['base'], current['industrial']),
+                  basis=plan_basis(history, position), periods=periods)
+    return result | periods[0]
 
 
 def screen(catalog, period='', q='', industry='', board='', signal='', order='code', page=1, code=''):
@@ -230,7 +282,10 @@ def screen(catalog, period='', q='', industry='', board='', signal='', order='co
             else:
                 peers = []
             history = source_history(db, row, number, today)
+            inputs = {number - offset: dict(item['cumulative'], document_id=item['document'], industry=item['industry'])
+                      for offset, item in enumerate(history[:5]) if not item.get('missing')}
             return dict(row=row, samples=peers[:4], history=history, synced=batches[number],
+                        basis=plan_basis(inputs, number),
                         review=review(row, history), breadth=peer_breadth(row, rows), comparison=comparisons(row, rows),
                         bridge=profit_bridge(row['quarter'], row['base']) if row['industrial'] else None)
         unmatched = gaps(db, number // 4, KINDS[number % 4]) if number and not industry and not signal else []

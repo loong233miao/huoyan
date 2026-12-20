@@ -371,6 +371,7 @@ function trackingCard(item) {
 const pinnedKey = 'huoyan-quarter-hypotheses-v1';
 let reviewingPins = false;
 const pinStatus = new Map();
+const lastOnlineReview = new Map();
 
 function pinnedReviews() {
   try {
@@ -384,14 +385,21 @@ function savePinnedReviews(entries) {
   localStorage.setItem(pinnedKey, JSON.stringify(entries));
 }
 
-function pinMarketReview({row, review, synced}) {
+function pinMarketReview(context) {
+  const {row, review, synced, plan, basis} = context;
   const pins = pinnedReviews();
-  const id = `${row.code}-${row.period}-${row.id}`;
-  if (pins.some(item => item.id === id)) return;
+  const root = `${row.code}-${row.period}-${row.id}`;
+  if (basis && !plan) throw new Error('请先修正四季假设。');
+  if (plan && !plan.targets.some(item => Number.isFinite(item.revenue))) throw new Error('四季缺少可比的营收基数。');
+  if (Object.values(context.evidenceStatus || {}).includes('查询中')) throw new Error('请等当前资料查询完成再保存。');
+  const note = plan ? researchNote(context) : null;
+  const existing = pins.find(item => item.code === row.code && item.period === row.period && item.anchor === row.id);
+  if (existing && JSON.stringify([existing.plan,existing.note,existing.basis,existing.checks]) === JSON.stringify([plan,note,basis,review.checks])) return;
+  const id = existing ? `${root}-${Date.now()}` : root;
   if (!review.checks.length || pins.length >= 30) throw new Error('没有可检验的判断，或已达 30 条上限。');
   const saved = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
   savePinnedReviews([{id, saved, synced, code:row.code, name:row.name, period:row.period, anchor:row.id, url:row.url,
-    conclusion:review.conclusion, checks:review.checks, history:[]}, ...pins]);
+    conclusion:review.conclusion, checks:review.checks, basis, plan, note, history:[]}, ...pins]);
 }
 
 function evaluatePin(item, result) {
@@ -408,23 +416,74 @@ function evaluatePin(item, result) {
   return {period:result.period, date:result.date, document:result.document, url:result.url, checks, title, replay:result.date <= item.saved};
 }
 
-async function refreshPinnedReviews() {
+function fourQuarterResults(item, result) {
+  if (item.code !== result.code || result.anchor !== item.anchor || JSON.stringify(result.original) !== JSON.stringify(item.checks) ||
+      JSON.stringify(result.basis) !== JSON.stringify(item.basis)) return '起点数据已变化或未同步，保留原判断，暂停复盘';
+  if (result.periods?.length !== 4 || item.plan.targets.length !== 4) return '未取得完整的四季核对范围';
+  const results = [];
+  const pending = result.partial ? ['部分三表查询失败，未用缺数替代实际业绩'] : [];
+  for (const [index,target] of item.plan.targets.entries()) {
+    const actual = result.periods[index];
+    if (actual.period !== target.period || target.period !== item.basis[index].period) return '复盘期间不匹配，暂停复盘';
+    if (actual.status !== 'ready') {
+      pending.push(`${target.period} ${actual.status === 'scope' ? '行业口径变化' : '未匹配'}`);
+      continue;
+    }
+    const checks = [];
+    for (const [key,label] of [['revenue','营收'],['core','扣非'],['cash','经营现金']]) {
+      const expected = target[key];
+      if (!Number.isFinite(expected)) continue;
+      const value = actual.quarter?.[key];
+      const gap = Number.isFinite(value) ? Math.round((value-expected)*100)/100 : null;
+      checks.push({key,label,old:expected,change:value ?? null,gap,verdict:gap == null ? '缺证' : gap >= 0 ? '达到' : '未达到'});
+    }
+    const missed = checks.filter(check => check.verdict === '未达到');
+    const title = missed.length ? `${missed.map(check => check.label).join('、')}低于门槛` : !checks.length || checks.some(check => check.gap == null) ? '证据不足' : '已设门槛均达到';
+    const sales = checks.find(check => check.key === 'revenue');
+    const profit = checks.find(check => check.key === 'core');
+    const cash = checks.find(check => check.key === 'cash');
+    const reasons = [];
+    if (sales?.gap < 0) reasons.push('收入低于情景，先分辨销量、价格和交付时点。');
+    if (profit?.gap < 0 && sales?.old > 0 && Number.isFinite(sales.gap) && sales.change > 0) {
+      const scale = sales.gap * profit.old / sales.old;
+      reasons.push(`按情景扣非净利率，收入偏差贡献 ${screenAmount(scale)}，利润率偏差贡献 ${screenAmount(profit.gap-scale)}。${Math.abs(scale) < Math.abs(profit.gap-scale) ? '先复核成本与费用。' : '先复核销量和售价。'}`);
+    }
+    if (cash?.gap < 0) reasons.push('现金未达到同期底线，核查收款、备货和供应商付款。');
+    const replay = actual.date <= item.saved || target.period <= `${item.saved.slice(0,4)}Q${Math.floor((Number(item.saved.slice(5,7))-1)/3)}`;
+    results.push({period:target.period,date:actual.date,document:actual.document,url:actual.url,checks,title,replay,
+      revised:Object.values(actual.notice || {}).some(day => day > actual.date),reason:reasons.join(''),scenario:true});
+  }
+  return {results,pending};
+}
+
+async function refreshPinnedReviews(force=false) {
   if (reviewingPins || !pinnedReviews().length) return;
   reviewingPins = true;
   try {
     for (const item of pinnedReviews()) {
       try {
-        const result = await marketApi(`follow-up/${item.code}?period=${item.period}`);
-        const updated = evaluatePin(item, result);
+        const online = item.online === true && state.status?.tracking_sync && !document.hidden;
+        if (online && !force && Date.now() - (lastOnlineReview.get(item.id) || 0) < trackingInterval) continue;
+        if (online && !pinnedReviews().some(entry => entry.id === item.id && entry.online)) continue;
+        const result = await marketApi(`follow-up/${item.code}?period=${item.period}`, online ? {method:'POST'} : undefined);
+        if (online) lastOnlineReview.set(item.id,Date.now());
+        const updated = item.plan ? fourQuarterResults(item,result) : evaluatePin(item, result);
         if (typeof updated === 'string') { pinStatus.set(item.id, updated); continue; }
         const entries = pinnedReviews();
         const current = entries.find(entry => entry.id === item.id && entry.saved === item.saved);
-        if (!current) continue;
-        if (JSON.stringify(current.history.at(-1)) !== JSON.stringify(updated)) {
-          current.history.push(updated);
-          savePinnedReviews(entries);
+        if (!current || Boolean(current.online) !== Boolean(item.online)) continue;
+        const changes = item.plan ? updated.results : [updated];
+        let changed = false;
+        for (const entry of changes) {
+          const previous = current.history.findLast(value => value.period === entry.period);
+          if (JSON.stringify(previous) !== JSON.stringify(entry)) {
+            current.history.push(entry);
+            changed = true;
+          }
         }
-        pinStatus.delete(item.id);
+        if (changed) savePinnedReviews(entries);
+        if (updated.pending?.length) pinStatus.set(item.id,updated.pending.join(' · '));
+        else pinStatus.delete(item.id);
       } catch { pinStatus.set(item.id, '本次核对或保存失败，保留旧记录'); }
     }
   } finally {
@@ -438,16 +497,28 @@ function pinnedPanel() {
   if (!entries.length) return '';
   const direction = value => value == null ? '—' : `${value > 0 ? '+' : ''}${screenAmount(value)}`;
   const resultCard = result => `<div class="ms-idea"><b>${esc(result.period)} · ${esc(result.title)}${result.replay ? ' · 历史回放' : ''}</b>
-    ${result.checks.map(check => `<p>${esc(check.label)}同比增量：${direction(check.old)} → ${direction(check.change)} · ${esc(check.verdict)}</p>`).join('')}
-    ${marketLink(result.url, '复盘原文')}</div>`;
+    ${result.checks.map(check => result.scenario ? `<p>${esc(check.label)}：门槛 ${screenAmount(check.old)}，实际 ${screenAmount(check.change)}，差 ${direction(check.gap)} · ${esc(check.verdict)}</p>` : `<p>${esc(check.label)}同比增量：${direction(check.old)} → ${direction(check.change)} · ${esc(check.verdict)}</p>`).join('')}
+    <p>${esc(result.reason || '')}${result.revised ? '三表含后续更新，可能不同于首发。' : ''}</p>${marketLink(result.url, '复盘原文')}</div>`;
+  const versions = item => {
+    const latest = new Map(item.history.map(result => [result.period,result]));
+    const prior = item.history.filter(result => latest.get(result.period) !== result);
+    const results = [...latest.values()].sort((left,right) => left.period.localeCompare(right.period));
+    const record = item.plan ? `<details data-track="basis-${esc(item.id)}"><summary>保存时的生意判断与四季假设</summary>${researchReading(item.note)}
+      <p>假设营收同比 ${screenPct(item.plan.growth)}${item.plan.targets.some(target => target.core != null) ? `，扣非净利率变化 ${screenGap(item.plan.margin)}` : ''}。</p>
+      ${item.plan.valuation ? `<p>市值 ${esc(item.plan.valuation.assumptions[0])} 亿，期末 ${esc(item.plan.valuation.assumptions[1])} 倍，${esc(item.plan.valuation.assumptions[2])} 年，要求年化 ${screenPct(item.plan.valuation.assumptions[3])}，匀速首年需扣非 ${screenAmount(item.plan.valuation.required)}。</p>` : ''}
+      ${scenarioReading(item.plan,item.plan)}</details>` : '';
+    const actual = results.map(result => result.checks.find(check => check.key === 'core')?.change);
+    const annual = item.plan?.valuation && actual.length === 4 && actual.every(Number.isFinite) && !pinStatus.has(item.id)
+      ? `<p>四季实际扣非 ${screenAmount(actual.reduce((sum,value) => sum + value,0))}，与保存时的首年估值门槛相差 ${direction(actual.reduce((sum,value) => sum + value,0)-item.plan.valuation.required)}。${results.some(entry => entry.replay) ? '含历史回放。' : ''}</p>` : '';
+    return `${record}${annual}${results.map(resultCard).join('') || '<small>尚无复盘结果</small>'}${prior.length ? `<details data-track="${esc(item.id)}"><summary>此前复盘版本</summary>${prior.map(resultCard).join('')}</details>` : ''}`;
+  };
   return `<section class="ms-pins"><div class="rs-line"><h2>单季判断复盘</h2><button class="btn" data-action="review-refresh">重新核对</button></div>
-    <p>只检验下一季的同比增减方向，不验证因果。保存时已披露的报告按历史回放处理，公开快照可能含重述。</p>
+    <p>新判断按未来四季逐季核对，旧判断仅检验下一季方向。历史回放不算预测，公开快照可能含重述。缺季不连推，暂停时保留上次结果。</p>
     ${entries.map(item => `<article class="track-card"><b>${esc(item.name)} · ${esc(item.period)} · ${esc(item.saved)} 保存</b><p>${esc(item.conclusion)}</p>
       <p>原检验：${item.checks.map(check => `${esc(check.label)}同比 ${direction(check.change)}`).join('，')}</p>
       ${pinStatus.has(item.id) ? `<p>${esc(pinStatus.get(item.id))}</p>` : ''}
-      ${item.history.length ? resultCard(item.history.at(-1)) : '<small>尚无复盘结果</small>'}
-      ${item.history.length > 1 ? `<details data-track="${esc(item.id)}"><summary>此前复盘版本</summary>${item.history.slice(0,-1).map(resultCard).join('')}</details>` : ''}
-      <div class="market-actions">${marketLink(item.url, '起点原文')}${screenButton(item)}<button class="btn" data-action="review-remove" data-id="${esc(item.id)}">删除判断</button></div></article>`).join('')}</section>`;
+      ${versions(item)}
+      <div class="market-actions">${marketLink(item.url, '起点原文')}${screenButton(item)}${item.plan && state.status?.tracking_sync ? `<button class="btn" data-action="review-online" data-id="${esc(item.id)}">${item.online ? '关闭自动联网查新' : '开启自动联网查新'}</button>` : ''}<button class="btn" data-action="review-remove" data-id="${esc(item.id)}">删除判断</button></div></article>`).join('')}</section>`;
 }
 
 function trackingPanel() {
@@ -557,7 +628,7 @@ async function refreshTracking(force = false, manualCode = '', mode = 'new') {
 }
 
 function startTracking() {
-  const check = () => { if (!document.hidden) refreshTracking(); };
+  const check = () => { if (!document.hidden) { refreshTracking(); refreshPinnedReviews(); } };
   document.addEventListener('visibilitychange', check);
   setInterval(check, trackingInterval);
   check();

@@ -493,6 +493,7 @@ function analysisConsent() {
 
 document.addEventListener('input', event => {
   if (event.target.matches('.rs-reverse input')) updateReverse(event.target);
+  if (event.target.matches('#screen-detail .rs-reverse input, #ms-quarter-plan input')) updateQuarterPlan();
   if (event.target.matches('.rs-gross input')) updateGross(event.target);
   if (event.target.matches('.rs-depreciation input')) updateDepreciation(event.target);
   if (event.target.matches('.rs-sample-options input')) {
@@ -644,12 +645,24 @@ document.addEventListener("click", async event => {
   else if (action === 'screen-investigate') await investigateCompany(element);
   else if (action === 'screen-forensics') await loadPublicEvidence(element, 'forensics', forensicReading, '正在比对本期和上年同期三表明细…');
   else if (action === 'check-close') await checkClosingValue(element);
-  else if (action === 'apply-close') applyClosingValue(element);
+  else if (action === 'apply-close') {
+    applyClosingValue(element);
+    if (element.closest('#screen-detail')) updateQuarterPlan();
+  }
   else if (action === 'pin-review') {
-    try { pinMarketReview(activeMarketReview); modal.close(); setView('tracking'); }
+    try { updateQuarterPlan(); pinMarketReview(activeMarketReview); modal.close(); setView('tracking'); }
     catch (error) { toast(error.message, true); }
   }
-  else if (action === 'review-refresh') refreshPinnedReviews();
+  else if (action === 'review-refresh') refreshPinnedReviews(true);
+  else if (action === 'review-online') {
+    const entries = pinnedReviews();
+    const item = entries.find(entry => entry.id === id);
+    if (!item || !state.status?.tracking_sync) return;
+    if (!item.online && !confirm('开启后，网页可见时每 30 分钟向巨潮查询该证券新公告，向东方财富补查未匹配的后续三表。只发送公开代码、主体和日期，不发送个人报告或假设。是否开启？')) return;
+    item.online = !item.online;
+    try { savePinnedReviews(entries); pinStatus.delete(id); rerenderTracking(); if (item.online) refreshPinnedReviews(true); }
+    catch { toast('无法保存联网设置。', true); }
+  }
   else if (action === 'review-remove' && confirm('删除这条判断与已有复盘？不影响原报告。')) {
     try { savePinnedReviews(pinnedReviews().filter(item => item.id !== id)); rerenderTracking(); }
     catch { toast('无法更新本地记录。', true); }

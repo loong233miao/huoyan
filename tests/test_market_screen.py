@@ -120,6 +120,9 @@ class MarketScreenTest(unittest.TestCase):
                 self.assertEqual(check['status'], 'pending')
                 self.assertEqual(check['period'], '2025Q2')
                 self.assertEqual(check['original'], detail['review']['checks'])
+                self.assertEqual(check['basis'], detail['basis'])
+                self.assertEqual([item['period'] for item in check['periods']], ['2025Q2', '2025Q3', '2025Q4', '2026Q1'])
+                self.assertTrue(all(item['status'] == 'pending' for item in check['periods']))
                 self.assertEqual(client.get('/api/market/follow-up/600001?period=2024Q4').json()['period'], '2025Q1')
                 self.assertEqual(client.get('/api/market/follow-up/600001?period=2025Q0').status_code, 422)
                 catalog.save(None, [filing | {'announcementTitle': '2025年三季报', 'adjunctUrl': 'finalpage/2025-10-24/113.PDF'}], {}, kind='q3')
@@ -130,6 +133,18 @@ class MarketScreenTest(unittest.TestCase):
                 refresh(catalog, 2025, 'q3', later)
                 self.assertEqual(client.get('/api/market/follow-up/600001?period=2025Q1').json()['status'], 'pending')
                 catalog.save(None, [filing | {'announcementTitle': '2025年半年报', 'adjunctUrl': 'finalpage/2025-08-20/114.PDF'}], {}, kind='h1')
+                route = '/api/market/follow-up/600001?period=2025Q1'
+                self.assertIsNone(client.get(route).json()['periods'][1]['quarter']['revenue'])
+                with patch('app.market.Market.company', return_value=dict(code='600001', orgId='issuer', name='南方示例')), \
+                        patch('app.market.Market.query', return_value=([], True)), \
+                        patch('app.market_screen.read_table', side_effect=lambda table, period, codes: later(table, period)):
+                    supplemented = client.post(route).json()
+                    self.assertEqual(supplemented['periods'][0]['quarter']['revenue'], 100)
+                    self.assertEqual(supplemented['periods'][1]['quarter']['revenue'], 0)
+                    self.assertEqual(client.get(route).json()['status'], 'pending')
+                with TestClient(create_app(root / 'guest.db', catalog_path=catalog.path, guest_workspaces=True)) as guest:
+                    self.assertEqual(guest.post(route).status_code, 403)
+                    self.assertEqual(guest.post('/api/market/forensics/600001?period=2025Q1').status_code, 403)
                 refresh(catalog, 2025, 'h1', later)
                 checked = client.get('/api/market/follow-up/600001?period=2025Q1').json()
                 self.assertEqual(checked['status'], 'ready')

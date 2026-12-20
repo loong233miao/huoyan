@@ -376,6 +376,7 @@ function refreshEvidenceDebate(context) {
   const status = Object.entries(labels).filter(([key]) => !['capacity','forensics'].includes(key) || context.row.industrial)
     .map(([key, label]) => `${label}：${context.evidenceStatus[key] || '未查'}`).join(' · ');
   node.innerHTML = `<p class="subtle">${esc(status)}</p>${evidenceDebate(context)}`;
+  refreshResearchNote(context);
 }
 
 function capacityReading(data, context) {
@@ -425,7 +426,142 @@ function valueChain(row, comparison) {
   return `<details><summary>产业链与可比公司${Number.isFinite(median) ? ` · 相似组营收同比中位数 ${screenPct(median)}` : ''}</summary>${drivers ? `<p>优先查：${esc(drivers)}。上、下游为候选行业，不是已确认供销关系；样本可能含后续重述，不能以营收代替商品价格。</p>` : '<p>没有可靠的上下游行业映射，不强行指定供应商或客户。</p>'}${chain}${cluster}</details>`;
 }
 
-function screenDetail({row, history, samples, synced, bridge, review, breadth, comparison}, report) {
+function researchNote(context) {
+  const {row, review, products, operations, forensics, comparison, capacity, history} = context;
+  const product = products?.rows.find(item => !item.offset && item.sales > 0 && !/^(其他|其它|未分类|未分配)/.test(item.name));
+  const intro = product ? `${products.period} 累计分项中，${product.name}收入 ${screenAmount(product.sales)}，列示占比 ${screenPct(product.share)}。${products.period !== row.period ? '这是前期参考，不代表本季构成。' : ''}${!products.complete || Math.abs(products.gap) >= 1 ? '分项未与总收入核齐。' : ''}` : `尚未确认主营产品，先按${review.model.label}提出假设。`;
+  const rows = history.slice(0,4).map(item => item.quarter || {});
+  const tests = [];
+  const add = (name, title, direction, evidence, challenge) => tests.push({name,title,direction,evidence,challenge});
+  const current = row.quarter;
+  const base = row.base;
+  const industrial = row.industrial;
+  const rates = row.rates;
+  const comparable = comparison?.median;
+  const clues = (operations?.sources || []).flatMap(source => source.excerpts.map(item => ({...item,url:source.url})));
+  const external = clues.find(item => item.topic === 'supply');
+  const moat = clues.find(item => item.topic === 'moat');
+  const sales = rows.map((item,index) => [item.revenue,history[index+4]?.quarter?.revenue]).filter(pair => pair.every(Number.isFinite));
+  const growing = sales.filter(([now,old]) => now > old).length;
+  const stronger = Number.isFinite(comparable) && Number.isFinite(row.yoy.revenue) ? row.yoy.revenue - comparable : null;
+  if (sales.length) {
+    const type = sales.length < 4 ? '样本不足，暂不分类' : growing === 4 ? '连续增收' : growing === 0 ? '持续承压' : row.flags.includes('turn') ? '单季转正' : '增长不连续';
+    add('彼得·林奇','增长属于哪一类',sales.length < 4 ? 0 : growing === 4 ? 1 : -1,
+      `${type}：最近四季有 ${sales.length} 季可比，其中 ${growing} 季同比增收。${stronger == null ? '' : `本季相对财务结构相似组 ${screenGap(stronger)}。`}`,
+      growing === 4 ? '先查行业顺风、并表或低基数，不能把增收当份额提升。' : '区分需求走弱、主动降价和交付跨季。若后续销量与回款同步恢复，重新评估增长中断的判断。');
+  }
+  if (industrial && rows.length === 4 && rows.every(item => Number.isFinite(item.cash) && Number.isFinite(item.capex) && item.capex >= 0)) {
+    const free = rows.map(item => item.cash - item.capex);
+    const total = free.reduce((sum,value) => sum + value,0);
+    const rest = total - Math.max(...free);
+    add('巴菲特','长期竞争力需要怎样的现金证据',total > 0 && rest >= 0 ? 1 : -1,
+      `经营现金扣购建后，四季中有 ${free.filter(value => value > 0).length} 季为正，合计 ${screenAmount(total)}。去掉最好一季余 ${screenAmount(rest)}。`,
+      '若现金只靠延付或少投入，优势不可持续。四季不能证明十年护城河；核对续约、替换成本及维持性支出。');
+  }
+  if (industrial && [current.core,base.core,current.revenue,base.revenue].every(Number.isFinite) && Math.min(current.revenue,base.revenue) > 0) {
+    const margin = 100 * (current.core/current.revenue - base.core/base.revenue);
+    add('段永平','生意本身是否改善',Math.sign(margin),`扣非净利率同比 ${screenGap(margin)}。${product && Number.isFinite(product.margin) ? `${products.period} 的${product.name}毛利率 ${screenPct(product.margin)}。` : ''}`,
+      '若利润率来自原料回落、少投研发或一次性费用减少，不能归为提价权。管理层兑现记录和关联交易须另核，不能由毛利率推断企业文化。');
+  }
+  const problems = forensics?.tests.filter(item => item.warning) || [];
+  const risks = review.risks.map(item => item.title);
+  const adverse = [...risks,...problems.map(item => `${item.label} ${screenAmount(item.value)}`)];
+  add('查理·芒格','什么最可能推翻判断',adverse.length ? -1 : 0,adverse.length ? adverse.slice(0,3).join('；') : `暂无已触发的反向线索。${!forensics && industrial ? '明细排雷尚未完成。' : ''}`,
+    problems.length ? problems[0].note : review.risks[0]?.check || review.model.check);
+  const pressure = industrial && [rates.revenue,rates.inventory].every(Number.isFinite) ? rates.inventory - rates.revenue : null;
+  if (capacity?.status === 'matched' || pressure != null) {
+    add('霍华德·马克斯','需求能否消化供给',capacity?.delta < 0 && pressure > 0 ? -1 : capacity?.delta > 0 && pressure != null && pressure <= 0 ? 1 : 0,
+      `${capacity?.phase || '行业利用率趋势未确认'}。${pressure != null ? `期末存货增速减累计收入增速为 ${screenGap(pressure)}。` : ''}`,
+      '若利用率回升但存货仍快于收入，复核渠道积压和降价，不能只凭行业数据判断周期底部。');
+  }
+  if ([current.core,current.profit].every(Number.isFinite)) {
+    const recurring = current.core;
+    const assets = forensics?.rows?.[0];
+    const exposure = assets && [assets.inventory,assets.receivables].every(value => Number.isFinite(value) && value >= 0) ? assets.inventory + assets.receivables : null;
+    const stress = exposure == null ? null : recurring - exposure * .05;
+    add('格雷厄姆','利润有多少缓冲',recurring <= 0 || stress != null && stress <= 0 ? -1 : 0,
+      `本季归母减扣非 ${screenAmount(current.profit-recurring)}。${stress == null ? `扣非 ${screenAmount(recurring)}。` : `若期末应收和存货额外损失 5%，按一比一冲减本季扣非，余 ${screenAmount(stress)}。`}`,
+      stress == null ? '核对非经常性项目、减值和资本约束，不能仅凭当季利润推断安全边际。' : '查账龄、跌价准备和抵押限制。5% 只是压力假设，未调整税和少数股东，不是损失预测；还要核对估值要求。');
+  }
+  const positive = tests.filter(item => item.direction > 0), negative = tests.filter(item => item.direction < 0);
+  const conflict = positive.length && negative.length ? `${positive[0].name}的支持证据遇到${negative[0].name}的反证。先查：${negative[0].challenge}` : negative.length ? `先解决${negative[0].name}提出的问题：${negative[0].challenge}` : '尚无充分证据证明优势能延续，下一季对照收入、扣非与经营结果。';
+  const operating = operations?.sources.find(item => item.tables.volume?.some(entry => entry.bridge));
+  const top = operating?.tables.volume.filter(entry => entry.bridge).sort((left,right) => Math.abs(right.bridge.change)-Math.abs(left.bridge.change))[0];
+  const signed = operations?.sources.find(item => item.contracts);
+  const anchors = [external,moat].filter(Boolean);
+  if (top) {
+    anchors.push({text:`${top.name}累计收入变化 ${screenAmount(top.bridge.change)}，销量贡献 ${screenAmount(top.bridge.volume)}，均价贡献 ${screenAmount(top.bridge.price)}，残差 ${screenAmount(top.bridge.residual)}。`,url:operating.url,page:top.page});
+    anchors.push({text:`上年同期销量 ${top.previous_sales} ${top.unit}，本期 ${top.sales} ${top.unit}。`,url:operating.prior_url,page:top.prior_page});
+  }
+  if (signed) anchors.push({text:`累计新签合同 ${screenAmount(signed.contracts.amount)}，同比 ${screenPct(signed.contracts.growth)}，不代表已实现收入。`,url:signed.url,page:signed.contracts.page});
+  return {intro, model:review.model.driver, conflict, tests, clues:anchors, productUrl:products?.url};
+}
+
+function researchReading(note) {
+  const direction = value => value > 0 ? '支持' : value < 0 ? '质疑' : '待核';
+  const clues = note.clues.map(item => `<p>${esc(item.text)} ${operatingPage(item.url,item.page)}</p>`).join('');
+  return `<section class="ms-verdict"><h3>这门生意靠什么赚钱？</h3><p>${esc(note.intro)} ${marketLink(note.productUrl,'分项所属报告')}</p><p>${esc(note.model)}</p>${clues}
+    <b>当前分歧</b><p>${esc(note.conflict)}</p><details><summary>看大师怎么说 · ${note.tests.length} 个可用视角</summary>
+    <small>用公开方法检验经营改善假设，视角共享财报数据，不是独立信源或本人发言，不按票数决策。</small>
+    ${note.tests.map(item => `<div class="ms-idea"><b>${esc(item.name)} · ${esc(item.title)} · ${direction(item.direction)}</b><p>${esc(item.evidence)}</p><p>${esc(item.challenge)}</p></div>`).join('')}</details></section>`;
+}
+
+function refreshResearchNote(context) {
+  const node = $('#ms-research-note');
+  if (context === activeMarketReview && node && context.review) node.innerHTML = researchReading(researchNote(context));
+}
+
+function quarterScenario(row, basis, growth, margin) {
+  if (!Array.isArray(basis) || basis.length !== 4 || !Number.isFinite(growth) || growth <= -100 || growth > 500 || !Number.isFinite(margin) || Math.abs(margin) > 50) return null;
+  const targets = basis.map(item => {
+    const base = item.base;
+    const valid = item.comparable !== false && item.industry === row.industry && Number.isFinite(base.revenue) && base.revenue > 0;
+    const revenue = valid ? base.revenue * (1 + growth / 100) : null;
+    const core = valid && row.industrial && Number.isFinite(base.core) ? revenue * (base.core / base.revenue + margin / 100) : null;
+    return {period:item.period,basePeriod:item.base_period,revenue,core,cash:valid && row.industrial ? base.cash : null};
+  });
+  return {growth,margin,targets,industrial:row.industrial};
+}
+
+function scenarioReading(plan, row, reverse) {
+  if (!plan) return '营收同比须大于 -100% 且不超过 500%，利润率变化限 ±50 个百分点。';
+  const columns = ['目标季','基期','营收门槛'];
+  if (row.industrial) columns.push('扣非门槛','经营现金底线');
+  const table = screenTable(columns, plan.targets.map(item => [esc(item.period),esc(item.basePeriod),screenAmount(item.revenue),...(row.industrial ? [screenAmount(item.core),screenAmount(item.cash)] : [])]));
+  const total = key => plan.targets.every(item => Number.isFinite(item[key])) ? plan.targets.reduce((sum,item) => sum + item[key],0) : null;
+  const core = total('core');
+  let summary = `四季合计营收 ${screenAmount(total('revenue'))}${row.industrial ? `，扣非 ${screenAmount(core)}` : ''}。`;
+  if (reverse && Number.isFinite(core)) {
+    const annual = reverse.cases[0].annual;
+    const required = row.ttm.core * (1 + annual / 100);
+    summary += `按倒推基准的年复合要求 ${screenPct(annual)} 匀速推进，第一年需扣非 ${screenAmount(required)}，本情景与门槛相差 ${screenAmount(core-required)}。匀速是假设，不是唯一实现路径。`;
+  }
+  return `${table}<p>${esc(summary)}</p>`;
+}
+
+function updateQuarterPlan() {
+  const context = activeMarketReview;
+  const panel = $('#ms-quarter-plan');
+  if (!context?.basis || !panel) return;
+  const growth = panel.querySelector('[name="growth"]').valueAsNumber;
+  const margin = panel.querySelector('[name="margin"]')?.valueAsNumber ?? 0;
+  const inputs = $('#screen-detail .rs-reverse');
+  const assumptions = inputs && ['market','multiple','years','hurdle','shock'].map(name => inputs.querySelector(`[name="${name}"]`).valueAsNumber);
+  const reverse = inputs && reverseScenarios(inputs.dataset,...assumptions);
+  context.plan = quarterScenario(context.row,context.basis,growth,margin);
+  if (context.plan && reverse) context.plan.valuation = {assumptions, annual:reverse.cases[0].annual, required:context.row.ttm.core * (1 + reverse.cases[0].annual / 100)};
+  panel.querySelector('[role=status]').innerHTML = scenarioReading(context.plan,context.row,reverse);
+}
+
+function quarterPanel(row, basis) {
+  if (!basis) return '';
+  return `<section id="ms-quarter-plan"><h3>未来四季要做到什么？</h3><p>以去年同季为基准，默认持平，可改成自己的经营假设。${row.industrial ? '扣非按情景营收 × 调整后的同期扣非净利率；现金底线取上年同季。' : '金融或行业未确认，只对营收设门槛。'}缺基期不设目标。</p>
+    <div class="ms-cost"><label>营收同比（%）<input type="number" name="growth" value="0" step="any" min="-99.99" max="500"></label>${row.industrial ? '<label>扣非净利率变化（百分点）<input type="number" name="margin" step="any" min="-50" max="50" value="0"></label>' : ''}</div>
+    <div role="status">${scenarioReading(quarterScenario(row,basis,0,0),row)}</div><small>${row.industrial && row.ttm.core > 0 && row.ttm.revenue > 0 ? '输入下方市值倒推假设后可与第一年扣非门槛比较。' : ''}仅为压力情景，非盈利预测。历史期间可能已有后续披露。</small></section>`;
+}
+
+function screenDetail(context, report) {
+  const {row, history, samples, synced, bridge, review, breadth, comparison, basis} = context;
   const figures = Object.entries(screenMetrics).map(([key, label]) => [label, screenAmount(row.quarter[key]), screenPct(row.yoy[key]), screenPct(row.qoq[key]), screenAmount(row.ttm[key])]);
   const peer = (key, label) => `${label}：本公司 ${screenPct(row.yoy[key])}，其余 ${row.peers[key].count} 家中位数 ${screenPct(row.peers[key].median)}，差 ${screenGap(row.peers[key].gap)}`;
   const trend = history.map(item => item.missing ? [esc(item.period), '未匹配', '—', '—', '—'] : [esc(item.period), ...['revenue', 'profit', 'core', 'cash'].map(key => screenAmount(item.quarter[key]))]);
@@ -435,13 +571,15 @@ function screenDetail({row, history, samples, synced, bridge, review, breadth, c
   return `<h3>${esc(row.name)} · ${esc(row.code)} · ${esc(row.period)}</h3><p>${screenFlags(row)}</p>
     <p class="subtle">公开三表快照 · ${esc(synced.slice(0, 10))} 同步。${row.kind === 'annual' ? '年报拆出第四季度，近四季为全年。' : ''} 可能含后续重述，不替代原文核对。</p>
     ${screenDiscrepancies(row, history[0].cumulative, report)}
+    <div id="ms-research-note">${review ? researchReading(researchNote(context)) : ''}</div>
     ${businessReview(review)}
     ${valueChain(row,comparison)}
     ${state.status?.workspace === 'local' ? `<section class="ms-investigate"><button class="btn btn-primary" data-action="screen-investigate">交叉核对经营证据</button><p class="subtle">依次查询东方财富产品与三表明细、巨潮公告和适用的统计局行业原表。只查询公开资料，不上传个人报告。</p><div id="ms-evidence-debate" aria-live="polite"></div>
       ${row.industrial ? '<button class="btn" data-action="screen-forensics">核对收现、费用与资金占用</button><div aria-live="polite"></div>' : ''}
       <button class="btn" data-action="screen-operations">查产销、购销价格、订单与扩产</button><div aria-live="polite"></div></section>` : ''}
     ${state.status?.workspace === 'local' ? `<section class="ms-products"><button class="btn" data-action="screen-products">查产品收入与毛利贡献</button><div aria-live="polite"><small>按需查询东方财富 F10，只发送公开证券代码，不上传财报。</small></div></section>` : ''}
-    ${review?.checks?.length ? `<div class="ms-pin"><button type="button" class="btn" data-action="pin-review">保存判断，下一季复盘</button><small>检验${review.checks.map(item => esc(item.label)).join('、')}是否延续本季同比方向。仅保存在当前浏览器。</small></div>` : ''}
+    ${quarterPanel(row,basis)}
+    ${review?.checks?.length ? `<div class="ms-pin"><button type="button" class="btn" data-action="pin-review">保存判断，跟踪四季</button><small>冻结当前证据和门槛，在「我的跟踪」逐季核对。仅保存在当前浏览器。</small></div>` : ''}
     <details><summary>市值倒推 · 回报与利润率压力测试</summary>${row.industrial && row.ttm.core > 0 && row.ttm.revenue > 0
       ? reversePanel({profit:row.ttm.core, revenue:row.ttm.revenue}, '公开三表近四季 · C 级基数', row)
       : '需要可比的正数近四季营业总收入与扣非归母利润。金融及行业未确认企业不使用这套收入倒推。'}</details>

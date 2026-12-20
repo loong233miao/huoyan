@@ -1018,6 +1018,13 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             catalog.save(None, verified, {stock['orgId']: stock}, kind=kind)
         return {"code": code, "complete": True}
 
+    @app.post('/api/market/follow-up/{code}')
+    def online_follow_up(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                         period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        with public_research():
+            market_sync(code)
+            return market_screen.follow_up(catalog, code, period, online=True)
+
     @app.post("/api/market/interim")
     def market_import_interim(body: AnnualImport, store: Store = workspace):
         if not import_lock.acquire(blocking=False):
