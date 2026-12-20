@@ -5,6 +5,18 @@ from app.annual_evidence import annual_evidence, bank_ratios, management_plans, 
 
 
 class AnnualEvidenceTests(unittest.TestCase):
+    def test_artwork_cover_needs_interior_listing(self):
+        filing = dict(year=2025, disclosed_code='600001', name='示例')
+        listing = '股票代码\nA股 上海证券交易所 示例 600001'
+        inner = '公司代码：600001 公司简称：示例\n2025 年年度报告'
+        art = '年度报告\n2025\nANNUAL REPORT\n股票代码：\nCompany Name\n600001.SH）'
+        self.assertTrue(verified_year(['封面图', inner, listing], filing))
+        self.assertTrue(verified_year([art, '', '', '', '', '2025年年度报告', listing], filing))
+        self.assertFalse(verified_year([art, '2025年年度报告'], filing))
+        self.assertFalse(verified_year([art, '2024年年度报告', listing], filing))
+        self.assertFalse(verified_year(['证券代码：600002',inner,listing], filing))
+        self.assertFalse(verified_year(['封面图',inner,listing.replace('示例','其他')], filing))
+
     def test_scoped_plan_cannot_be_settled_with_group_sales(self):
         for scope in ('境外', '华东', '零售', '某产品', '海外', '境内', '出口'):
             plan = management_plans([f'公司2025年计划实现{scope}营业收入100亿元。'], 2024)[0]
@@ -15,6 +27,9 @@ class AnnualEvidenceTests(unittest.TestCase):
 
     def test_strict_code_and_year(self):
         filing = dict(year=2025, disclosed_code='600001', name='示例')
+        self.assertTrue(verified_year(['公司代码：600001 2025 年年度报告'], filing))
+        self.assertFalse(verified_year(['公司代码：600002 2025 年年度报告'], filing))
+        self.assertFalse(verified_year(['公司代码：6000012025年年度报告'], filing))
         self.assertTrue(verified_year(['股票代碼：600001', '2025年度报告'], filing))
         self.assertTrue(verified_year(['', '2025年年度报告', '股票代码\nA股 上海证券交易所 示例 600001'], filing))
         for cover in ['证券代码：600001 2024年度报告', '证券代码：600002 2025年度报告', '2025年半年度报告']:

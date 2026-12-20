@@ -100,7 +100,8 @@ def public_pages(url, document, limit):
 def verified_cover(pages, code, filing=None):
     if not pages:
         return False
-    cover = re.sub(r'[ \t]+', '', pages[0][:1800])
+    separated = re.sub(r'(?<=\d)[ \t]+(?=20\d\d[ \t]*年)', '\n', pages[0][:1800])
+    cover = re.sub(r'[ \t]+', '', separated)
     codes = set(re.findall(r'(?:证券代码|股票代码|公司代码|A股代码)[：:]?\s*(\d{6})(?!\d)', cover))
     if not codes and filing and filing.get('board') == 'bj':
         codes = set(re.findall(r'(?m)^[ \t]*(\d{6})[ \t\r]*$', pages[0][:1800]))
@@ -136,10 +137,25 @@ def verified_year(pages, filing):
     if not pages:
         return False
     cover = pages[0].replace('代碼', '代码').replace('證券', '证券')
-    if not verified_cover([cover], filing['disclosed_code'], filing):
-        if not verified_listing(pages, compact(cover), filing):
+    code = filing['disclosed_code']
+    depth = 3 if compact(cover) else 7
+    if not verified_cover([cover], code, filing):
+        codes = set(re.findall(r'(?<!\d)\d{6}(?!\d)', cover))
+        if codes and codes != {code}:
             return False
-    title = compact(''.join(pages[:3 if compact(cover) else 7])).replace('報告', '报告')
+        inside = (len(pages) > 1 and not codes and not re.search(r'(?:证券|股票|公司|A股)代码|有限公司', compact(cover))
+                  and re.search(r'公司代码[：:]?\d{6}公司简称', compact(pages[1]))
+                  and re.search(r'20\d\d年?年度报告', compact(pages[1])) and verified_cover([pages[1]], code, filing))
+        decorated = (codes == {code} and '股票代码' in compact(cover) and
+                     re.search(rf'(?<!\d){code}\.(?:SH|SZ|BJ)\b', cover, re.I) and
+                     re.search(rf'(?<!\d){filing["year"]}\s+ANNUAL\s+REPORT\b', cover, re.I))
+        if inside or decorated:
+            if not verified_listing(pages[1:18], '', filing):
+                return False
+            depth = 7
+        elif not verified_listing(pages, compact(cover), filing):
+            return False
+    title = compact(''.join(pages[:depth])).replace('報告', '报告')
     years = set(re.findall(r'(20\d\d)年?年度报告|年度报告(20\d\d)', title))
     return {before or after for before, after in years} == {str(filing['year'])}
 
