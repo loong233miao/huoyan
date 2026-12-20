@@ -90,6 +90,11 @@ class Catalog:
                     issuer TEXT NOT NULL, year INT NOT NULL, code TEXT NOT NULL, disclosed_code TEXT NOT NULL,
                     name TEXT NOT NULL, board TEXT NOT NULL, date TEXT NOT NULL, document_id TEXT NOT NULL,
                     title TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY (issuer, year));
+                CREATE TABLE IF NOT EXISTS annual_versions (
+                    issuer TEXT NOT NULL, year INT NOT NULL, code TEXT NOT NULL, disclosed_code TEXT NOT NULL,
+                    name TEXT NOT NULL, board TEXT NOT NULL, date TEXT NOT NULL, document_id TEXT NOT NULL,
+                    title TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY (issuer, year, document_id));
+                CREATE INDEX IF NOT EXISTS annual_versions_asof ON annual_versions(issuer,date,year);
                 CREATE INDEX IF NOT EXISTS annual_recent ON annual(year, date DESC, document_id DESC);
                 CREATE TABLE IF NOT EXISTS interim_disclosures (
                     issuer TEXT NOT NULL, year INT NOT NULL, code TEXT NOT NULL, disclosed_code TEXT NOT NULL,
@@ -106,6 +111,7 @@ class Catalog:
                     SELECT annual.*, 'annual' AS kind FROM annual UNION ALL SELECT * FROM interim_disclosures;
                 CREATE TABLE IF NOT EXISTS windows (name TEXT PRIMARY KEY, finished TEXT NOT NULL);
             """)
+            db.execute('INSERT OR IGNORE INTO annual_versions SELECT * FROM annual')
 
     @contextmanager
     def connection(self):
@@ -172,10 +178,14 @@ class Catalog:
                 window = f"{kind}:{window}"
         placeholders = ",".join("?" for _ in range(10 + (kind != "annual")))
         with self.connection() as db:
+            if kind == 'annual':
+                db.execute('INSERT OR IGNORE INTO annual_versions SELECT * FROM annual')
             db.executemany(f"""INSERT INTO {table} VALUES ({placeholders}) ON CONFLICT({fields}) DO UPDATE SET
                 code=excluded.code, disclosed_code=excluded.disclosed_code, name=excluded.name, board=excluded.board,
                 date=excluded.date, document_id=excluded.document_id, title=excluded.title, url=excluded.url
                 WHERE (excluded.date, CAST(excluded.document_id AS INTEGER)) >= ({table}.date, CAST({table}.document_id AS INTEGER))""", result)
+            if kind == 'annual':
+                db.executemany('INSERT OR IGNORE INTO annual_versions VALUES (?,?,?,?,?,?,?,?,?,?)', result)
             if window is not None:
                 db.execute("INSERT OR REPLACE INTO windows VALUES (?,?)", (window, datetime.now(CHINA).isoformat(timespec="seconds")))
         return len(result)

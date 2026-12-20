@@ -56,4 +56,13 @@ assert.doesNotMatch(run('capitalSummary(long.performance)'),/每增加 1 元/);
 assert.match(context.questions.map(item=>item.second).join(' '),/缺少可归因于新增投入的资本回报序列/);
 assert.doesNotMatch(context.hearing.negative.join(' '),/警惕增长被稀释/);
 assert.doesNotMatch(context.researchTests.map(item=>item.name).join(' '),/彼得·林奇/);
+context.longData = {rows:[{year:2025,revenue:100,core:10,reason:'原件关键金额与公开三表不一致',source_status:'原件关键金额与公开三表不一致'}],
+  performance:{count:0},checks:[],events:[],dividends:[],issues:['公告检索有分页缺口'],event_coverage:{queries:64,complete:false},
+  cutoff:'2026-04-20',reports:[]};
+assert.match(run('longReading(longData)'),/关键金额需同页复核/);
+assert.match(run('longReading(longData)'),/64 次区间查询仍有查询或单日公告超限缺口/);
+assert.match(run('longReading(longData)'),/原件关键金额与公开三表不一致/);
+context.longData.rows = [{year:2024,revenue:100,core:10,cash:20,source_only:true,
+  source_status:'原年报单年金额已核实；完整历史三表缺失',source_audit:{url:'pdf',page:8,differences:{}}}];
+assert.match(run('longReading(longData)'),/年报单年金额 营收 100 元、扣非 10 元、经营现金 20 元/);
 console.log('Business evidence, scenarios and valuation: PASS');

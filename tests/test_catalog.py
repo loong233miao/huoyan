@@ -25,6 +25,24 @@ class CatalogTest(unittest.TestCase):
             self.assertEqual(catalog.save(None, rows, {}), 1)
             self.assertEqual(catalog.list('600519', 2025, '', 1, 24)['rows'][0]['id'], '1')
 
+    def test_annual_versions_keep_corrected_filing_without_changing_active_catalog(self):
+        with TemporaryDirectory() as tmp:
+            catalog = Catalog(Path(tmp) / 'catalog.db')
+            catalog.save(None,[annual(1,'贵州茅台酒股份有限公司2025年年度报告','2026-03-20')],{})
+            catalog.save(None,[annual(2,'贵州茅台酒股份有限公司2025年年度报告（修订稿）','2026-04-20')],{})
+            with catalog.connection() as db:
+                versions = db.execute('SELECT document_id,date FROM annual_versions ORDER BY date').fetchall()
+            self.assertEqual([(row['document_id'],row['date']) for row in versions],[('1','2026-03-20'),('2','2026-04-20')])
+            self.assertEqual(catalog.list('600519',2025,'',1,24)['rows'][0]['id'],'2')
+
+    def test_annual_history_does_not_backfill_new_version_from_active_row(self):
+        with TemporaryDirectory() as tmp:
+            catalog = Catalog(Path(tmp) / 'catalog.db')
+            catalog.save(None,[annual(1,'贵州茅台酒股份有限公司2025年年度报告（修订稿）','2026-04-20')],{})
+            with catalog.connection() as db:
+                rows = db.execute('SELECT document_id FROM annual_versions').fetchall()
+            self.assertEqual([row['document_id'] for row in rows],['1'])
+
     def test_interim_alias_needs_matching_issuer_and_no_third_party_or_notice(self):
         with TemporaryDirectory() as tmp:
             catalog = Catalog(Path(tmp) / 'catalog.db')

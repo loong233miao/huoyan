@@ -1,9 +1,14 @@
 import unittest
+from datetime import date
+from tempfile import TemporaryDirectory
+from pathlib import Path
 from unittest.mock import patch
 
 from app.annual_evidence import management_plans, settle_plans
-from app.long_review import FIELDS, expectations, long_checks, performance, plan_history, statements
-from app.market import MarketUnavailable
+from app.catalog import Catalog
+from app.long_review import (FIELDS, asof_statement_rows, expectations, long_checks, performance, plan_history,
+                             prepare_statement_history, statements, store_statement_history)
+from app.market import Market, MarketUnavailable
 
 
 class LongReviewTests(unittest.TestCase):
@@ -41,18 +46,198 @@ class LongReviewTests(unittest.TestCase):
         rows = {}
         for table, fields in FIELDS.items():
             rows['RPT_F10_FINANCE_' + table] = [dict(ORG_CODE='org', REPORT_DATE='2025-12-31',
-                NOTICE_DATE='2026-04-10', UPDATE_DATE='2026-04-15', **{key: 10 for key in fields.values()})]
+                NOTICE_DATE='2026-04-09', UPDATE_DATE='2026-04-09', **{key: 10 for key in fields.values()})]
         balance = rows['RPT_F10_FINANCE_GBALANCE'][0]
         balance['TOTAL_ASSETS'] = 20
         def read():
             with patch('app.long_review.query_rows', side_effect=lambda table,*args: rows[table]):
                 return statements(anchor,2025,2025,'2026-05-01')[0][0]
-        self.assertTrue(read()['revised'])
+        self.assertFalse(read()['revised'])
         for field, value in [('ORG_CODE','other'),('NOTICE_DATE','2026-04-11'),('TOTAL_ASSETS',50)]:
             with patch.dict(balance, {field:value}):
                 self.assertIn('reason',read())
-        rows['RPT_F10_FINANCE_GBALANCE'].append(balance)
+        rows['RPT_F10_FINANCE_GBALANCE'].append(balance | {'TOTAL_ASSETS':30})
         self.assertIn('reason',read())
+
+    def test_statement_snapshots_preserve_versions_and_select_asof_update(self):
+        with TemporaryDirectory() as temp:
+            catalog = Catalog(Path(temp) / 'catalog.db')
+            prepare_statement_history(catalog)
+            anchor = dict(code='000001',issuer='issuer',org='org',date='2025-04-20')
+            fields = {'revenue':'TOTAL_OPERATE_INCOME'}
+            base = dict(SECURITY_CODE='000001',ORG_CODE='org',REPORT_DATE='2024-12-31',NOTICE_DATE='2025-04-10',
+                        UPDATE_DATE='2025-04-15',TOTAL_OPERATE_INCOME=100)
+            store_statement_history(catalog,anchor,'GINCOME',fields,[base],'2025-04-20','2025-04-16T12:00:00+08:00')
+            revised = base | {'UPDATE_DATE':'2025-05-10','TOTAL_OPERATE_INCOME':120}
+            store_statement_history(catalog,anchor,'GINCOME',fields,[revised],'2025-12-01','2025-12-01T12:01:00+08:00')
+            selected = asof_statement_rows(catalog,anchor,'GINCOME','2024-12-31')
+            self.assertEqual(selected[0]['values']['revenue'],100)
+            self.assertEqual(selected[0]['observed'],'2025-04-16T12:00:00+08:00')
+            later_anchor = anchor | {'date':'2025-12-02'}
+            self.assertEqual(asof_statement_rows(catalog,later_anchor,'GINCOME','2024-12-31')[0]['values']['revenue'],120)
+            with catalog.connection() as db:
+                self.assertEqual(db.execute('SELECT COUNT(*) FROM long_statement_snapshots').fetchone()[0],2)
+
+    def test_same_source_update_date_with_conflicting_snapshots_is_blocked(self):
+        with TemporaryDirectory() as temp:
+            catalog = Catalog(Path(temp) / 'catalog.db')
+            prepare_statement_history(catalog)
+            anchor = dict(code='000001',issuer='issuer',org='org',date='2025-04-20')
+            fields = {'revenue':'TOTAL_OPERATE_INCOME'}
+            first = dict(SECURITY_CODE='000001',ORG_CODE='org',REPORT_DATE='2024-12-31',NOTICE_DATE='2025-04-10',
+                         UPDATE_DATE='2025-04-15',TOTAL_OPERATE_INCOME=100)
+            store_statement_history(catalog,anchor,'GINCOME',fields,[first],'2025-04-20','2025-04-16T12:00:00+08:00')
+            store_statement_history(catalog,anchor,'GINCOME',fields,[first | {'TOTAL_OPERATE_INCOME':120}],
+                                    '2025-04-20','2025-04-17T12:00:00+08:00')
+            with patch('app.long_review.query_rows',return_value=[first]):
+                rows,_ = statements(anchor,2024,2024,'2025-12-01',catalog)
+            self.assertIn('reason',rows[0])
+            self.assertIn('不同本机快照',rows[0]['reason'])
+
+    def test_conflicting_rows_in_one_observation_are_never_archived(self):
+        with TemporaryDirectory() as temp:
+            catalog = Catalog(Path(temp) / 'catalog.db')
+            prepare_statement_history(catalog)
+            anchor = dict(code='000001',issuer='issuer',org='org',date='2025-04-20')
+            fields = {'revenue':'TOTAL_OPERATE_INCOME'}
+            first = dict(SECURITY_CODE='000001',ORG_CODE='org',REPORT_DATE='2024-12-31',NOTICE_DATE='2025-04-10',
+                         UPDATE_DATE='2025-04-15',TOTAL_OPERATE_INCOME=100)
+            second = first | {'TOTAL_OPERATE_INCOME':120}
+            store_statement_history(catalog,anchor,'GINCOME',fields,[first,second],'2025-04-20','2025-04-16T12:00:00+08:00')
+            self.assertEqual(asof_statement_rows(catalog,anchor,'GINCOME','2024-12-31'),[])
+
+    def test_post_cutoff_observation_never_reconstructs_historical_values(self):
+        with TemporaryDirectory() as temp:
+            catalog = Catalog(Path(temp) / 'catalog.db')
+            prepare_statement_history(catalog)
+            anchor = dict(code='000001',issuer='issuer',org='org',date='2025-04-20')
+            fields = {'revenue':'TOTAL_OPERATE_INCOME'}
+            current = dict(SECURITY_CODE='000001',ORG_CODE='org',REPORT_DATE='2024-12-31',NOTICE_DATE='2025-04-10',
+                           UPDATE_DATE='2025-04-15',TOTAL_OPERATE_INCOME=100)
+            store_statement_history(catalog,anchor,'GINCOME',fields,[current],'2025-12-01','2025-12-01T12:00:00+08:00')
+            self.assertEqual(asof_statement_rows(catalog,anchor,'GINCOME','2024-12-31'),[])
+
+    def test_same_day_notice_or_observation_is_not_prior_knowledge(self):
+        with TemporaryDirectory() as temp:
+            catalog = Catalog(Path(temp) / 'catalog.db')
+            prepare_statement_history(catalog)
+            anchor = dict(code='000001',issuer='issuer',org='org',date='2025-04-20')
+            current = dict(SECURITY_CODE='000001',ORG_CODE='org',REPORT_DATE='2024-12-31',NOTICE_DATE='2025-04-20',
+                           UPDATE_DATE='2025-04-20',TOTAL_OPERATE_INCOME=100)
+            store_statement_history(catalog,anchor,'GINCOME',{'revenue':'TOTAL_OPERATE_INCOME'},[current],
+                                    '2025-04-20','2025-04-20T18:00:00+08:00')
+            self.assertEqual(asof_statement_rows(catalog,anchor,'GINCOME','2024-12-31'),[])
+
+    def test_same_day_notice_or_observation_is_not_prior_knowledge(self):
+        with TemporaryDirectory() as temp:
+            catalog = Catalog(Path(temp) / 'catalog.db')
+            prepare_statement_history(catalog)
+            anchor = dict(code='000001',issuer='issuer',org='org',date='2025-04-20')
+            current = dict(SECURITY_CODE='000001',ORG_CODE='org',REPORT_DATE='2024-12-31',NOTICE_DATE='2025-04-20',
+                           UPDATE_DATE='2025-04-20',TOTAL_OPERATE_INCOME=100)
+            store_statement_history(catalog,anchor,'GINCOME',{'revenue':'TOTAL_OPERATE_INCOME'},[current],
+                                    '2025-04-20','2025-04-20T18:00:00+08:00')
+            self.assertEqual(asof_statement_rows(catalog,anchor,'GINCOME','2024-12-31'),[])
+
+    def test_annual_original_page_reconciles_public_statement_values(self):
+        with TemporaryDirectory() as temp:
+            catalog = Catalog(Path(temp) / 'catalog.db')
+            with catalog.connection() as db:
+                db.execute('''INSERT INTO annual_versions VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                           ('issuer',2024,'000001','000001','示例股份','sh','2025-04-10','annual-1','2024年年度报告','pdf'))
+            document = dict(issuer='issuer',year=2024,kind='annual',code='000001',disclosed_code='000001',name='示例股份',
+                            board='sh',date='2025-04-10',document_id='annual-1',title='2024年年度报告',url='pdf')
+            row = dict(year=2024,revenue=100000000,core=10000000,cash=20000000,profit=12000000)
+            text = ('股票代码：000001 2024年度报告\n主要会计数据\n单位：万元 2024年 2023年\n营业收入 10000 9000\n'
+                    '归属于上市公司股东的扣除非经常性损益的净利润 1000 800\n经营活动产生的现金流量净额 2000 1900')
+            with patch('app.long_review.public_pages',return_value=([text],1)), \
+                    patch('app.long_review.verified_year',return_value=True):
+                from app.long_review import reconcile_annual_sources
+                reconcile_annual_sources(catalog,dict(issuer='issuer',date='2026-04-10'),[row])
+            self.assertEqual(row['source_status'],'收入、扣非和经营现金与年报同页复核一致；归母比较行未识别')
+            self.assertEqual(row['source_audit']['page'],1)
+
+    def test_annual_source_mismatch_blocks_year(self):
+        with TemporaryDirectory() as temp:
+            catalog = Catalog(Path(temp) / 'catalog.db')
+            with catalog.connection() as db:
+                db.execute('''INSERT INTO annual_versions VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                           ('issuer',2024,'000001','000001','示例股份','sh','2025-04-10','annual-1','2024年年度报告','pdf'))
+            row = dict(year=2024,revenue=101000000,core=10000000,cash=20000000,profit=12000000)
+            text = ('股票代码：000001 2024年度报告\n主要会计数据\n单位：万元 2024年 2023年\n营业收入 10000 9000\n'
+                    '归属于上市公司股东的扣除非经常性损益的净利润 1000 800\n经营活动产生的现金流量净额 2000 1900')
+            with patch('app.long_review.public_pages',return_value=([text],1)), \
+                    patch('app.long_review.verified_year',return_value=True):
+                from app.long_review import reconcile_annual_sources
+                reconcile_annual_sources(catalog,dict(issuer='issuer',date='2026-04-10'),[row])
+            self.assertIn('reason',row)
+            self.assertIn('revenue',row['source_audit']['differences'])
+
+    def test_original_annual_can_supply_single_year_without_fabricating_history(self):
+        with TemporaryDirectory() as temp:
+            catalog = Catalog(Path(temp) / 'catalog.db')
+            with catalog.connection() as db:
+                db.execute('''INSERT INTO annual_versions VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                           ('issuer',2024,'000001','000001','示例股份','sh','2025-04-10','annual-1','2024年年度报告','pdf'))
+            row = dict(year=2024,reason='报告时点前无本机留存版本')
+            text = ('股票代码：000001 2024年度报告\n主要会计数据\n单位：万元 2024年 2023年\n营业收入 10000 9000\n'
+                    '归属于上市公司股东的扣除非经常性损益的净利润 1000 800\n经营活动产生的现金流量净额 2000 1900')
+            with patch('app.long_review.public_pages',return_value=([text],1)), \
+                    patch('app.long_review.verified_year',return_value=True):
+                from app.long_review import reconcile_annual_sources
+                reconcile_annual_sources(catalog,dict(issuer='issuer',date='2026-04-10'),[row])
+            self.assertTrue(row['source_only'])
+            self.assertNotIn('reason',row)
+            self.assertEqual(performance([row]),{'count':0})
+            self.assertEqual(long_checks([row]),[])
+
+    def test_original_audit_does_not_hide_missing_balance_snapshots(self):
+        with TemporaryDirectory() as temp:
+            catalog = Catalog(Path(temp) / 'catalog.db')
+            with catalog.connection() as db:
+                db.execute('''INSERT INTO annual_versions VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                           ('issuer',2024,'000001','000001','示例股份','sh','2025-04-10','annual-1','2024年年度报告','pdf'))
+            row = dict(year=2024,revenue=100000000,core=10000000,cash=20000000,
+                       reason='GBALANCE 报告时点前无本机留存版本')
+            text = ('股票代码：000001 2024年度报告\n主要会计数据\n单位：万元 2024年 2023年\n营业收入 10000 9000\n'
+                    '归属于上市公司股东的扣除非经常性损益的净利润 1000 800\n经营活动产生的现金流量净额 2000 1900')
+            with patch('app.long_review.public_pages',return_value=([text],1)), \
+                    patch('app.long_review.verified_year',return_value=True):
+                from app.long_review import reconcile_annual_sources
+                reconcile_annual_sources(catalog,dict(issuer='issuer',date='2026-04-10'),[row])
+            self.assertEqual(row['source_status'],'原件关键金额一致；GBALANCE 报告时点前无本机留存版本')
+            self.assertIn('reason',row)
+
+    def test_event_search_splits_large_period_until_all_pages_fit(self):
+        class MarketStub:
+            def __init__(self):
+                self.calls=[]
+
+            def query(self,stock,start,end,*,category,max_pages):
+                self.calls.append((start,end,category,max_pages))
+                if (date.fromisoformat(end)-date.fromisoformat(start)).days > 184:
+                    return [],False
+                return [],True
+
+        from app.long_review import capital_events
+        market = MarketStub()
+        result = capital_events(market,dict(code='000001',issuer='issuer',name='示例',date='2025-01-02'),2024)
+        self.assertFalse(result[2])
+        self.assertGreater(result[3]['queries'],2)
+        self.assertTrue(result[3]['complete'])
+        self.assertEqual({item[2] for item in market.calls},{'category_ndbg_szsh;',''})
+
+    def test_event_search_reports_query_limit_and_single_day_overflow(self):
+        class MarketStub:
+            def query(self,stock,start,end,*,category,max_pages):
+                return [], False
+
+        from app.long_review import capital_events
+        result = capital_events(MarketStub(),dict(code='000001',issuer='issuer',name='示例',date='2025-01-02'),2024)
+        self.assertTrue(result[2])
+        self.assertFalse(result[3]['complete'])
+        self.assertLessEqual(result[3]['queries'],result[3]['limit'])
+        self.assertGreater(result[3]['queries'],2)
 
     def test_gaps_and_risk_combinations(self):
         base = dict(year=2023, cash=10, capex=3, net=6, retained=10, reserve=1, core=5, revenue=100,

@@ -190,7 +190,7 @@ async function loadPublicEvidence(button, endpoint, renderEvidence, loading) {
 }
 
 function evidenceStatus(endpoint, data) {
-  if (endpoint === 'long-review') return `连续 ${data.performance.count || 0} 年三表，${data.issues.length} 项缺口`;
+  if (endpoint === 'long-review') return `连续 ${data.performance.count || 0} 年三表，${data.source_review_count || 0} 年报核对，${data.issues.length} 项缺口`;
   if (endpoint === 'annual-evidence') return `核对 ${data.reports.filter(report => report.status === 'read').length}/${data.reports.length} 份`;
   if (endpoint === 'operations') {
     const read = data.sources.filter(item => item.status === 'read').length;
@@ -211,7 +211,7 @@ async function investigateCompany(button) {
     for (const [endpoint, renderEvidence] of [['products', productBreakdown], ['forensics', forensicReading], ['long-review', longReading], ['operations', operationsReading], ['capacity', capacityReading], ['annual-evidence', annualReading]]) {
       if (context !== activeMarketReview || !panel.isConnected || !modal.open) break;
       const target = panel.querySelector(`[data-action="screen-${endpoint}"]`);
-      const partial = endpoint === 'operations' && (context.operations?.coverage !== 'scanned' || context.operations.sources.some(item => item.status !== 'read')) || endpoint === 'long-review' && context[endpoint]?.issues.some(issue => /未完整取得|不可核实|未取得/.test(issue));
+      const partial = endpoint === 'operations' && (context.operations?.coverage !== 'scanned' || context.operations.sources.some(item => item.status !== 'read')) || endpoint === 'long-review' && context[endpoint]?.issues.some(issue => /未完整取得|不可核实|未取得/.test(issue)) || endpoint === 'long-review' && !context[endpoint]?.source_review_count;
       if (target && (!context[endpoint] || partial || context[endpoint].status === 'missing')) await loadPublicEvidence(target, endpoint, renderEvidence, '正在核对公开证据…');
     }
   } finally {

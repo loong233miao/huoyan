@@ -193,8 +193,8 @@ function researchHearing(context,tests,questions) {
     }
   } else limits.push('上下游样本未可靠映射');
   if (capacity?.status === 'matched' && pressure > 0 && capacity.delta < 0) opposing.push(`大类利用率下行，存货增速比累计收入快 ${screenGap(pressure)}，先核实新增产能和价格压力。`);
-  const streak = long?.rows.filter(item=>!item.reason && !item.revised && Number.isFinite(item.eps) && Number.isFinite(item.profit)) || [];
-  if (recent && !recent.revised && streak.length >= 2 && streak.at(-1).year === recent.year && streak.at(-2).year === recent.year-1) {
+  const streak = long?.rows.filter(item=>!item.reason && !item.revised && !item.source_only && Number.isFinite(item.eps) && Number.isFinite(item.profit)) || [];
+  if (recent && !recent.revised && !recent.source_only && streak.length >= 2 && streak.at(-1).year === recent.year && streak.at(-2).year === recent.year-1) {
     const prior = streak.at(-2);
     const text = `${recent.year} 归母变动 ${screenAmount(recent.profit-prior.profit)}，基本 EPS 从 ${prior.eps.toFixed(3)} 到 ${recent.eps.toFixed(3)} 元。`;
     add('彼得·林奇',text,'每股收益和总利润不同向时，核实送转、增发和股本加权口径。','增长质量 · 《彼得·林奇的成功投资》；报告年度每股口径');
@@ -243,15 +243,22 @@ function longReading(data) {
   const years = [...data.rows].reverse();
   const column = (key,label) => [label,...years.map(row => screenAmount(row[key]))];
   const statements = years.length ? screenTable(['项目',...years.map(row => esc(row.year))],Object.entries({revenue:'营业总收入',cost:'营业成本',profit:'归母',core:'扣非归母',net:'合并净利润',cash:'经营现金',capex:'购建付现',depreciation:'折旧',acquisition:'取得子公司等净付现',borrow:'借款流入',repayment:'偿债付现',funds:'货币资金',short:'短借',long:'长借',interest:'财务费用中利息收入',receivables:'应收账款',collected:'销售收现',inventory:'存货',payable:'应付账款',cip:'在建工程',fixed:'固定资产',research:'研发费用',development:'开发支出',credit:'信用减值损益',impairment:'资产减值损益',goodwill:'商誉',retained:'未分配利润',reserve:'盈余公积',parent:'归母权益',assets:'总资产',debt:'总负债',equity:'权益'}).map(([key,label]) => column(key,label))) : '';
-  const versions = years.map(row => `<p>${esc(row.year)}：${esc(row.reason || `最晚更新 ${Object.values(row.updates).sort().at(-1)}${row.revised ? '，晚于所选披露日' : ''}`)}</p>`).join('');
+  const versions = years.map(row => {
+    const latest = row.latest ? `；当前公开快照仅供查看：${[['revenue','收入'],['profit','归母'],['core','扣非'],['cash','经营现金']].filter(([key])=>Number.isFinite(row.latest[key])).map(([key,label])=>`${label} ${screenAmount(row.latest[key])}`).join('、') || '关键金额缺失'}，不参与历史推论` : '';
+    const values = [['revenue','营收'],['core','扣非'],['cash','经营现金']].filter(([key])=>Number.isFinite(row[key])).map(([key,label])=>`${label} ${screenAmount(row[key])}`).join('、');
+    const standalone = row.source_only ? `；年报单年金额 ${values || '不可用'}，不并入跨年推論` : '';
+    return `<p>${esc(row.year)}：${esc(row.source_status || row.reason || `${row.source_timing || '来源更新时间已核'}；最近观察 ${Object.values(row.observed || {}).sort().at(-1) || '未知'}；数据更新 ${Object.values(row.updates).sort().at(-1) || '未知'}`)}${standalone}${latest}${row.source_audit ? ` ${marketLink(row.source_audit.url,`原年报第 ${row.source_audit.page} 页`)}${Object.keys(row.source_audit.differences).length ? `；差异 ${Object.entries(row.source_audit.differences).map(([key,item])=>`${key} ${screenAmount(item.statement)} / ${screenAmount(item.annual)}`).join('、')}` : ''}` : ''}</p>`;
+  }).join('');
   const reports = (data.reports || []).map(item => marketLink(item.url,`${esc(item.year)} 年报 · ${esc(item.date)}`)).join(' ');
   const events = data.events.map(item => `<p>${esc(item.date)} · ${esc(item.group)}　${esc(item.title)} ${marketLink(item.url,'原件')}</p>`).join('');
   const checks = [...data.checks].reverse().map(item => `<p><b>${esc(item.year)} · ${esc(item.title)}</b>　${esc(item.evidence)} ${esc(item.check)}</p>`).join('');
   const dividends = data.dividends.map(item => `<p>${esc(item.period)} · ${esc(item.plan)} · 除权除息 ${esc(item.date)}</p>`).join('');
+  const coverage = data.event_coverage || {};
+  const historyStatus = data.history_status === 'ready' ? '本机已有符合披露时点的逐次快照' : '本次开始积累披露时点快照';
   return `<p>${esc(capitalSummary(data.performance))}</p>${expectationReading(data.expectations)}
-    <details><summary>十年三表与原件 · ${years.filter(item=>!item.reason).length} 年可核对</summary><p>东方财富 F10 合并三表。公告不晚于 ${esc(data.cutoff)}；原始金额按当前数据版本列示，晚于公告日的更新年份仅供查阅，不参与跨年异常筛查或连续期汇总。缺数不补零；金额未逐项与 PDF 复核。</p>${statements}${versions}${reports}</details>
+    <details><summary>十年三表与原件 · ${years.filter(item=>!item.reason && !item.source_only).length} 年三表可核对，${years.filter(item=>item.source_only).length} 年仅核年报</summary><p>东方财富 F10 合并三表；${esc(historyStatus)}。按来源所报更新日期和本机观察时间筛选早于所选公告的版本；晚到值只供查看。原件关键金额需同页复核；只有原件时展示单年金额，不与缺失的三表拼接成历史推论。</p>${statements}${versions}${reports}</details>
     <details><summary>历年财务异常组合 · ${data.checks.length} 项</summary><small>采用火眼筛查阈值，不是舞弊判定；无命中不代表安全。</small>${checks}</details>
-    <details><summary>管理层与股东记录 · ${data.dividends.length} 条已实施分配，${data.events.length} 条公告线索</summary><p>东方财富分配表按报告期列示；巨潮公告只检索最近最多 120 条，列出至多 24 条命中标题。预案不等于已实施，不能凭标题判断管理层诚信。</p>${dividends}${events}</details><p>${esc(data.issues.join('；'))}</p>`;
+    <details><summary>管理层与股东记录 · ${data.dividends.length} 条已实施分配，${data.events.length} 条公告线索</summary><p>东方财富分配表按报告期列示。巨潮按 ${esc(coverage.start || '未知')} 至 ${esc(coverage.end || '未知')} 检索；${esc(coverage.queries ?? '未知')} 次区间查询${coverage.complete ? '均已完整' : '仍有查询或单日公告超限缺口'}；每区间最多 120 条，最多列出 24 条命中标题。预案不等于已实施，不能凭标题判断管理层诚信。</p>${dividends}${events}</details><p>${esc(data.issues.join('；'))}</p>`;
 }
 
 function caseScenarios(context) {

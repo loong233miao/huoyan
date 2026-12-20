@@ -10,6 +10,7 @@ const context = vm.createContext({
 });
 for (const file of ['market', 'market-screen']) vm.runInContext(fs.readFileSync(`web/${file}.js`, 'utf8'), context);
 const run = source => vm.runInContext(source, context);
+assert.match(run('evidenceStatus("long-review",{performance:{count:4},source_review_count:6,issues:["缺快照"]})'),/连续 4 年三表，6 年报核对，1 项缺口/);
 assert.match(run('screenResults(data)'), /目录 15 份，匹配三表 14 份，可算单季营收 12 家/);
 assert.doesNotMatch(run('screenResults(data)'), /<行业>/);
 assert.match(run('screenReportLink({code:"600001",year:"2025"})'), /2025Q4/);
