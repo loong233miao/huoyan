@@ -109,6 +109,21 @@ def verified_cover(pages, code, filing=None):
     return codes == {code}
 
 
+def verified_year(pages, filing):
+    if not pages:
+        return False
+    cover = pages[0].replace('代碼', '代码').replace('證券', '证券')
+    if not verified_cover([cover], filing['disclosed_code'], filing):
+        if compact(cover) or not filing.get('name'):
+            return False
+        listing = [compact(line) for page in pages[:18] if '股票代码' in compact(page) for line in page.splitlines()]
+        if not any(re.match('A股(?:上海|深圳|北京)证券交易所' + re.escape(compact(filing['name'])) + filing['disclosed_code'] + r'(?!\d)', line) for line in listing):
+            return False
+    title = compact(''.join(pages[:3 if compact(cover) else 7])).replace('報告', '报告')
+    years = set(re.findall(r'(20\d\d)年?年度报告|年度报告(20\d\d)', title))
+    return {before or after for before, after in years} == {str(filing['year'])}
+
+
 def snippets(pages):
     result = []
     for topic, pattern in DIRECT.items():
@@ -343,10 +358,13 @@ def operations_review(catalog, market, code, period, *, include_timeline=False):
             pages, total = public_pages(item['url'], item['id'], limit)
         except MarketUnavailable:
             continue
-        if not verified_cover(pages, item['disclosed_code'], filing if item['topic'] == 'filing' else None):
-            source['status'] = 'unverified'
-            continue
-        if item['topic'] == 'filing' and not matches_period(pages[0], filing):
+        if item['topic'] == 'filing' and filing['kind'] == 'annual':
+            verified = verified_year(pages, filing)
+        else:
+            verified = verified_cover(pages, item['disclosed_code'], filing if item['topic'] == 'filing' else None)
+            if verified and item['topic'] == 'filing':
+                verified = matches_period(pages[0], filing)
+        if not verified:
             source['status'] = 'unverified'
             continue
         source.update(status='read', pages=len(pages), total=total, excerpts=snippets(pages))

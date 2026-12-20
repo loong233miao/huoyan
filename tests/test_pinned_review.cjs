@@ -32,6 +32,7 @@ context.marketApi = async path => {
   assert.match(run('pinnedPanel()'), /暂停复盘/);
   assert.equal(run('pinnedReviews()[0].history.length'), 2);
   storage.clear();
+  run(fs.readFileSync('web/business-case.js','utf8'));
   run(fs.readFileSync('web/market-screen.js','utf8'));
   context.state = {status:{tracking_sync:true}};
   context.document = {hidden:false};
@@ -47,7 +48,8 @@ context.marketApi = async path => {
   assert.equal(run('quarterScenario(data.row,data.basis,-100,0)'),null);
   assert.equal(run('quarterScenario({...data.row,industrial:false},data.basis,8,2).targets[0].core'),null);
   assert.equal(run('quarterScenario(data.row,data.basis.map(item=>({...item,comparable:false})),10,0).targets[0].revenue'),null);
-  assert.match(run('researchReading(researchNote(data))'),/支持证据.*反证.*6 个可用视角.*&lt;存货>/s);
+  assert.match(run('researchReading(researchNote(data))'),/研究覆盖与缺口.*扣非变化主要来自规模.*6 个可用视角.*&lt;存货>/s);
+  assert.doesNotMatch(run('researchNote(data).conflict'),/支持证据遇到/);
   context.data.plan.valuation = {annual:10,required:44,assumptions:[100,20,3,10,2]};
   run('pinMarketReview(data);pinMarketReview(data)');
   assert.equal(run('pinnedReviews().length'), 1);

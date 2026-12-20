@@ -3,7 +3,7 @@
 import re
 
 from app.market import MarketUnavailable
-from app.operations import compact, public_pages, verified_cover
+from app.operations import compact, public_pages, verified_year
 from app.product_review import filing_context
 
 
@@ -25,21 +25,6 @@ RATIOS = {
 }
 AMOUNT = r'(?:\d{1,3}(?:,\d{3})+|\d{1,10})(?:\.\d{1,6})?'
 SCALES = {'万亿元': 1e12, '亿元': 1e8, '万元': 1e4}
-
-
-def verified_year(pages, filing):
-    if not pages:
-        return False
-    cover = pages[0].replace('代碼', '代码').replace('證券', '证券')
-    if not verified_cover([cover], filing['disclosed_code'], filing):
-        if compact(cover) or not filing.get('name'):
-            return False
-        listing = [compact(line) for page in pages[:18] if '股票代码' in compact(page) for line in page.splitlines()]
-        if not any(re.match('A股(?:上海|深圳|北京)证券交易所' + re.escape(compact(filing['name'])) + filing['disclosed_code'] + r'(?!\d)', line) for line in listing):
-            return False
-    title = compact(''.join(pages[:3 if compact(cover) else 7])).replace('報告', '报告')
-    years = set(re.findall(r'(20\d\d)年?年度报告|年度报告(20\d\d)', title))
-    return {before or after for before, after in years} == {str(filing['year'])}
 
 
 def note_leads(pages):

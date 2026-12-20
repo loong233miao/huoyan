@@ -494,6 +494,7 @@ function analysisConsent() {
 document.addEventListener('input', event => {
   if (event.target.matches('.rs-reverse input')) updateReverse(event.target);
   if (event.target.matches('#screen-detail .rs-reverse input, #ms-quarter-plan input')) updateQuarterPlan();
+  if (event.target.matches('#ms-valuation input')) updateValuation(event.target.closest('#ms-valuation'), activeMarketReview);
   if (event.target.matches('.rs-gross input')) updateGross(event.target);
   if (event.target.matches('.rs-depreciation input')) updateDepreciation(event.target);
   if (event.target.matches('.rs-sample-options input')) {

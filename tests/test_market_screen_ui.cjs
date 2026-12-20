@@ -66,6 +66,7 @@ assert.match(debate, /林奇.*90.91.*涨价与缩量.*段永平.*40.00%.*芒格.
 assert.doesNotMatch(debate, /<甲>|<签约>|<原料>|<项目>/);
 assert.doesNotMatch(run('evidenceDebate({operations, row:{}})'), /巴菲特|马克斯|格雷厄姆/);
 assert.match(run('evidenceDebate({row})'), /缺数不推断/);
+assert.match(run('evidenceDebate({row,"annual-evidence":{reports:[{year:2025,ratios:[{label:"净息差",current:1.87,delta:-.11}]}]}})'),/净息差 1.87%.*不是本季比率/);
 context.tables = context.operations.sources[0].tables;
 assert.equal(run('costScenario(tables,0,0,.75).net'), -1);
 assert.equal(run('costScenario(tables,0,0,.75).threshold'), .5);

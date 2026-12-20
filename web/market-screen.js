@@ -366,7 +366,9 @@ function evidenceDebate(context) {
   }
   const driver = products?.rows.find(item => item.name === products.driver && Number.isFinite(item.margin));
   if (driver) views.push(['格雷厄姆 · 盈利缓冲', `${products.period} 累计${driver.name}毛利率为 ${screenPct(driver.margin)}。若再下降 2 个百分点且收入不变，毛利减少 ${screenAmount(driver.sales * .02)}。这是压力情景，不能替代净利润或估值安全边际。`, marketLink(products.url,'报告原件')]);
-  if (!views.length) return '<p class="subtle">尚无可交叉验证的经营证据。可单独查询下方原件，缺数不推断。</p>';
+  const bank = context['annual-evidence']?.reports[0];
+  if (bank?.ratios.length) views.push(['银行 · 息差与资产质量',`${bank.year} 年度：${bank.ratios.map(item => `${item.label} ${screenPct(item.current)}（同比 ${screenGap(item.delta)}）`).join('；')}。年度比率不是本季比率。`,marketLink(bank.url,'年报原件')]);
+  if (!views.length) return '<p class="subtle">没有可补充的量价、订单、产能或分项推演。其他已取得的证据仍可查看，缺数不推断。</p>';
   return `${operatingConflict(context,top,signed)}<h4>大师方法 · 用新证据复核</h4><small>火眼按公开方法推演，不是本人发言。不同报告期不合并计算。</small>${views.map(([name, text, link]) => `<div class="ms-idea"><b>${esc(name)}</b><p>${esc(text)}</p>${link}</div>`).join('')}`;
 }
 
@@ -497,8 +499,6 @@ function researchNote(context) {
       `本季归母减扣非 ${screenAmount(current.profit-recurring)}。${stress == null ? `扣非 ${screenAmount(recurring)}。` : `若期末应收和存货额外损失 5%，按一比一冲减本季扣非，余 ${screenAmount(stress)}。`}`,
       stress == null ? '核对非经常性项目、减值和资本约束，不能仅凭当季利润推断安全边际。' : '查账龄、跌价准备和抵押限制。5% 只是压力假设，未调整税和少数股东，不是损失预测；还要核对估值要求。');
   }
-  const positive = tests.filter(item => item.direction > 0), negative = tests.filter(item => item.direction < 0);
-  const conflict = positive.length && negative.length ? `${positive[0].name}的支持证据遇到${negative[0].name}的反证。先查：${negative[0].challenge}` : negative.length ? `先解决${negative[0].name}提出的问题：${negative[0].challenge}` : '尚无充分证据证明优势能延续，下一季对照收入、扣非与经营结果。';
   const operating = operations?.sources.find(item => item.tables.volume?.some(entry => entry.bridge));
   const top = operating?.tables.volume.filter(entry => entry.bridge).sort((left,right) => Math.abs(right.bridge.change)-Math.abs(left.bridge.change))[0];
   const signed = operations?.sources.find(item => item.contracts);
@@ -508,14 +508,41 @@ function researchNote(context) {
     anchors.push({text:`上年同期销量 ${top.previous_sales} ${top.unit}，本期 ${top.sales} ${top.unit}。`,url:operating.prior_url,page:top.prior_page});
   }
   if (signed) anchors.push({text:`累计新签合同 ${screenAmount(signed.contracts.amount)}，同比 ${screenPct(signed.contracts.growth)}，不代表已实现收入。`,url:signed.url,page:signed.contracts.page});
-  return {intro, model:review.model.driver, conflict, tests, clues:anchors, productUrl:products?.url};
+  const path = businessPath(context);
+  const questions = matchedQuestions(context,top,signed);
+  const conflict = questions[0]?.action || '尚无同一问题的双向检验依据，不把不同指标的判断当成冲突。';
+  const annual = context['annual-evidence']?.reports || [];
+  const promises = annual.flatMap(report => report.plans.map(plan => ({...plan,url:report.url})));
+  const previous = promises.find(plan => Number.isFinite(plan.actual));
+  if (previous) {
+    anchors.push({text:`${previous.year} 年营业收入目标${previous.strict ? '超过' : ''} ${screenAmount(previous.target)}。`,url:previous.url,page:previous.page});
+    anchors.push({text:`实际 ${screenAmount(previous.actual)}，${previous.met ? '达到' : '未达到'}该经营目标，并非诚信评级。`,url:previous.actual_url,page:previous.actual_page});
+  }
+  const risksToCheck = annual[0]?.leads || [];
+  const coverage = researchCoverage(context);
+  const growth = review.conclusion;
+  const moatCheck = moat ? '存在竞争力或治理披露，需用留存、提价后销量与再投资回报验证。' : '缺少直接证据。四季财务表现不能证明长期护城河。';
+  const valuation = context.plan?.valuation;
+  const cross = context.crossValue?.cases.map(item => `${item.name} ${screenAmount(item.value*1e8)}，安全边际 ${screenPct(item.gap)}`).join('；');
+  const price = [valuation ? `倒推首年需扣非 ${screenAmount(valuation.required)}，对应年复合要求 ${screenPct(valuation.annual)}。` : '',cross].filter(Boolean).join(' ') || '尚无有效市值假设，不能判断当前价格是否透支。';
+  const summary = [['靠什么赚钱',intro],['增长质量',growth],['优势能持续吗',moatCheck],['利润变量',`${path.name} · ${path.driver}（${path.basis}）`],['价格隐含什么',price],['如何推翻判断',path.check]];
+  return {intro,model:path.driver,conflict,tests,clues:anchors,productUrl:products?.url,questions,coverage,summary,scenarios:caseScenarios(context),crossValue:context.crossValue,
+    notes:risksToCheck.map(item => ({...item,url:annual[0].url})),promises};
 }
 
 function researchReading(note) {
   const direction = value => value > 0 ? '支持' : value < 0 ? '质疑' : '待核';
   const clues = note.clues.map(item => `<p>${esc(item.text)} ${operatingPage(item.url,item.page)}</p>`).join('');
-  return `<section class="ms-verdict"><h3>这门生意靠什么赚钱？</h3><p>${esc(note.intro)} ${marketLink(note.productUrl,'分项所属报告')}</p><p>${esc(note.model)}</p>${clues}
-    <b>当前分歧</b><p>${esc(note.conflict)}</p><details><summary>看大师怎么说 · ${note.tests.length} 个可用视角</summary>
+  const summary = note.summary ? note.summary.map(([label,text])=>`<p><b>${esc(label)}</b>　${esc(text)}</p>`).join('') : `<p>${esc(note.intro)}</p><p>${esc(note.model)}</p>`;
+  const questions = (note.questions || []).map(item => `<div class="ms-idea"><b>${esc(item.title)}</b><p>${esc(item.first)}</p><p>${esc(item.second)}</p><p>${esc(item.action)}</p></div>`).join('');
+  const notes = (note.notes || []).map(item => `<p>${esc(item.label)} · ${esc(item.key)} ${operatingPage(item.url,item.page)}</p>`).join('');
+  const promises = (note.promises || []).map(item => `<p>${esc(item.year)} · ${esc(item.text)} ${operatingPage(item.url,item.page,'经营计划')}</p>`).join('');
+  const inputs = note.crossValue?.values;
+  const parameters = inputs ? `<p>估值假设：折现率 ${screenPct(inputs.discount)}，永续增速 ${screenPct(inputs.terminal)}，比较市值 ${screenAmount(Number.isFinite(inputs.marketValue) ? inputs.marketValue*1e8 : null)}。${Number.isFinite(inputs.cash) ? `基准股权自由现金流 ${screenAmount(inputs.cash*1e8)}，前五年增速 ${screenPct(inputs.growth)}。` : ''}${Number.isFinite(inputs.book) ? `普通股净资产 ${screenAmount(inputs.book*1e8)}，ROE ${screenPct(inputs.roe)}。` : ''}${Number.isFinite(inputs.multiple) ? `中枢倍数 ${esc(inputs.multiple)}。` : ''}</p>` : '';
+  return `<section class="ms-verdict"><h3>一页研究判断</h3>${summary}
+    ${note.coverage ? `<details><summary>研究覆盖与缺口</summary><dl>${note.coverage.map(([label,status,limit])=>`<dt>${esc(label)} · ${esc(status)}</dt><dd>${esc(limit)}</dd>`).join('')}</dl>${parameters}${marketLink(note.productUrl,'分项所属报告')}${clues}${notes}${promises}</details>` : clues}
+    ${caseScenarioTable(note.scenarios)}<details><summary>同一问题的交叉检验 · ${note.questions?.length || 0} 项</summary>${questions || `<p>${esc(note.conflict)}</p>`}</details>
+    <details><summary>看大师怎么说 · ${note.tests.length} 个可用视角</summary>
     <small>用公开方法检验经营改善假设，视角共享财报数据，不是独立信源或本人发言，不按票数决策。</small>
     ${note.tests.map(item => `<div class="ms-idea"><b>${esc(item.name)} · ${esc(item.title)} · ${direction(item.direction)}</b><p>${esc(item.evidence)}</p><p>${esc(item.challenge)}</p></div>`).join('')}</details></section>`;
 }
@@ -565,6 +592,7 @@ function updateQuarterPlan() {
   context.plan = quarterScenario(context.row,context.basis,growth,margin);
   if (context.plan && reverse) context.plan.valuation = {assumptions, annual:reverse.cases[0].annual, required:context.row.ttm.core * (1 + reverse.cases[0].annual / 100)};
   panel.querySelector('[role=status]').innerHTML = scenarioReading(context.plan,context.row,reverse);
+  refreshResearchNote(context);
 }
 
 function quarterPanel(row, basis) {
@@ -586,7 +614,7 @@ function screenDetail(context, report) {
     <p class="subtle">公开三表快照 · ${esc(synced.slice(0, 10))} 同步。${row.kind === 'annual' ? '年报拆出第四季度，近四季为全年。' : ''} 可能含后续重述，不替代原文核对。</p>
     ${screenDiscrepancies(row, history[0].cumulative, report)}
     <div id="ms-research-note">${review ? researchReading(researchNote(context)) : ''}</div>
-    ${businessReview(review)}
+    <details><summary>增长依据与财务疑点</summary>${businessReview(review)}</details>
     ${valueChain(row,comparison)}
     ${state.status?.workspace === 'local' ? `<section class="ms-investigate"><button class="btn btn-primary" data-action="screen-investigate">交叉核对经营证据</button><p class="subtle">依次查询东方财富产品与三表明细、巨潮公告和适用的统计局行业原表。只查询公开资料，不上传个人报告。</p><div id="ms-evidence-debate" aria-live="polite"></div>
       ${row.industrial ? '<button class="btn" data-action="screen-forensics">核对收现、费用与资金占用</button><div aria-live="polite"></div>' : ''}
@@ -594,6 +622,7 @@ function screenDetail(context, report) {
       <button class="btn" data-action="screen-operations">查产销、购销价格、订单与扩产</button><div aria-live="polite"></div></section>` : ''}
     ${state.status?.workspace === 'local' ? `<section class="ms-products"><button class="btn" data-action="screen-products">查产品收入与毛利贡献</button><div aria-live="polite"><small>按需查询东方财富 F10，只发送公开证券代码，不上传财报。</small></div></section>` : ''}
     ${quarterPanel(row,basis)}
+    ${valuationPanel(context)}
     ${review?.checks?.length ? `<div class="ms-pin"><button type="button" class="btn" data-action="pin-review">保存判断，跟踪四季</button><small>冻结当前证据和门槛，在「我的跟踪」逐季核对。仅保存在当前浏览器。</small></div>` : ''}
     <details><summary>市值倒推 · 回报与利润率压力测试</summary>${row.industrial && row.ttm.core > 0 && row.ttm.revenue > 0
       ? reversePanel({profit:row.ttm.core, revenue:row.ttm.revenue}, '公开三表近四季 · C 级基数', row)
