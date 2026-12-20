@@ -7,7 +7,7 @@ from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
 
 from app.company_search import company_initials, initials_query, search_text
-from app.market import ANNUAL, CHINA, DIRECTORY, QUERY, YEARS, disclosure_row, payload, plain
+from app.market import ANNUAL, CHINA, DIRECTORY, QUERY, YEARS, annual_title, disclosure_row, payload, plain
 
 KINDS = {"annual": "ndbg", "q1": "yjdbg", "h1": "bndbg", "q3": "sjdbg"}
 INTERIM_END = {"q1": "03-31", "h1": "06-30", "q3": "09-30"}
@@ -136,7 +136,7 @@ class Catalog:
             if not row:
                 continue
             title = re.sub(r"\s+", "", row["title"])
-            match = ANNUAL.search(row["title"]) if kind == "annual" else INTERIM_TITLE.search(title)
+            match = annual_title(row['title'], plain(raw.get('secName'))) if kind == 'annual' else INTERIM_TITLE.search(title)
             if not match:
                 continue
             year = int(match[1])

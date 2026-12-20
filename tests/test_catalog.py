@@ -16,6 +16,15 @@ def annual(ident, title='2025年年度报告', day='2026-04-21', code='600519', 
 
 
 class CatalogTest(unittest.TestCase):
+    def test_short_annual_title_requires_issuer_not_summary(self):
+        with TemporaryDirectory() as tmp:
+            catalog = Catalog(Path(tmp) / 'catalog.db')
+            rows = [annual(1, '贵州茅台酒股份有限公司2025年度报告'), annual(2, '2025年度报告摘要'),
+                    annual(3, '其他公司2025年度报告'), annual(4, '贵州茅台子公司2025年度报告'),
+                    annual(5, '关于审议2025年度报告'), annual(6, '2025年半年度报告')]
+            self.assertEqual(catalog.save(None, rows, {}), 1)
+            self.assertEqual(catalog.list('600519', 2025, '', 1, 24)['rows'][0]['id'], '1')
+
     def test_interim_alias_needs_matching_issuer_and_no_third_party_or_notice(self):
         with TemporaryDirectory() as tmp:
             catalog = Catalog(Path(tmp) / 'catalog.db')
