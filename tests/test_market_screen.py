@@ -85,6 +85,12 @@ class MarketScreenTest(unittest.TestCase):
                 return {'600001': ('org', notice, '电子', {key: fact(100)[key] for key in TABLES[table]})}
 
             self.assertEqual(refresh(catalog, 2025, 'q1', read), (1, 1))
+            self.assertEqual(refresh(catalog, 2025, 'q1', read), (1, 1))
+            self.assertFalse(screen(catalog, code='600001')['history'][0]['revisions'])
+            with catalog.connection() as db:
+                db.execute('UPDATE market_facts SET profit=0')
+            refresh(catalog, 2025, 'q1', read)
+            self.assertEqual(screen(catalog, code='600001')['history'][0]['revisions'][0]['amounts'], {'profit': 0})
             with self.assertRaises(ValueError):
                 refresh(catalog, 2025, 'q1', lambda table, period: {} if table == 'BALANCE' else read(table, period))
             self.assertEqual(screen(catalog, q='nfsL', board='sh')['total'], 1)

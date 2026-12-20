@@ -160,7 +160,16 @@ def source_history(db, row, position, today):
         if not item:
             results.append({'period': period_key(number), 'missing': True})
             continue
+        revisions = []
+        for observed, replaced, raw in db.execute('''SELECT observed,replaced,snapshot FROM market_revisions
+                WHERE issuer=? AND year=? AND kind=? ORDER BY rowid DESC LIMIT 5''', (item['issuer'], item['year'], item['kind'])):
+            original = json.loads(raw)
+            if original['org'] == item['org']:
+                revisions.append(dict(observed=observed, replaced=replaced, document=original['document_id'],
+                                      amounts={key: original[key] for key in (*FLOW, 'inventory', 'receivables')
+                                               if original[key] != item[key]}))
         results.append(dict(period=period_key(number), url=item['url'], date=item['date'], notice=json.loads(item['notice']),
+                            revisions=revisions, document=item['document_id'],
                             quarter=quarterly(history, number), cumulative={key: item[key] for key in FLOW},
                             inventory=item['inventory'], receivables=item['receivables']))
     return results

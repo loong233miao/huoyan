@@ -47,7 +47,7 @@ from app.investment_context import case_from_reading, later_focus, recent_disclo
 from app.interim_claims import check_interim_claim
 from app.interim_diagnosis import interim_diagnosis
 from app.reading_summary import reading_summary
-from app.cycle_reading import cycle_reading
+from app.cycle_reading import cycle_reading, evidence_ledger
 from app import industry_chain
 from app.market import CHINA as market_timezone, Market, MarketUnavailable, YEARS, belongs, disclosure_row, download_annual, report_signals
 from app.catalog import Catalog, KINDS
@@ -764,6 +764,17 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
         return trend_bases(view, prior, official=row)
 
     def readout(report, store, *, fetch_prior=False):
+        result = prepare_readout(report, store, fetch_prior=fetch_prior)
+        public = market_facts.matched_filing(catalog, identity(result), result.get('disclosure'))
+        ledger = evidence_ledger(result, public)
+        if ledger:
+            result['evidence_ledger'] = dict(rows=ledger, url=public['url'] if public else None,
+                                             date=public['date'] if public else None,
+                                             notice=json.loads(public['notice']) if public else {},
+                                             different_version=bool(public and result.get('disclosure') and not public['same_document']))
+        return result
+
+    def prepare_readout(report, store, *, fetch_prior=False):
         interim_ai = report.pop('ai_interim', None)
         report['listing_risk'] = report_signals(report)
         report['question_model_configured'] = question_configured

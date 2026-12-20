@@ -34,7 +34,38 @@ def prepare(catalog):
             CREATE TABLE IF NOT EXISTS market_batches (
                 year INTEGER NOT NULL, kind TEXT NOT NULL, version TEXT NOT NULL, synced TEXT NOT NULL,
                 PRIMARY KEY (year, kind));
+            CREATE TABLE IF NOT EXISTS market_revisions (
+                issuer TEXT NOT NULL, year INTEGER NOT NULL, kind TEXT NOT NULL,
+                observed TEXT NOT NULL, replaced TEXT NOT NULL, snapshot TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS revision_period ON market_revisions(issuer,year,kind);
         ''')
+
+
+def matched_filing(catalog, identity, disclosure):
+    code, year, kind = identity
+    if not code or not year or kind not in KINDS:
+        return None
+    with catalog.connection() as db:
+        rows = db.execute('''SELECT facts.*,docs.date,docs.url FROM periodic_disclosures AS docs
+            CROSS JOIN market_facts AS facts USING (issuer,year,kind,document_id)
+            WHERE docs.year=? AND docs.kind=? AND (docs.code=? OR docs.disclosed_code=?)
+            AND docs.date<=? AND facts.version=?''', (year, kind, code, code, datetime.now(CHINA).date().isoformat(), VERSION)).fetchall()
+    if len(rows) == 1:
+        row = dict(rows[0])
+        row['same_document'] = row['document_id'] == (disclosure or {}).get('id')
+        return row
+
+
+def archive_changes(db, saved, year, kind, stamp):
+    current = {row['issuer']: row for row in saved}
+    changed = []
+    for row in db.execute('''SELECT facts.*,batches.synced FROM market_facts AS facts JOIN market_batches AS batches
+                            USING(year,kind,version) WHERE year=? AND kind=?''', (year, kind)):
+        prior = dict(row)
+        observed = prior.pop('synced')
+        if current.get(row['issuer']) != prior:
+            changed.append((row['issuer'], year, kind, observed, stamp, json.dumps(prior, ensure_ascii=False)))
+    db.executemany('INSERT INTO market_revisions VALUES (?,?,?,?,?,?)', changed)
 
 
 def read_table(table, period, fetch=payload, pause=sleep):
@@ -105,6 +136,7 @@ def refresh(catalog, year, kind, reader=read_table):
         old = db.execute('SELECT COUNT(*) FROM market_facts WHERE year=? AND kind=?', (year, kind)).fetchone()[0]
         if not saved or len(saved) < max(old * 0.95, len(filings) * 0.5):
             raise ValueError(f'未匹配目录或覆盖异常下降：{len(saved)}/{len(filings)}，保留上次快照')
+        archive_changes(db, saved, year, kind, stamp)
         db.execute('DELETE FROM market_facts WHERE year=? AND kind=?', (year, kind))
         db.executemany('''INSERT INTO market_facts VALUES (:document_id,:issuer,:year,:kind,:org,:industry,:notice,
                        :version,:revenue,:profit,:core,:cash,:capex,:inventory,:receivables)''', saved)

@@ -71,6 +71,45 @@ def _facts(report, year):
     return facts
 
 
+def evidence_ledger(report, public=None):
+    code, year, kind = identity(report)
+    if not year or not code or not kind or report.get('synthetic'):
+        return []
+    interim = report.get('interim_view')
+    if interim and (interim.get('year'), interim.get('quarter')) != (year, report['interim'].get('quarter')):
+        return []
+    facts = _facts(report, year)
+    balanced = not interim and operating_lenses.verified_bridge(report, facts) is not None
+    official = bool((report.get('disclosure') or {}).get('id'))
+    calculated = {row['id'] for row in (report.get('diagnosis') or {}).get('facts', []) if row.get('status') == 'calculated'}
+    risky = bool(interim and interim.get('risky'))
+    result = []
+    for key, field, label in [('revenue', 'revenue', '营业收入'), ('profit', 'profit', '归母净利'),
+                              ('deducted_profit', 'core', '扣非归母'), ('cashflow', 'cash', '经营现金净额')]:
+        fact = facts.get(key)
+        value = fact.now if fact else None
+        external = Decimal(str(public[field])) if public and public[field] is not None else None
+        conflict = value is not None and external is not None and abs(value - external) >= 1
+        if risky:
+            grade, reason = '?', '本期存在口径变化，暂停跨期推断'
+        elif conflict:
+            grade = '?'
+            reason = '先核对营业收入与营业总收入范围' if key == 'revenue' else '核对重述、原文单位及识别结果'
+        elif not fact:
+            grade, reason = ('C', '仅有第三方数据') if external is not None else ('?', '没有可定位金额')
+        elif key in calculated:
+            grade, reason = 'D', '由报表数据计算，不是直接披露值'
+        elif key == 'cashflow' and balanced and official and public and public.get('same_document'):
+            grade, reason = 'A', '官方原件定位，两期利润与经营现金调节表勾稽通过'
+        else:
+            grade, reason = 'B', '原文已定位，未完成独立勾稽'
+        result.append(dict(key=key, label=label, grade=grade, reason=reason, conflict=conflict,
+                           local=str(value) if value is not None else None,
+                           external=str(external) if external is not None else None,
+                           sources=fact.sources if fact else []))
+    return result
+
+
 _NUM = r'[-+−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?'
 _FLOW = re.compile(rf'^经营活动产生的现金流量净额\s+({_NUM})\s+({_NUM})$', re.M)
 _PAYMENT = re.compile(rf'^{CAPEX_LABEL}\s+({_NUM})\s+({_NUM})$', re.M)

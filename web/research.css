@@ -156,6 +156,11 @@
 @media(max-width:1050px){.rs-chain-list article{grid-template-columns:1fr 3fr;gap:8px}.rs-chain-links{grid-column:1/-1}}
 @media(max-width:690px){.rs-chain-list article{display:block}.rs-chain-list dl{grid-template-columns:1fr 1fr;margin:10px 0}.rs-chain-list header{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px}.rs-chain>div:first-child{gap:4px 10px}}
 .rs-reverse{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:14px 0}
+.rs-ledger{border-block:1px solid var(--rs-line);margin:18px 0;padding:14px 0;line-height:1.6;font-size:14px;overflow-wrap:anywhere}
+.rs-ledger summary{cursor:pointer;font-weight:650}
+.rs-ledger>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:12px}
+.rs-ledger article{padding:10px 12px;background:#fffaf0;border:1px solid var(--rs-line)}
+.rs-ledger p{margin:6px 0;font-variant-numeric:tabular-nums}
 .rs-reverse label{font-size:14px}
 .rs-reverse input{display:block;background:white;width:100%;min-width:0;border:1px solid var(--rs-line);padding:9px 10px;border-radius:6px;color:var(--rs-ink);font:inherit}
 @media(max-width:690px){.rs-checks summary,.rs-unavailable{grid-template-columns:1fr 20px;gap:5px;padding:12px 0}.rs-checks summary span,.rs-unavailable span{grid-column:1/-1}.rs-checks summary:after{grid-row:1;grid-column:2}.rs-check-body{padding:0 0 14px}.rs-reverse{grid-template-columns:1fr}}

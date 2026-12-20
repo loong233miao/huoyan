@@ -116,11 +116,16 @@ function screenDiscrepancies(row, cumulative, report) {
   return checks.length ? `<div class="ms-idea"><b>当前报告与公开三表有差异</b><p>以下按累计金额对照（元）。营业收入与营业总收入范围可能不同，也需核查后续重述及原文识别。下方只用公开三表，不覆盖原报告。</p>${screenTable(['项目', '当前报告', '公开三表'], checks)}</div>` : '';
 }
 
+function screenRevisions(item) {
+  const labels = {...screenMetrics, inventory: '存货', receivables: '应收'};
+  return (item.revisions || []).map(prior => `<p>本机旧快照 ${esc(prior.observed.slice(0, 10))} · 公告 ${esc(prior.document)}：${Object.entries(prior.amounts).map(([key, amount]) => `${esc(labels[key])} ${screenAmount(amount)}`).join('，') || '金额相同，版本或日期变化'}。非首发数据。</p>`).join('');
+}
+
 function screenDetail({row, history, samples, synced, bridge}, report) {
   const figures = Object.entries(screenMetrics).map(([key, label]) => [label, screenAmount(row.quarter[key]), screenPct(row.yoy[key]), screenPct(row.qoq[key]), screenAmount(row.ttm[key])]);
   const peer = (key, label) => `${label}：本公司 ${screenPct(row.yoy[key])}，其余 ${row.peers[key].count} 家中位数 ${screenPct(row.peers[key].median)}，差 ${screenGap(row.peers[key].gap)}`;
   const trend = history.map(item => item.missing ? [esc(item.period), '未匹配', '—', '—', '—'] : [esc(item.period), ...['revenue', 'profit', 'core', 'cash'].map(key => screenAmount(item.quarter[key]))]);
-  const sources = history.filter(item => !item.missing).map(item => `<details><summary>${esc(item.period)} · 巨潮 ${esc(item.date)}</summary>
+  const sources = history.filter(item => !item.missing).map(item => `<details><summary>${esc(item.period)} · 巨潮 ${esc(item.date)}${item.revisions?.length ? ' · 有历史版本' : ''}</summary>${screenRevisions(item)}
     <p>累计：${Object.entries(screenMetrics).map(([key, label]) => `${label} ${screenAmount(item.cumulative[key])}`).join('，')}。期末应收 ${screenAmount(item.receivables)}，存货 ${screenAmount(item.inventory)}。</p>
     <p>东方财富表中公告日：利润 ${esc(item.notice.INCOME)} / 现金 ${esc(item.notice.CASHFLOW)} / 资产负债 ${esc(item.notice.BALANCE)}。${Object.values(item.notice).some(day => day > item.date) ? '含后续更新，可能不同于首发。' : ''}</p>${marketLink(item.url, '巨潮原文')}</details>`).join('');
   return `<h3>${esc(row.name)} · ${esc(row.code)} · ${esc(row.period)}</h3><p>${screenFlags(row)}</p>

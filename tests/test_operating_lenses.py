@@ -32,6 +32,23 @@ def cards(report, older=()):
 
 
 class OperatingLensTests(unittest.TestCase):
+    def test_ledger_requires_original_and_balanced_bridge_and_flags_conflicts(self):
+        from app.cycle_reading import evidence_ledger
+        report = cash_report(3)
+        report['disclosure'] = {'id': 'doc'}
+        public = dict(revenue=200, profit=150000, cash=200000, core=140000, same_document=True)
+        rows = {row['key']: row for row in evidence_ledger(report, public)}
+        self.assertEqual(rows['cashflow']['grade'], 'A')
+        self.assertTrue(rows['revenue']['conflict'])
+        self.assertEqual(rows['revenue']['grade'], '?')
+        self.assertEqual(rows['profit']['grade'], 'B')
+        report['bridge']['checks'][0] = {'ok': False}
+        self.assertEqual(evidence_ledger(report, public)[-1]['grade'], 'B')
+        report['evidence'][0]['method'] = 'ocr'
+        self.assertEqual(evidence_ledger(report, public)[-1]['grade'], 'C')
+        self.assertEqual(evidence_ledger(report)[-1]['grade'], '?')
+        self.assertFalse(evidence_ledger(report | {'synthetic': True}, public))
+
     def test_prior_is_distinct_and_changes_the_cached_analysis(self):
         current = add(annual(), inventory=(30, 10), receivables=(14, 10))
         prior = add(annual(2024, ('100', '90'), ('80', '76')), inventory=(10, 10), receivables=(10, 10))

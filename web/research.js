@@ -624,6 +624,19 @@ async function loadIndustryChain(report) {
   }
 }
 
+function evidenceLedger(report) {
+  const ledger = report.evidence_ledger;
+  if (!ledger?.rows?.length) return '';
+  const conflicts = ledger.rows.filter(row => row.conflict).length;
+  const value = amount => amount == null ? '—' : Number(amount).toLocaleString('zh-CN', {maximumFractionDigits: 2});
+  const lines = ledger.rows.map(row => `<article><b>${esc(row.grade)} · ${esc(row.label)}</b>
+    <p>原报告 ${value(row.local)}　/　公开三表 ${value(row.external)}</p>
+    <small>${esc(row.reason)}</small> ${periodSources(row.sources, '看原文')}</article>`).join('');
+  return `<details class="rs-ledger"${conflicts || ledger.different_version ? ' open' : ''}><summary>证据核对 · ${conflicts ? `${conflicts} 项金额不同，先核口径` : '查看金额与出处'}${ledger.different_version ? ' · 公告版本不同' : ''}</summary>
+    <p>${esc(researchPeriod(report))}累计 · 元。A 官方原件勾稽通过，B 原文定位，C 第三方快照，D 计算或假设，? 待核。公开三表收入为营业总收入，未替换原文。</p>
+    <div>${lines}</div>${ledger.date ? `<p>巨潮 ${esc(ledger.date)} · 东方财富利润表 ${esc(ledger.notice.INCOME)} / 现金流量表 ${esc(ledger.notice.CASHFLOW)}，可能含后续调整。${marketLink(ledger.url, '目录原件')}</p>` : ''}</details>`;
+}
+
 function researchOpinion(report, lead = researchLead(report)) {
   const cycle = report.cycle_reading;
   const thesis = !report.synthetic && !report.interim_view?.risky && cycle?.thesis && cycle.questions?.find(item => item.id === cycle.thesis);
@@ -641,7 +654,7 @@ function researchOpinion(report, lead = researchLead(report)) {
       : `<button type="button" class="rs-more" data-action="research-tab" data-id="sources">回到原文 ${icon('arrow')}</button>`}
     <button type="button" class="rs-more rs-masters-button" data-action="research-masters" aria-haspopup="dialog">看看大师怎么说 ${icon('arrow')}</button>
     ${typeof screenReportLink === 'function' ? screenReportLink(report) : ''}
-    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>${growthDrivers(report)}${capitalPanel(report)}${samplePanel(report)}${industryChainPanel(report)}${filingChecks(report)}`;
+    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>${evidenceLedger(report)}${growthDrivers(report)}${capitalPanel(report)}${samplePanel(report)}${industryChainPanel(report)}${filingChecks(report)}`;
 }
 
 function annualFigureDetails(report) {
