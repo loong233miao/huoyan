@@ -554,6 +554,7 @@ $("#sidebar-shade").addEventListener("click", closeSidebar);
 $("#file-input").addEventListener("change", e => uploadFile(e.target.files[0]));
 document.addEventListener("input", e => {
   if (e.target.form?.dataset.form === 'screen-cost') e.target.form.nextElementSibling.textContent = '';
+  if (e.target.id === 'research-query' && state.research) state.research.query = e.target.value;
   if (e.target.name === "text" && e.target.form?.dataset.form === "claim") state.claimDraft = e.target.value;
   if (e.target.id === "evidence-search") { state.search = e.target.value; $("#evidence-list").innerHTML = evidenceRows(); }
   if (e.target.id === "lib-search") { state.libQuery = e.target.value; $("#lib-results").innerHTML = libraryGrid(); }

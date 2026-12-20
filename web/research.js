@@ -751,6 +751,100 @@ function researchSources(report) {
     ${scanPanel(report)}${evidencePanel()}${companyOverview(report)}${listingRiskPanel(report)}</section>`;
 }
 
+function researchAnswers(desk) {
+  return desk.results ? '<div class="rs-answers" id="research-results">' + desk.results + '</div>' : '';
+}
+
+function researchQuestionRoute(report, desk) {
+  if (!report.question_model_configured) return state.status?.ask === 'agentarts' ? 'AgentArts 未配置 · 仅查原文' : '仅查原文 · 未配置模型';
+  if (report.question_model_provider !== 'agentarts') return '模型直连 · 未经 AgentArts';
+  const status = desk.asking ? '正在分析' : desk.cloudStatus || (state.status?.agentarts_gateway_verified ? '网关已验证' : '待验证');
+  return '华为云 AgentArts · ' + status;
+}
+
+function researchQuestionSuggestions(report) {
+  const prompts = new Map([
+    ['unit_test', '销量、均价和单位成本分别贡献多少？若降价，销量要增加多少才能保住毛利？'],
+    ['funding_test', '经营现金增加后，扣除购建支出还剩多少？增长靠现金效率还是压缩投入？'],
+    ['cash_bridge_test', '如果应付和其他营运资金贡献回到上年，经营现金还会增长吗？'],
+    ['conversion_test', '每百元扣非利润对应的现金改善，排除应付贡献后还成立吗？'],
+    ['collection_test', '经营现金增长能证明客户付款更快吗？应收占款和应付贡献分别怎样影响结论？'],
+    ['earnings_test', '扣非利润增量由收入规模还是利润率驱动？剔除非经常损益后结论变吗？'],
+    ['margin_test', '毛利率回到上年水平后，扣除费用的经营改善还剩多少？']
+  ]);
+  return growthAnalysisCards(report.cycle_reading || {}).filter(card => prompts.has(card.id)).slice(0, 3).map(card => prompts.get(card.id));
+}
+
+function researchAsk(desk) {
+  const report = state.report;
+  const suggestions = report.question_model_configured ? researchQuestionSuggestions(report) : [];
+  const chips = suggestions.map((question, index) => '<button type="button" data-action="research-suggestion" data-id="' + index + '">' + esc(question) + '</button>').join('');
+  const model = report.question_model_configured ? '<button type="submit" value="model" ' + (desk.asking ? 'disabled' : '') + '>AI 分析</button>' : '';
+  const suggested = chips ? '<div class="rs-ask-suggestions"><span>可选深度问题，选中后点 AI 分析</span>' + chips + '</div>' : '';
+  return '<div class="rs-ask"><form data-form="research"><div class="rs-ask-heading"><label for="research-query">' + icon('eye') + ' 问火眼</label><small id="research-route" role="status">' + esc(researchQuestionRoute(report, desk)) + '</small></div>' +
+    '<input id="research-query" name="query" aria-describedby="research-route" maxlength="300" minlength="2" required autocomplete="off" value="' + esc(desk.query) + '" placeholder="例如：经营现金增加，扣除购建支出后还剩多少？"><button type="submit" value="local">查原文</button>' + model + suggested + '</form><div class="rs-answer-host" aria-live="polite">' + researchAnswers(desk) + '</div></div>';
+}
+
+function updateResearchAnswers(desk) {
+  if (state.research !== desk || state.view !== 'workspace') return;
+  const host = $('.rs-answer-host');
+  if (!host) return;
+  host.innerHTML = researchAnswers(desk);
+  const route = $('#research-route');
+  if (route) route.textContent = researchQuestionRoute(state.report, desk);
+  const button = $('.rs-ask button[value="model"]');
+  if (button) button.disabled = Boolean(desk.asking);
+}
+
+async function researchSearch(form, model = false) {
+  const report = state.report, desk = state.research;
+  const query = form.elements.query.value.trim();
+  if (query.length < 2) return toast('请至少输入两个字。', true);
+  if (desk.asking || activeFilingQuestions.has(report)) return toast('正在分析这份财报，请稍候。');
+  if (model && (!report.question_model_configured || !confirmFilingQuestion(report))) return;
+  const request = Symbol();
+  desk.request = request;
+  desk.query = query;
+  desk.searched = query;
+  if (model) {
+    activeFilingQuestions.add(report);
+    desk.asking = true;
+    desk.results = '<p role="status">正在结合本期财报和原文分析…</p>';
+    updateResearchAnswers(desk);
+    try {
+      const result = await api('/api/reports/' + encodeURIComponent(report.id) + '/question', {method: 'POST', body: JSON.stringify({text: query, consent: true, research: true, provider: report.question_model_provider})});
+      if (state.report !== report || desk.request !== request) return;
+      if (result.provider === 'agentarts') desk.cloudStatus = result.status === 'answered' ? '上次问答成功' : '已返回 · 证据不足';
+      else if (result.status === 'model_failed') desk.cloudStatus = '上次调用失败';
+      else if (result.status === 'not_configured') desk.cloudStatus = '待配置';
+      desk.results = filingQuestionResult(result);
+    } catch (error) {
+      if (state.report !== report || desk.request !== request) return;
+      desk.cloudStatus = error.status === 409 ? '通道已变更' : '上次调用失败';
+      desk.results = filingQuestionResult({status: error.status === 409 ? 'route_changed' : 'model_failed'});
+    } finally {
+      activeFilingQuestions.delete(report);
+      desk.asking = false;
+      updateResearchAnswers(desk);
+    }
+    return;
+  }
+  const related = researchCycleAnswer(report, query);
+  desk.results = '<p role="status">正在本期报告中找原文…</p>';
+  updateResearchAnswers(desk);
+  try {
+    const result = await api('/api/reports/' + encodeURIComponent(report.id) + '/passages', {method: 'POST', body: JSON.stringify({text: query})});
+    if (state.report !== report || desk.request !== request) return;
+    desk.results = related + '<div class="rs-line"><strong>' + (result.ranking === 'trained' ? '本地研读排序' : '本地检索') + ' · ' + esc(query) + '</strong></div>' +
+      '<p>以下是候选原文，不是已核实的结论。仅检索本报告，未调用外部模型。</p>' +
+      (result.sources.map(row => '<details><summary>' + esc(row.page) + ' ' + locationLabel() + ' · ' + esc(row.text.replace(/\s+/g, ' ').slice(0, 54)) + '…</summary><p>' + esc(row.text) + '</p>' + periodSources([row], '打开原文') + '</details>').join('') || '<p>没有找到匹配文字，不代表报告没有披露。试试换个关键词。</p>');
+  } catch {
+    if (state.report !== report || desk.request !== request) return;
+    desk.results = related + '<p role="alert">暂时无法查询原文，请稍后重试。</p>';
+  }
+  updateResearchAnswers(desk);
+}
+
 function researchMast(page = state.view === 'workspace' && state.report ? 'library' : state.view) {
   const active = name => page === name ? 'aria-current="page"' : '';
   return `<header class="rs-mast"><div class="rs-wrap"><button class="rs-brand" data-intro-replay aria-label="重看火眼开场" title="重看开场"><img src="/static/favicon.svg" alt="">火眼 <small>HUOYAN</small></button>
@@ -786,7 +880,7 @@ function researchWorkspace() {
     <nav class="rs-tabs" aria-label="研究内容">${Object.entries(researchTabs).map(([key, title]) => `<button data-action="research-tab" data-id="${key}" aria-pressed="${desk.tab === key}">${title}</button>`).join('')}
     <button data-action="research-tab" data-id="deep" aria-pressed="${fullCheck}">完整核查</button></nav>
     ${report.synthetic && !overview ? '<p class="rs-warning">合成演示 · 数字、公司和页码均为虚构。</p>' : ''}
-    <div class="rs-body">${panels[desk.tab](report)}</div></div>`;
+    <div class="rs-body">${panels[desk.tab](report)}</div>${showAsk ? researchAsk(desk) : ''}</div>`;
 }
 
 function researchAction(action, id) {
@@ -809,6 +903,7 @@ function researchAction(action, id) {
       desk.tab = id;
       if (id === 'summary') state.tab = 'diagnosis';
     }
+    desk.query = $('#research-query')?.value ?? desk.query;
     render();
     $(`button[data-action="${action}"][data-id="${id}"]`)?.focus({preventScroll: true});
     if (action === 'research-tab' && id === 'deep') $('#workspace-panel')?.scrollIntoView({block: 'start'});
@@ -825,6 +920,8 @@ function researchAction(action, id) {
     openModal('大师视角', masterPerspectives(report));
   } else if (action === 'research-suggestion') {
     const question = researchQuestionSuggestions(report)[Number(id)];
+    const input = $('#research-query');
+    if (question && input) { desk.query = question; input.value = question; input.focus(); }
   } else if (action === 'research-watch') {
     const {code, name} = reportTitle(report);
     if (/^\d{6}$/.test(code) && report.cycle_reading?.watch) editTracking(code, name, report.cycle_reading.watch, report);
