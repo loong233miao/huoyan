@@ -189,7 +189,7 @@ function screenDetail({row, history, samples, synced, bridge, review}, report) {
     ${state.status?.workspace === 'local' ? `<section class="ms-products"><button class="btn" data-action="screen-products">查产品收入与毛利贡献</button><div aria-live="polite"><small>按需查询东方财富 F10，只发送公开证券代码，不上传财报。</small></div></section>` : ''}
     ${review?.checks?.length ? `<div class="ms-pin"><button type="button" class="btn" data-action="pin-review">保存判断，下一季复盘</button><small>检验${review.checks.map(item => esc(item.label)).join('、')}是否延续本季同比方向。仅保存在当前浏览器。</small></div>` : ''}
     <details><summary>市值倒推 · 回报与利润率压力测试</summary>${row.industrial && row.ttm.core > 0 && row.ttm.revenue > 0
-      ? reversePanel({profit:row.ttm.core, revenue:row.ttm.revenue}, '公开三表近四季 · C 级基数')
+      ? reversePanel({profit:row.ttm.core, revenue:row.ttm.revenue}, '公开三表近四季 · C 级基数', row)
       : '需要可比的正数近四季营业总收入与扣非归母利润。金融及行业未确认企业不使用这套收入倒推。'}</details>
     ${screenTable(['项目', '本季', '同比', '环比', '近四季'], figures)}
     ${bridge ? `<h3>归母净利为什么变了？</h3><p>单季同比变化 ${screenAmount(bridge.change)}。固定去年同期归母净利率 ${screenPct(bridge.prior)}，收入变化贡献 ${screenAmount(bridge.sales)}；净利率变为 ${screenPct(bridge.current)}，贡献 ${screenAmount(bridge.margin)}。</p><p class="subtle">这是算术拆分，不等于因果。${Math.abs(bridge.sales) > Math.abs(bridge.margin) ? '收入项影响更大，需核对量价和并表范围。' : '利润率项影响不小，需核对成本、费用、税率和非经常损益。'}</p>` : ''}

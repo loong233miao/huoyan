@@ -220,6 +220,16 @@ assert.match(read('fundingBalance({cashflow:-100,capex:95}, 20, 0)'), /缺口 17
 assert.equal(read('fundingBalance({cashflow:null,capex:95}, 0, 0)'), '');
 const base = {profit:'100000000', revenue:'1000000000', sources:[]};
 context.reverseBase = base;
+context.reference = {code:'600001', period:'2025Q2', document:'1234'};
+context.closeData = {...context.reference, date:'2025-08-29', cutoff:'2025-08-31', disclosure:'2025-08-31', basis:'disclosure', yuan:'1234567890'};
+context.state.status = {workspace:'guest'};
+assert.equal(read('closingControls(reference)'), '');
+context.state.status.workspace = 'local';
+assert.match(read('closingControls(reference)'), /查披露日收盘市值.*查近期收盘市值/s);
+assert.match(read('closingResult(closeData, reference, "disclosure")'), /2025-08-29.*12.35 亿元.*代入该市值/s);
+assert.throws(() => read('closingResult({...closeData,document:"5678"},reference,"disclosure")'), /未匹配/);
+assert.throws(() => read('closingResult({...closeData,date:"2025-09-01"},reference,"disclosure")'), /未匹配/);
+delete context.state.status;
 const scenario = read('reverseScenarios({profit:2000000000,revenue:20000000000},1000,25,3,10,2)');
 assert.equal(scenario.cases[0].required.toFixed(2), '53.24');
 assert.equal(scenario.cases[3].implied.toFixed(2), '831.88');

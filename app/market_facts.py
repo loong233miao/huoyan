@@ -46,7 +46,7 @@ def matched_filing(catalog, identity, disclosure):
     if not code or not year or kind not in KINDS:
         return None
     with catalog.connection() as db:
-        rows = db.execute('''SELECT facts.*,docs.date,docs.url FROM periodic_disclosures AS docs
+        rows = db.execute('''SELECT facts.*,docs.code,docs.date,docs.url FROM periodic_disclosures AS docs
             CROSS JOIN market_facts AS facts USING (issuer,year,kind,document_id)
             WHERE docs.year=? AND docs.kind=? AND (docs.code=? OR docs.disclosed_code=?)
             AND docs.date<=? AND facts.version=?''', (year, kind, code, code, datetime.now(CHINA).date().isoformat(), VERSION)).fetchall()

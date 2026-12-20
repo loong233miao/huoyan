@@ -380,8 +380,52 @@ function reverseEarnings(basis, market, multiple, years, hurdle = 0, shock = 2) 
   return `按年化 ${fixed(hurdle)}% 的假设，第 ${years} 年末市值需达到 ${fixed(result.target)} 亿元、扣非市盈率 ${fixed(multiple)} 倍，届时扣非归母利润需为 ${fixed(required)} 亿元。相对报告期的 ${fixed(result.core)} 亿元，年复合变化率为 ${fixed(annual)}%。若扣非净利率维持 ${fixed(result.margin)}%，对应收入约 ${fixed(implied)} 亿元。`;
 }
 
-function reversePanel(basis, scope = '本年原文') {
+function closingControls(reference) {
+  if (state.status?.workspace !== 'local' || !/^\d{6}$/.test(reference?.code) || !/^20\d{2}Q[1-4]$/.test(reference.period)) return '';
+  return `<section class="rs-close" data-code="${esc(reference.code)}" data-period="${esc(reference.period)}" data-document="${esc(reference.id || '')}">
+    <div class="market-actions"><button type="button" class="btn" data-action="check-close" data-id="disclosure">查披露日收盘市值</button>
+    <button type="button" class="btn" data-action="check-close" data-id="recent">查近期收盘市值</button></div>
+    <div aria-live="polite">按需查询东方财富，只发送证券代码和截止日。查询不会覆盖手填值。</div><small></small></section>`;
+}
+
+function closingResult(data, reference, basis) {
+  const amount = Number(data.yuan) / 1e8;
+  if (data.code !== reference.code || data.period !== reference.period || data.basis !== basis ||
+      (reference.document && data.document !== reference.document) || !/^\d{6}$/.test(data.code) ||
+      !Number.isFinite(amount) || amount < .01 || amount > 1e8 || data.date > data.cutoff) {
+    throw new Error('市值、公告或期间未匹配。请重新打开报告，或手动输入。');
+  }
+  const label = basis === 'disclosure' ? `目录披露日 ${esc(data.disclosure)}，取当日或之前的收盘值` : '近期可得收盘值，不是实时行情';
+  return `<p>${label}。${esc(data.date)} 收盘总市值 <b>${fixed(amount)} 亿元</b>。财报可能含后续修订，不代表当时已知信息。</p>
+    <div class="market-actions"><button type="button" class="btn" data-action="apply-close" data-value="${amount}" data-date="${esc(data.date)}">代入该市值</button>
+    <a class="btn" target="_blank" rel="noopener noreferrer" href="https://data.eastmoney.com/gzfx/detail/${data.code}.html">核对市值来源 ↗</a></div>`;
+}
+
+async function checkClosingValue(button) {
+  const section = button.closest('.rs-close');
+  const {code, period} = section.dataset;
+  const basis = button.dataset.id;
+  const actions = section.querySelectorAll('[data-action="check-close"]');
+  actions.forEach(action => { action.disabled = true; });
+  try {
+    await marketInto(section.querySelector('[aria-live]'), async () => {
+      const data = await marketApi(`closing-value/${code}?period=${period}&basis=${basis}`, {method:'POST'});
+      return closingResult(data, section.dataset, basis);
+    }, '正在查收盘总市值…');
+  } finally { actions.forEach(action => { action.disabled = false; }); }
+}
+
+function applyClosingValue(button) {
+  const section = button.closest('.rs-close');
+  const input = section.nextElementSibling.querySelector('[name="market"]');
+  input.value = button.dataset.value;
+  updateReverse(input);
+  section.querySelector('small').textContent = `已代入 ${button.dataset.date} 的收盘总市值。盈利基数仍取所选报告期。`;
+}
+
+function reversePanel(basis, scope = '本年原文', reference = null) {
   return `<p>${esc(scope)} · 扣非归母 ${fixed(Number(basis.profit) / 1e8)} 亿元，收入 ${fixed(Number(basis.revenue) / 1e8)} 亿元。为达到假设回报，企业需要做到什么？</p>
+    ${closingControls(reference)}
     <div class="rs-reverse" data-profit="${Number(basis.profit)}" data-revenue="${Number(basis.revenue)}"><label>假设市值（亿元）<input type="number" min="0.01" max="100000000" step="any" name="market" placeholder="输入假设值"></label>
     <label>期末扣非市盈率（倍）<input type="number" min="0.01" max="1000" step="any" name="multiple" placeholder="输入假设值"></label>
     <label>年数<input type="number" min="1" max="10" name="years" value="3"></label>
@@ -395,6 +439,7 @@ function filingChecks(report) {
   const cycle = report.cycle_reading;
   if (!cycle || report.synthetic || report.interim_view?.risky || cycle.questions?.some(item => item.id === 'finance')) return '';
   if (!cycle.review_ids?.length && !cycle.reverse_basis) return '';
+  const {code, year} = reportTitle(report);
   const rows = [
     ['collection_test', '反方检验', '缺少两期核对一致的销售收现与经营现金。'],
     ['customer_exposure', '大客户压力', report.interim_view ? '只采用年报前五名客户销售占比。' : '未定位前五名客户销售占比。'],
@@ -408,7 +453,7 @@ function filingChecks(report) {
       if (!card && !reverse) return `<div class="rs-unavailable"><b>${label}</b><span>${missing}</span></div>`;
       const lead = reverse ? '回报、倍数与利润率变化，要求多高的增长？' : card.finding || card.evidence.split('。')[0] + '。';
       return `<details${key === 'collection_test' ? ' open' : ''}><summary><b>${label}</b><span>${esc(lead)}</span></summary>
-        <div class="rs-check-body">${reverse ? reversePanel(reverse) : `<p>${esc(card.evidence)}</p><p>${esc(card.alternative)}</p><p class="rs-limit">${esc(card.limit)}</p>
+        <div class="rs-check-body">${reverse ? reversePanel(reverse, '本年原文', {code, period:`${year}Q4`, id:report.disclosure?.id}) : `<p>${esc(card.evidence)}</p><p>${esc(card.alternative)}</p><p class="rs-limit">${esc(card.limit)}</p>
         <div class="rs-links">${periodSources(card.sources, '核对原文')}</div>`}</div></details>`;
     }).join('')}</section>`;
 }
@@ -416,6 +461,9 @@ function filingChecks(report) {
 function updateReverse(input) {
   const panel = input.closest('.rs-reverse');
   if (!panel) return;
+  if (input.name === 'market' && panel.previousElementSibling?.matches('.rs-close')) {
+    panel.previousElementSibling.querySelector('small').textContent = '当前采用手动假设市值。';
+  }
   const values = ['market', 'multiple', 'years', 'hurdle', 'shock'].map(name => panel.querySelector(`[name="${name}"]`).valueAsNumber);
   const result = reverseScenarios(panel.dataset, ...values);
   const output = panel.nextElementSibling;

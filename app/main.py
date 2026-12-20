@@ -7,7 +7,7 @@ import re
 import sqlite3
 from collections import deque
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -53,7 +53,7 @@ from app.market import CHINA as market_timezone, Market, MarketUnavailable, YEAR
 from app.catalog import Catalog, KINDS
 from app import market_facts, market_screen
 from app.company_search import company_initials
-from app.listing_sources import ListingScreen
+from app.listing_sources import ListingScreen, closing_value, quote_day
 from app.public_company import lookup_public_profile
 from app.product_review import product_review
 from app.report_question import answer_report, retrieve_question
@@ -939,6 +939,27 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
                          period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
         with public_research():
             return product_review(catalog, code, period)
+
+    @app.post('/api/market/closing-value/{code}')
+    def market_closing_value(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                             period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$'),
+                             basis: Literal['disclosure', 'recent'] = 'disclosure'):
+        with public_research():
+            key = (code, int(period[:4]), market_facts.KINDS[int(period[-1]) - 1])
+            filing = market_facts.matched_filing(catalog, key, None)
+            if not filing or filing['code'] != code:
+                raise HTTPException(404, '本期未匹配公开三表或证券代码已变动，请手动输入假设市值。')
+            cutoff = quote_day(datetime.now(market_timezone))
+            if basis == 'disclosure':
+                cutoff = min(cutoff, date.fromisoformat(filing['date']))
+            try:
+                quote = closing_value(code, cutoff)
+            except MarketUnavailable:
+                quote = None
+            if not quote:
+                raise HTTPException(503, '未取得截止日往前 10 天内可核对的收盘总市值，已保留原输入。')
+            return dict(quote, code=code, period=period, basis=basis, cutoff=cutoff.isoformat(),
+                        document=filing['document_id'], disclosure=filing['date'])
 
     @app.get('/api/market/follow-up/{code}')
     def follow_up_market(code: str = PathParam(pattern=r'^[0-9]{6}$'),
