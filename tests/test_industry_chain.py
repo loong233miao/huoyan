@@ -10,6 +10,56 @@ from app.catalog import Catalog
 from app.main import create_app
 from test_catalog import annual as announcement
 from test_cycle_reading import annual
+from test_periodic import H1, extract, report as interim_report
+
+
+class LocalComparisonTests(unittest.TestCase):
+    def test_no_sector_or_named_issuer_required(self):
+        current = annual(code='123456') | {'id': 'current'}
+        other = annual(code='654321', revenue=('110','100')) | {'id': 'other'}
+        result = chain.local_comparison(current, [other])
+        self.assertIn('高 10.00 个百分点', result['lead'])
+        self.assertIn('相差 10.00 万元', result['detail'])
+        self.assertIn('不自动视为同业', result['notice'])
+        self.assertEqual(result['rows'][0]['profit_rate'], 12.5)
+        for row in result['rows']:
+            self.assertEqual({source['report_id'] for source in row['sources']}, {row['report_id']})
+        other['company_brief'] = {'industry': dict(value='商业银行', evidence_id='table', page=1)}
+        self.assertNotIn('cash_rate', chain.local_comparison(current, [other])['rows'][1])
+
+    def test_invalid_or_ambiguous_selection(self):
+        current = annual(code='123456') | {'id': 'current'}
+        other = annual(code='654321') | {'id': 'other'}
+        for selection in ([], [current], [other, other], [annual(year=2024)], [other | {'synthetic':True}],
+                          [other | {'disclosure':{'code':'111111'}}], [other | {'evidence':[]}]):
+            self.assertIsNone(chain.local_comparison(current, selection))
+        other['diagnosis']['facts'][0]['disclosed_not_applicable'] = True
+        self.assertIsNone(chain.local_comparison(current, [other]))
+
+    def test_interim_comparison_uses_matching_cumulative_period(self):
+        reports = [interim_report('半年度报告', H1, rid=code, code=code) for code in ('002233','600987')]
+        for doc in reports:
+            doc['interim'] = extract(doc)
+        current, other = reports
+        result = chain.local_comparison(current, [other])
+        self.assertIn('半年累计', result['scope'])
+        self.assertEqual(result['rows'][1]['growth'], 16.67)
+        self.assertNotIn('quote', result['rows'][1]['sources'][0])
+        other['interim']['risky'] = True
+        self.assertIsNone(chain.local_comparison(current, [other]))
+        other['interim'].update(risky=False, quarter=3)
+        self.assertIsNone(chain.local_comparison(current, [other]))
+
+    def test_endpoint_rejects_missing_reports_bad_ids_and_duplicate_selection(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with TestClient(create_app(root / 'reports.db', catalog_path=root / 'catalog.db')) as client:
+                path = '/api/reports/current/sample-comparison'
+                for ids in ([], ['bad'], ['b'*32]*2, [str(index)*32 for index in range(5)]):
+                    self.assertEqual(client.post(path, json={'ids':ids}).status_code, 422)
+                self.assertEqual(client.post(path, json={'ids':['a'*32]}).status_code, 404)
+                with patch('app.main.Store.get', side_effect=[annual(code='111111'), annual(code='222222') | {'id':'a'*32}]):
+                    self.assertEqual(client.post(path, json={'ids':['a'*32]}).status_code, 200)
 
 
 def filing(code='300502', revenue=('120', '100'), cost=('84', '80'), product='光模块'):

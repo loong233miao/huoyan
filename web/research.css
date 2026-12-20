@@ -134,6 +134,10 @@
 .rs-checks details[open] summary:after{content:'−'}
 .rs-check-body{padding:0 36px 18px 124px;max-width:1050px;font-variant-numeric:tabular-nums}
 .rs-check-body p{margin:0 0 10px;line-height:1.85}
+.rs-sample-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:8px 16px;max-height:230px;overflow:auto;margin:12px 0}
+.rs-sample-options label{display:flex;align-items:center;gap:8px;cursor:pointer;overflow-wrap:anywhere}
+.rs-sample-options input{accent-color:var(--rs-red);width:17px;height:17px;flex:none}
+.rs-samples [role=status]{margin-top:14px;overflow-wrap:anywhere}
 .rs-chain{scroll-margin-top:90px;border-top:2px solid var(--rs-ink);padding-top:16px;overflow-wrap:anywhere}
 .rs-chain>div:first-child{flex-wrap:wrap}
 .rs-chain h3{font:700 20px/1.6 var(--rs-serif);margin:12px 0 5px}

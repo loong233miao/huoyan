@@ -10,7 +10,7 @@ from app.filing_review import direct_cash
 from app.filing_verification import identity
 from app.market import ANNUAL, CHINA, PDF_BASE, PDF_PATH
 from app.narrative import money
-from app.periodic import text_evidence
+from app.periodic import assess, text_evidence
 
 
 VERSION = 'chain-3'
@@ -68,6 +68,79 @@ def subject(report):
 
 def _pages(*pairs):
     return sorted({ref['page'] for pair in pairs for ref in pair.sources})
+
+
+def _local_row(report, period):
+    code, year, kind = identity(report)
+    disclosure = report.get('disclosure') or {}
+    if (not re.fullmatch(r'[0-9]{6}', code) or not year or not kind or (year, kind) != period or
+            identity(report | {'disclosure': None}) != (code, year, kind) or not report.get('id') or
+            disclosure.get('kind', kind) != kind or disclosure.get('year', year) != year):
+        return None
+    if kind != 'annual':
+        if report['interim'].get('risky'):
+            return None
+        report = report | {'interim_view': assess(report, [])}
+    facts = _facts(report, year)
+    sales = facts.get('revenue')
+    if not sales or sales.now <= 0 or sales.growth is None:
+        return None
+    if kind == 'annual':
+        if sum(item['id'] == 'revenue' for item in report['diagnosis']['facts']) != 1:
+            return None
+        statement = facts.get('statement_revenue')
+        if statement and statement.before is not None and (sales.now, sales.before) != (statement.now, statement.before):
+            row = next(item for item in report['diagnosis']['facts'] if item['id'] == 'revenue')
+            if not _matches_precision(row, sales, statement):
+                return None
+    sector, refs = _sector(report)
+    name = disclosure.get('name') or (report.get('interim') or {}).get('name') or (
+        (report.get('profile') or {}).get('short_name') or {}).get('value') or report.get('name') or code
+    row = dict(code=code, name=name, sector=sector, growth=round(float(sales.growth), 2), report_id=report['id'])
+    sources = sales.sources + refs
+    for key, label in [('profit', 'profit_rate'), ('cashflow', 'cash_rate')]:
+        pair = facts.get(key)
+        if not pair or pair.before is None or (key == 'cashflow' and sector in ('银行', '保险')):
+            continue
+        row[label] = round(float(pair.now / sales.now * 100), 2)
+        row[label + '_change'] = round(float((pair.now / sales.now - pair.before / sales.before) * 100), 2)
+        sources.extend(pair.sources)
+    row['sources'] = list({ref['page']: {key: ref[key] for key in ('report_id', 'page', 'evidence_id')}
+                           for ref in sources}.values())
+    return row, sales
+
+
+def local_comparison(report, others):
+    code, year, kind = identity(report)
+    period = year, kind
+    current = _local_row(report, period)
+    if not current or not 1 <= len(others) <= 4:
+        return None
+    subject_row, sales = current
+    seen = {code}
+    rows = []
+    for other in others:
+        item = _local_row(other, period)
+        if not item or item[0]['code'] in seen:
+            return None
+        seen.add(item[0]['code'])
+        rows.append(item[0])
+    best = max(rows, key=lambda item: item['growth'])
+    gap = subject_row['growth'] - best['growth']
+    benchmark = sales.before * (1 + Decimal(str(best['growth'])) / 100)
+    lead = (f'本公司收入增速比所选样本最高值{("高" if gap > 0 else "低")} {abs(gap):.2f} 个百分点。'
+            if gap else '本公司收入增速与所选样本最高值相同。')
+    detail = (f'若按{best["name"]}的增速（{best["growth"]:+.2f}%）增长，本期收入约 {money(benchmark)}，'
+              f'实际为 {money(sales.now)}，相差 {money(sales.now-benchmark)}。')
+    if 'profit_rate_change' in subject_row and 'profit_rate_change' in best:
+        change = Decimal(str(subject_row['profit_rate_change'])) - Decimal(str(best['profit_rate_change']))
+        detail += (f'归母利润占收入比例的变动相差 {change:+.2f} 个百分点。'
+                   f'保持本期收入不变，若归母利润率按该样本的幅度变化，归母利润相比实际约变化 {money(-sales.now*change/100)}。')
+        if gap > 0 and change < 0:
+            lead += '但归母利润占比的变化落后于该样本。'
+    scope = {'annual': '全年', 'q1': '一季度', 'h1': '半年累计', 'q3': '前三季度累计'}[kind]
+    return dict(scope=f'{year} 年 · {scope}', rows=[subject_row, *rows], lead=lead, detail=detail,
+                notice='自选样本不自动视为同业。假设使用展示精度，不代表市场份额、行业均值或预测。')
 
 
 def _matches_precision(row, sales, statement):

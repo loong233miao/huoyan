@@ -168,6 +168,17 @@ assert.doesNotMatch(chain, /<script>|javascript:|NaN|undefined/);
 assert.match(read('masterPerspectives(state.report)'), /同业对照[\s\S]*换成同业表现[\s\S]*反推金额&lt;script>/);
 assert.equal(read('industryChainPanel({...state.report, synthetic:true})'), '');
 delete report.industry_chain;
+const candidate = {id:'a'.repeat(32), name:'比较公司<script>', disclosure:{code:'654321',year:2025}};
+context.state.reports.push(candidate, {...candidate, synthetic:true}, {...candidate, interim:{quarter:1}},
+  {...candidate, disclosure:{code:'654321',year:2024}}, {...candidate, disclosure:report.disclosure});
+assert.equal(read('sampleCandidates(state.report).length'), 1);
+assert.match(read('samplePanel(state.report)'), /自选对照[\s\S]*比较公司&lt;script>/);
+assert.equal(read('samplePanel({...state.report,synthetic:true})'), '');
+assert.equal(read('samplePanel({...state.report,interim_view:{risky:true}})'), '');
+context.samples = {scope:'测试',lead:'核对<script>',detail:'情景',rows:[{name:'对照',code:'654321',growth:10,profit_rate:0}]};
+assert.match(read('sampleResult(samples)'), /核对&lt;script>[\s\S]*10.00%[\s\S]*0.00%/);
+assert.doesNotMatch(read('sampleResult(samples)'), /<script>|NaN|undefined/);
+context.state.reports.splice(1);
 const sensitivity = {sales:'1200000', cost:'840000', sold:'120', made:'128', unit:'万只'};
 context.sensitivity = sensitivity;
 assert.match(read('grossSensitivity(sensitivity,-5,0,0)'), /30.00 万元.*-16.67%.*增加 20.00%.*144.00 万只.*多 16.00 万只/);

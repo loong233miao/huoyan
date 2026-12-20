@@ -488,6 +488,10 @@ document.addEventListener('input', event => {
   if (event.target.matches('.rs-reverse input')) updateReverse(event.target);
   if (event.target.matches('.rs-gross input')) updateGross(event.target);
   if (event.target.matches('.rs-depreciation input')) updateDepreciation(event.target);
+  if (event.target.matches('.rs-sample-options input')) {
+    delete state.report.sampleComparison;
+    event.target.closest('.rs-samples').querySelector('[role="status"]').textContent = '';
+  }
 });
 
 function openModal(title, body, actions = "") {

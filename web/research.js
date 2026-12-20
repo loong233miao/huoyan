@@ -496,6 +496,70 @@ function capitalPanel(report) {
       <div class="rs-check-body">${researchBasis(card)}${card.id === 'depreciation_test' ? depreciationControls(card.scenario) : ''}</div></details>`).join('')}</section>`;
 }
 
+function sampleCandidates(report) {
+  const subject = reportTitle(report);
+  const quarter = report.interim?.quarter;
+  if (!/^[0-9]{6}$/.test(subject.code) || !subject.year || report.synthetic || report.interim_view?.risky || report.interim?.risky) return [];
+  return (state.reports || []).filter(item => {
+    const title = reportTitle(item);
+    return /^[a-f0-9]{32}$/.test(item.id) && item.id !== report.id && !item.synthetic && !item.interim?.risky &&
+      title.code !== subject.code && /^[0-9]{6}$/.test(title.code) && title.year === subject.year && item.interim?.quarter === quarter;
+  });
+}
+
+function sampleResult(result) {
+  const value = number => Number.isFinite(number) ? `${number > 0 ? '+' : ''}${number.toFixed(2)}%` : '—';
+  return `<h3>${esc(result.lead)}</h3><p>${esc(result.detail)}</p><div class="rs-chain-list">${result.rows.map((row, index) =>
+    `<article><header><small>${index ? '自选' : '本公司'} · ${esc(row.code)}</small><strong>${esc(row.name)}</strong></header>
+    <dl><div><dt>收入同比</dt><dd>${value(row.growth)}</dd></div><div><dt>归母利润率</dt><dd>${value(row.profit_rate)}</dd></div>
+    <div><dt>利润率变动</dt><dd>${Number.isFinite(row.profit_rate_change) ? `${row.profit_rate_change.toFixed(2)} 个百分点` : '—'}</dd></div>
+    <div><dt>经营现金/收入</dt><dd>${value(row.cash_rate)}</dd></div></dl><div class="rs-chain-links">${periodSources(row.sources, '核对')}</div></article>`).join('')}</div>
+    <p class="rs-limit">${esc(result.scope)}。${esc(result.notice)} “—”表示缺少可比数据或不适用。</p>`;
+}
+
+function samplePanel(report) {
+  if (report.synthetic || report.interim_view?.risky || report.interim?.risky || !report.id) return '';
+  const candidates = sampleCandidates(report);
+  const result = report.sampleComparison;
+  const selected = new Set(result?.rows.slice(1).map(row => row.report_id));
+  const identified = /^[0-9]{6}$/.test(reportTitle(report).code) && reportTitle(report).year;
+  return `<section class="rs-checks rs-samples"><details${result ? ' open' : ''}><summary><b>自选对照</b><span>换成其他公司的收入增速，结果会怎样？</span></summary>
+    ${candidates.length ? `<p>选 1 至 4 家不同公司的同期报告，只在当前工作台核对。可跨行业选取，不自动认定为同业。</p>
+      <div class="rs-sample-options">${candidates.map(item => {
+        const title = reportTitle(item);
+        return `<label><input type="checkbox" value="${esc(item.id)}" data-code="${esc(title.code)}" ${selected.has(item.id) ? 'checked' : ''}>${esc(title.name)} · ${esc(title.code)}</label>`;
+      }).join('')}</div><button type="button" class="rs-more" data-action="research-samples">核对所选报告 ${icon('arrow')}</button>
+      <div role="status">${result ? sampleResult(result) : ''}</div>` : `<p class="rs-limit">${identified ? '资料库中还没有其他公司的同年同报告期样本。请先在公司研究中导入报告。' : '未核实本报告的证券代码或期间，暂不跨公司比较。'}</p>`}
+    </details></section>`;
+}
+
+async function compareSamples(report) {
+  const panel = $('.rs-samples');
+  const selected = [...panel.querySelectorAll('input:checked')];
+  const status = panel.querySelector('[role="status"]');
+  const button = panel.querySelector('button');
+  if (button.disabled) return;
+  delete report.sampleComparison;
+  if (!selected.length || selected.length > 4 || new Set(selected.map(item => item.dataset.code)).size !== selected.length) {
+    status.textContent = '请选 1 至 4 家公司，每家公司只选一份报告。';
+    return;
+  }
+  const inputs = panel.querySelectorAll('input,button');
+  inputs.forEach(item => item.disabled = true);
+  status.textContent = '正在核对同一期间的原文与数据…';
+  try {
+    const result = await api(`/api/reports/${encodeURIComponent(report.id)}/sample-comparison`,
+      {method:'POST', body: JSON.stringify({ids: selected.map(item => item.value)})});
+    if (state.report !== report || !panel.isConnected) return;
+    report.sampleComparison = result;
+    status.innerHTML = sampleResult(result);
+  } catch (error) {
+    status.textContent = error.status === 409 ? '有样本缺少可比收入或期间、公司身份不一致，请更换样本。' : '对照未完成，请刷新后重试。';
+  } finally {
+    inputs.forEach(item => item.disabled = false);
+  }
+}
+
 let chainRequest = null;
 
 function chainSources(row, report) {
@@ -576,7 +640,7 @@ function researchOpinion(report, lead = researchLead(report)) {
       ? `<button type="button" class="rs-more rs-basis-button" data-action="research-basis" aria-haspopup="dialog">${cards.length === 1 ? '查看判断依据' : `查看全部 ${cards.length} 条依据`} ${icon('arrow')}</button>`
       : `<button type="button" class="rs-more" data-action="research-tab" data-id="sources">回到原文 ${icon('arrow')}</button>`}
     <button type="button" class="rs-more rs-masters-button" data-action="research-masters" aria-haspopup="dialog">看看大师怎么说 ${icon('arrow')}</button>
-    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>${growthDrivers(report)}${capitalPanel(report)}${industryChainPanel(report)}${filingChecks(report)}`;
+    ${track ? `<button class="rs-more" data-action="research-watch">跟踪这个问题 ${icon('plus')}</button>` : ''}</div></article>${growthDrivers(report)}${capitalPanel(report)}${samplePanel(report)}${industryChainPanel(report)}${filingChecks(report)}`;
 }
 
 function annualFigureDetails(report) {
@@ -737,6 +801,8 @@ function researchAction(action, id) {
     $(`button[data-action="${action}"][data-id="${id}"]`)?.focus({preventScroll: true});
     if (action === 'research-tab' && id === 'deep') $('#workspace-panel')?.scrollIntoView({block: 'start'});
     else if (action === 'research-tab') window.scrollTo(0, 0);
+  } else if (action === 'research-samples') {
+    return compareSamples(report);
   } else if (action === 'research-chain') {
     return loadIndustryChain(report);
   } else if (action === 'research-chain-show') {
@@ -747,7 +813,7 @@ function researchAction(action, id) {
     openModal('大师视角', masterPerspectives(report));
     const scenario = report.cycle_reading?.questions?.find(item => item.id === 'funding_test')?.scenario;
     if (scenario) {
-      const controls = $('.rs-scenario');
+      const controls = $('#modal .rs-scenario');
       controls?.addEventListener('input', () => updateFundingControls(controls, scenario));
     }
   } else if (action === 'research-basis') {

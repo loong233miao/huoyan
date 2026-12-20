@@ -123,6 +123,18 @@ class AskText(BaseModel):
     consent: bool | None = Field(default=None, strict=True)
 
 
+class SampleRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    ids: list[str] = Field(min_length=1, max_length=4)
+
+    @field_validator('ids')
+    @classmethod
+    def distinct_reports(cls, ids):
+        if len(set(ids)) != len(ids) or any(not re.fullmatch('[a-f0-9]{32}', rid) for rid in ids):
+            raise ValueError('请选择不同的报告。')
+        return ids
+
+
 class ReviewRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     consent: Literal[True]
@@ -1180,6 +1192,15 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     @app.get("/api/reports/{rid}")
     def get_report(rid: str, store: Store = workspace):
         return readout(store.get(rid), store)
+
+    @app.post('/api/reports/{rid}/sample-comparison')
+    def compare_samples(rid: str, selection: SampleRequest, store: Store = workspace):
+        report = store.get(rid)
+        others = [store.get(other) for other in selection.ids]
+        result = industry_chain.local_comparison(report, others)
+        if not result:
+            raise HTTPException(409, '请选择不同公司、同年同报告期且两期收入可核对的报告。')
+        return result
 
     @app.post('/api/reports/{rid}/industry-chain')
     def industry_check(rid: str, store: Store = workspace):
