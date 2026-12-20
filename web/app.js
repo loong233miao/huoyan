@@ -637,7 +637,8 @@ document.addEventListener("click", async event => {
   else if (action === "catalog-page") { loadCatalog(Number(id)); }
   else if (action === 'screen-page') loadMarketScreen(Number(id));
   else if (action === 'screen-detail') openScreenDetail(id, element.dataset.period);
-  else if (action === 'screen-products') await loadProducts(element);
+  else if (action === 'screen-products') await loadPublicEvidence(element, 'products', productBreakdown, '正在核对公开产品分项与同期口径…');
+  else if (action === 'screen-capacity') await loadPublicEvidence(element, 'capacity', capacityReading, '正在核对国家统计局单季原表…');
   else if (action === 'check-close') await checkClosingValue(element);
   else if (action === 'apply-close') applyClosingValue(element);
   else if (action === 'pin-review') {

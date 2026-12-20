@@ -34,3 +34,6 @@ context.products = {rows:[{name:'产品<甲>',sales:120,share:100,margin:30,prev
 assert.match(run('productBreakdown(products)'), /仅参考 2025Q2.*产品&lt;甲>.*相差 10 元.*贡献 4 元.*贡献 12 元.*合计 16 元/s);
 assert.doesNotMatch(run('productBreakdown({...products, symbol:"not-valid",driver:null,financial:true})'), /F10|毛利率由/);
 console.log('Market screen: PASS');
+context.capacity = {status:'matched',period:'2026Q3',sector:'通用设备制造业',rate:70,delta:-2,published:'2026-10-19',url:'https://www.stats.gov.cn/sj/zxfb/202610/t20261019_1965611.html'};
+assert.match(run('capacityReading(capacity, {row, breadth:{inventory_gap:5}})'), /70.00%.*供给扩张.*偏快.*国家统计局原表/s);
+assert.doesNotMatch(run('capacityReading({...capacity,status:"unmapped",url:"https://example.com"}, {row})'), /href|70.00%/);

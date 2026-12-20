@@ -56,6 +56,7 @@ from app.company_search import company_initials
 from app.listing_sources import ListingScreen, closing_value, quote_day
 from app.public_company import lookup_public_profile
 from app.product_review import product_review
+from app.industry_evidence import capacity
 from app.report_question import answer_report, retrieve_question
 from app.question_research import question_research
 from app.reading_ranker import current_weights, topics_for
@@ -933,6 +934,17 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             yield
         finally:
             public_research_slots.release()
+
+    @app.post('/api/market/capacity/{code}')
+    def sector_capacity(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                        period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        with public_research():
+            key = (code, int(period[:4]), market_facts.KINDS[int(period[-1]) - 1])
+            filing = market_facts.matched_filing(catalog, key, None)
+            if not filing or filing['code'] != code:
+                raise HTTPException(404, '本期未匹配公开三表，请重新打开公司。')
+            result = capacity(period, filing['industry'], filing['date'])
+            return dict(result, code=code, requested=period, document=filing['document_id'])
 
     @app.post('/api/market/products/{code}')
     def company_products(code: str = PathParam(pattern=r'^[0-9]{6}$'),

@@ -10,6 +10,7 @@ from app.company_search import company_initials, initials_query, search_text
 from app.market import CHINA
 from app.market_facts import KINDS, TABLES, VERSION
 from app.business_review import quarter_checks, review
+from app.industry_evidence import peer_breadth
 
 
 FLOW = (*TABLES['INCOME'], *TABLES['CASHFLOW'])
@@ -229,7 +230,7 @@ def screen(catalog, period='', q='', industry='', board='', signal='', order='co
                 peers = []
             history = source_history(db, row, number, today)
             return dict(row=row, samples=peers[:4], history=history, synced=batches[number],
-                        review=review(row, history),
+                        review=review(row, history), breadth=peer_breadth(row, rows),
                         bridge=profit_bridge(row['quarter'], row['base']) if row['industrial'] else None)
     meta = dict(period=period_key(number) if number else '', periods=[period_key(key) for key in sorted(periods, reverse=True)],
                 catalog=periods.get(number, 0), matched=len(rows), single=sum(row['quarter']['revenue'] is not None for row in rows),

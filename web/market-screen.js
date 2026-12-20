@@ -161,21 +161,48 @@ function productBreakdown(data) {
     <div class="market-actions">${link}${marketLink(data.url, `${esc(period)} 原文`)}${marketLink(data.prior_url, `${esc(data.prior_period)} 原文`)}</div>`;
 }
 
-async function loadProducts(button) {
+async function loadPublicEvidence(button, endpoint, renderEvidence, loading) {
   const row = activeMarketReview?.row;
   const node = button.nextElementSibling;
   if (!row || !node) return;
   button.disabled = true;
   try {
     await marketInto(node, async () => {
-      const data = await marketApi(`products/${row.code}?period=${row.period}`, {method:'POST'});
+      const data = await marketApi(`${endpoint}/${row.code}?period=${row.period}`, {method:'POST'});
       if (data.document !== row.id || data.code !== row.code || data.requested !== row.period) throw new Error('公告或期间变化，请重新打开公司。');
-      return productBreakdown(data);
-    }, '正在核对公开产品分项与同期口径…');
+      return renderEvidence(data, activeMarketReview);
+    }, loading);
   } finally { button.disabled = false; }
 }
 
-function screenDetail({row, history, samples, synced, bridge, review}, report) {
+function capacityReading(data, context) {
+  const link = /^https:\/\/www\.stats\.gov\.cn\/sj\/zxfb\/\d{6}\/t\d{8}_\d+\.html$/.test(data.url || '')
+    ? `<a class="btn" href="${esc(data.url)}" target="_blank" rel="noopener noreferrer">国家统计局原表 ↗</a>` : '';
+  if (data.status !== 'matched') {
+    const reason = {unmapped:'没有可靠的统计局行业对应项，不用全国平均数替代。', later:'统计表晚于本版财报披露日，未引入。'};
+    return `<p>${reason[data.status] || '未取得可核对的同期行业数据。'}</p>${link}`;
+  }
+  const {breadth, row} = context;
+  const median = row.peers.revenue.median;
+  const evidence = [];
+  if (Number.isFinite(median)) {
+    if (data.delta < 0 && median > 0) evidence.push('同行收入中位数增长，但大类产能利用率下降。要区分价格抬升、供给扩张和子行业分化，不能直接认定供不应求。');
+    else if (data.delta > 0 && median > 0) evidence.push('同行收入与大类利用率均上行。再查实物销量和期后库存，排除渠道提前备货。');
+    else if (data.delta < 0 && median <= 0) evidence.push('同行收入增速中位数非正，大类利用率下降。优先核实新增供给和订单消化，不能断言行业已见底。');
+    else evidence.push('两项数据不足以确认需求回升，还要核对价格、产量和终端订单。');
+  }
+  if (breadth?.inventory_gap > 0) evidence.push(`同行存货增速相对累计营收偏快 ${screenGap(breadth.inventory_gap)}，关注产成品和跌价准备。`);
+  return `<div class="ms-idea"><b>${esc(data.sector)} · ${esc(data.period)} 单季利用率 ${screenPct(data.rate)}，同比 ${screenGap(data.delta)}</b>
+    <p>${esc(evidence.join('') || '同业数据不足，暂不判断供需方向。')}</p><small>${esc(data.published)} 发布 · 统计局大类仅作背景，不是公司开工率或细分市场份额。</small> ${link}</div>`;
+}
+
+function industryBreadth(breadth) {
+  if (!breadth || breadth.count < 3) return '<p>同行可比样本少于 3 家，不判断增长覆盖面。</p>';
+  const spread = breadth.inventory_gap == null ? '' : `同一批中有 ${breadth.inventory_count} 家可核对存货，期末存货同比减累计营收同比的中位数为 ${screenGap(breadth.inventory_gap)}。`;
+  return `<p>剔除本公司，${breadth.count} 家可比同行中有 ${breadth.growing} 家单季营收增长（${screenPct(100 * breadth.growing / breadth.count)}）。${spread}</p><small>收入含价格和结构变化，存货含原料与在产品，两者不能代替行业销量或终端库存。</small>`;
+}
+
+function screenDetail({row, history, samples, synced, bridge, review, breadth}, report) {
   const figures = Object.entries(screenMetrics).map(([key, label]) => [label, screenAmount(row.quarter[key]), screenPct(row.yoy[key]), screenPct(row.qoq[key]), screenAmount(row.ttm[key])]);
   const peer = (key, label) => `${label}：本公司 ${screenPct(row.yoy[key])}，其余 ${row.peers[key].count} 家中位数 ${screenPct(row.peers[key].median)}，差 ${screenGap(row.peers[key].gap)}`;
   const trend = history.map(item => item.missing ? [esc(item.period), '未匹配', '—', '—', '—'] : [esc(item.period), ...['revenue', 'profit', 'core', 'cash'].map(key => screenAmount(item.quarter[key]))]);
@@ -194,6 +221,8 @@ function screenDetail({row, history, samples, synced, bridge, review}, report) {
     ${screenTable(['项目', '本季', '同比', '环比', '近四季'], figures)}
     ${bridge ? `<h3>归母净利为什么变了？</h3><p>单季同比变化 ${screenAmount(bridge.change)}。固定去年同期归母净利率 ${screenPct(bridge.prior)}，收入变化贡献 ${screenAmount(bridge.sales)}；净利率变为 ${screenPct(bridge.current)}，贡献 ${screenAmount(bridge.margin)}。</p><p class="subtle">这是算术拆分，不等于因果。${Math.abs(bridge.sales) > Math.abs(bridge.margin) ? '收入项影响更大，需核对量价和并表范围。' : '利润率项影响不小，需核对成本、费用、税率和非经常损益。'}</p>` : ''}
     <h3>${esc(row.industry || '未确认行业')} · 同行单季同比</h3><p>${peer('revenue', '营收')}<br>${peer('profit', '归母')}</p>
+    ${industryBreadth(breadth)}
+    ${state.status?.workspace === 'local' && row.industrial ? '<section class="ms-products"><button class="btn" data-action="screen-capacity">核对行业产能利用率</button><div aria-live="polite"><small>查询国家统计局同期原表，与同行增长和库存交叉检查。</small></div></section>' : ''}
     ${samples.length ? `<details><summary>看营收规模最接近的 ${samples.length} 家（不是全部样本）</summary>${screenTable(['公司', '单季营收', '营收同比', '归母同比'], samples.map(item => [screenButton(item), screenAmount(item.quarter.revenue), screenPct(item.yoy.revenue), screenPct(item.yoy.profit)]))}</details>` : ''}
     ${screenChallenges(row, review)}<h3>单季变化</h3>${screenTable(['报告期', '营业总收入', '归母', '扣非', '经营现金'], trend)}
     <p>上季营收同比 ${screenPct(row.prior_growth)} → 本季 ${screenPct(row.yoy.revenue)}。累计营收同比 ${screenPct(row.rates.revenue)}，期末应收同比 ${screenPct(row.rates.receivables)}，存货同比 ${screenPct(row.rates.inventory)}。</p>
