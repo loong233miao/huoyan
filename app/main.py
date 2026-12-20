@@ -60,6 +60,7 @@ from app.industry_evidence import capacity_trend
 from app.operations import operations_review
 from app.business_evidence import forensic_review
 from app.annual_evidence import annual_evidence
+from app.long_review import long_review
 from app.report_question import answer_report, retrieve_question
 from app.question_research import question_research
 from app.reading_ranker import current_weights, topics_for
@@ -943,6 +944,12 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
                         period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
         with public_research():
             return annual_evidence(catalog, code, period)
+
+    @app.post('/api/market/long-review/{code}')
+    def long_research(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                      period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        with public_research():
+            return long_review(catalog, market, code, period)
 
     @app.post('/api/market/forensics/{code}')
     def forensic_checks(code: str = PathParam(pattern=r'^[0-9]{6}$'),

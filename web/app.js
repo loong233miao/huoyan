@@ -645,6 +645,7 @@ document.addEventListener("click", async event => {
   else if (action === 'screen-operations') await loadPublicEvidence(element, 'operations', operationsReading, '正在查巨潮经营公告、定期报告及同期原件…');
   else if (action === 'screen-investigate') await investigateCompany(element);
   else if (action === 'screen-annual-evidence') await loadPublicEvidence(element, 'annual-evidence', annualReading, '正在核对近两份年报文字层、附注与经营目标…');
+  else if (action === 'screen-long-review') await loadPublicEvidence(element, 'long-review', longReading, '正在查询十年三表、资本配置、分配记录和最新机构预期…');
   else if (action === 'screen-forensics') await loadPublicEvidence(element, 'forensics', forensicReading, '正在比对本期和上年同期三表明细…');
   else if (action === 'check-close') await checkClosingValue(element);
   else if (action === 'apply-close') {

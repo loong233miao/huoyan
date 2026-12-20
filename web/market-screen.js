@@ -190,6 +190,7 @@ async function loadPublicEvidence(button, endpoint, renderEvidence, loading) {
 }
 
 function evidenceStatus(endpoint, data) {
+  if (endpoint === 'long-review') return `连续 ${data.performance.count || 0} 年三表，${data.issues.length} 项缺口`;
   if (endpoint === 'annual-evidence') return `核对 ${data.reports.filter(report => report.status === 'read').length}/${data.reports.length} 份`;
   if (endpoint === 'operations') {
     const read = data.sources.filter(item => item.status === 'read').length;
@@ -207,10 +208,10 @@ async function investigateCompany(button) {
   if (!context || !panel || button.disabled) return;
   button.disabled = true;
   try {
-    for (const [endpoint, renderEvidence] of [['products', productBreakdown], ['forensics', forensicReading], ['operations', operationsReading], ['capacity', capacityReading], ['annual-evidence', annualReading]]) {
+    for (const [endpoint, renderEvidence] of [['products', productBreakdown], ['forensics', forensicReading], ['long-review', longReading], ['operations', operationsReading], ['capacity', capacityReading], ['annual-evidence', annualReading]]) {
       if (context !== activeMarketReview || !panel.isConnected || !modal.open) break;
       const target = panel.querySelector(`[data-action="screen-${endpoint}"]`);
-      const partial = endpoint === 'operations' && (context.operations?.coverage !== 'scanned' || context.operations.sources.some(item => item.status !== 'read'));
+      const partial = endpoint === 'operations' && (context.operations?.coverage !== 'scanned' || context.operations.sources.some(item => item.status !== 'read')) || endpoint === 'long-review' && context[endpoint]?.issues.some(issue => /未完整取得|不可核实|未取得/.test(issue));
       if (target && (!context[endpoint] || partial || context[endpoint].status === 'missing')) await loadPublicEvidence(target, endpoint, renderEvidence, '正在核对公开证据…');
     }
   } finally {
@@ -622,6 +623,7 @@ function screenDetail(context, report) {
     ${state.status?.workspace === 'local' ? `<section class="ms-investigate"><button class="btn btn-primary" data-action="screen-investigate">交叉核对经营证据</button><p class="subtle">依次查询东方财富产品与三表明细、巨潮公告和适用的统计局行业原表。只查询公开资料，不上传个人报告。</p><div id="ms-evidence-debate" aria-live="polite"></div>
       ${row.industrial ? '<button class="btn" data-action="screen-forensics">核对收现、费用与资金占用</button><div aria-live="polite"></div>' : ''}
       <button class="btn" data-action="screen-annual-evidence">查两年附注与经营目标</button><div aria-live="polite"></div>
+      <button class="btn" data-action="screen-long-review">查十年三表、资本配置与最新机构预期</button><div aria-live="polite"></div>
       <button class="btn" data-action="screen-operations">查产销、购销价格、订单与扩产</button><div aria-live="polite"></div></section>` : ''}
     ${state.status?.workspace === 'local' ? `<section class="ms-products"><button class="btn" data-action="screen-products">查产品收入与毛利贡献</button><div aria-live="polite"><small>按需查询东方财富 F10，只发送公开证券代码，不上传财报。</small></div></section>` : ''}
     ${quarterPanel(row,basis)}

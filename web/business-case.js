@@ -102,7 +102,37 @@ function researchCoverage(context) {
     ['经营原文',status('operations',operations?.coverage),operations?.sources.some(item => item.tables.volume?.some(entry => entry.bridge)) ? '部分量价可拆' : '量价未勾稽'],
     ['年报文字层',status('annual-evidence'),reports.length ? reports.map(item => `${item.year}：${item.readable || 0}/${item.total || '未知'} 页可读`).join('；') : '附注风险未知']];
   if (row.industrial) rows.push(['明细排雷',status('forensics'),forensics?.rows?.length === 2 ? '有同期对照' : '缺同期明细'],['产能',status('capacity'),capacity?.phase || '行业周期未确认']);
+  rows.push(['长期记录',status('long-review'),context['long-review']?.issues.join('；') || '快照不能还原历史时点预期']);
   return rows;
+}
+
+function expectationReading(snapshot) {
+  if (!snapshot) return '<p>未取得可核实的机构 EPS，不能判断超预期。</p>';
+  const estimates = snapshot.estimates.map(item => `${esc(item.year)}E：${item.eps.toFixed(3)} 元`).join('；');
+  return `<p><b>最新机构预期 · 独立于历史判断</b>　${estimates}</p><small>东方财富 RPT_WEB_RESPREDICT · 查询日 ${esc(snapshot.observed)}。评级机构数 ${esc(snapshot.ratings ?? '未知')}，不代表各年预测样本数。没有历史快照时间，不能用来判断过去是否超预期或与扣非总额直接比较。</small>`;
+}
+
+function capitalSummary(performance) {
+  if (!performance?.first) return '缺连续两年同主体三表，不判断长期投入回报。';
+  const text = [`${performance.first}–${performance.last}，连续 ${performance.count} 年。`];
+  if (Number.isFinite(performance.free)) text.push(`经营现金合计 ${screenAmount(performance.cash)}，合并净利润 ${screenAmount(performance.net)}。扣购建支出后 ${performance.positive} 年为正，合计 ${screenAmount(performance.free)}，去掉最好一年余 ${screenAmount(performance.excluding_best)}。`);
+  if (Number.isFinite(performance.incremental)) text.push(`未分配利润与盈余公积合计增加 ${screenAmount(performance.retained)}，每增加 1 元对应末年相较首年扣非变动 ${performance.incremental.toFixed(3)} 元。并购、追溯调整或增发都可能影响结果，不是年化收益率。`);
+  return text.join('');
+}
+
+function longReading(data) {
+  const years = [...data.rows].reverse();
+  const column = (key,label) => [label,...years.map(row => screenAmount(row[key]))];
+  const statements = years.length ? screenTable(['项目',...years.map(row => esc(row.year))],Object.entries({revenue:'营业总收入',cost:'营业成本',profit:'归母',core:'扣非归母',net:'合并净利润',cash:'经营现金',capex:'购建付现',depreciation:'折旧',acquisition:'取得子公司等净付现',borrow:'借款流入',repayment:'偿债付现',funds:'货币资金',short:'短借',long:'长借',interest:'财务费用中利息收入',receivables:'应收账款',collected:'销售收现',inventory:'存货',payable:'应付账款',cip:'在建工程',fixed:'固定资产',research:'研发费用',development:'开发支出',credit:'信用减值损益',impairment:'资产减值损益',goodwill:'商誉',retained:'未分配利润',reserve:'盈余公积',parent:'归母权益',assets:'总资产',debt:'总负债',equity:'权益'}).map(([key,label]) => column(key,label))) : '';
+  const versions = years.map(row => `<p>${esc(row.year)}：${esc(row.reason || `最晚更新 ${Object.values(row.updates).sort().at(-1)}${row.revised ? '，晚于所选披露日' : ''}`)}</p>`).join('');
+  const reports = (data.reports || []).map(item => marketLink(item.url,`${esc(item.year)} 年报 · ${esc(item.date)}`)).join(' ');
+  const events = data.events.map(item => `<p>${esc(item.date)} · ${esc(item.group)}　${esc(item.title)} ${marketLink(item.url,'原件')}</p>`).join('');
+  const checks = [...data.checks].reverse().map(item => `<p><b>${esc(item.year)} · ${esc(item.title)}</b>　${esc(item.evidence)} ${esc(item.check)}</p>`).join('');
+  const dividends = data.dividends.map(item => `<p>${esc(item.period)} · ${esc(item.plan)} · 除权除息 ${esc(item.date)}</p>`).join('');
+  return `<p>${esc(capitalSummary(data.performance))}</p>${expectationReading(data.expectations)}
+    <details><summary>十年三表与原件 · ${years.filter(item=>!item.reason).length} 年可核对</summary><p>东方财富 F10 合并三表，按当前版本回看，年度公告不晚于 ${esc(data.cutoff)}。数据源可能追溯调整；缺数不补零。原件另列，不代表每项已与 PDF 逐字校验。</p>${statements}${versions}${reports}</details>
+    <details><summary>历年财务异常组合 · ${data.checks.length} 项</summary><small>采用火眼筛查阈值，不是舞弊判定；无命中不代表安全。</small>${checks}</details>
+    <details><summary>管理层与股东记录 · ${data.dividends.length} 条已实施分配，${data.events.length} 条公告线索</summary><p>东方财富分配表按报告期列示；巨潮公告只检索最近最多 120 条，列出至多 24 条命中标题。预案不等于已实施，不能凭标题判断管理层诚信。</p>${dividends}${events}</details><p>${esc(data.issues.join('；'))}</p>`;
 }
 
 function caseScenarios(context) {
