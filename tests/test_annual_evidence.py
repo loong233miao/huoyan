@@ -25,6 +25,22 @@ class AnnualEvidenceTests(unittest.TestCase):
         self.assertNotIn('target', management_plans(['若需求增长，公司2025年计划实现营业收入100亿元。'], 2024)[0])
         self.assertFalse(management_plans(['2025年行业预计营业收入达到500亿元。'], 2024))
 
+    def test_listing_requires_matching_name_code_and_cover(self):
+        filing = dict(year=2025, disclosed_code='000001', name='示例')
+        cover = '示例股份有限公司 2025 年年度报告'
+        listing = '股票简称 示例 股票代码 000001（A股）、0002（H股）\n公司的中文名称 示例股份有限公司'
+        other = listing.replace('000001', '000002')
+        self.assertTrue(verified_year([cover, listing], filing))
+        for pages in [[cover, other], [cover + ' 证券代码 000002', listing], [cover, listing, other],
+                      [cover, listing.replace('示例股份', '其他股份')], [cover, listing.replace('示例 股票', '其他 股票')],
+                      [cover] + [''] * 17 + [listing]]:
+            self.assertFalse(verified_year(pages, filing))
+
+    def test_capital_ratios_keep_methods_separate(self):
+        page = '2025年 2024年 %\n高级法\n核心一级资本充足率 10 11\n权重法\n核心一级资本充足率 12 13'
+        self.assertEqual([item['label'] for item in bank_ratios([page], 2025)],
+                         ['核心一级资本充足率（高级法）', '核心一级资本充足率（权重法）'])
+
     def test_header_units_duplicates_and_bank_scope(self):
         page = '单位：千元 2025年 2024年\n营业收入 1,200 900 12.5%'
         self.assertEqual(reported_sales([page], 2025)['value'], 1200000)

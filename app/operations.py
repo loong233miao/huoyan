@@ -109,15 +109,35 @@ def verified_cover(pages, code, filing=None):
     return codes == {code}
 
 
+def verified_listing(pages, cover, filing):
+    name = compact(filing.get('name') or '')
+    code = filing['disclosed_code']
+    if not name or re.search(r'(?:证券|股票|公司|A股)代码[：:]?\d|(?<!\d)\d{6}(?!\d)', cover):
+        return False
+    rows = set()
+    for page in pages[:18]:
+        if '股票代码' not in compact(page):
+            continue
+        lines = [compact(line) for line in page.splitlines()]
+        if cover:
+            names = [line.split('公司的中文名称', 1)[1].lstrip('：:') for line in lines if line.startswith('公司的中文名称')]
+            if len(names) != 1 or not names[0].endswith('有限公司') or names[0] not in cover:
+                continue
+        for line in lines:
+            match = re.match(r'股票简称[：:]?(.+?)股票代码[：:]?(\d{6})(?!\d)', line)
+            if not match:
+                match = re.match(r'A股(?:上海|深圳|北京)证券交易所(.+?)(\d{6})(?!\d)', line)
+            if match:
+                rows.add(match.groups())
+    return rows == {(name, code)}
+
+
 def verified_year(pages, filing):
     if not pages:
         return False
     cover = pages[0].replace('代碼', '代码').replace('證券', '证券')
     if not verified_cover([cover], filing['disclosed_code'], filing):
-        if compact(cover) or not filing.get('name'):
-            return False
-        listing = [compact(line) for page in pages[:18] if '股票代码' in compact(page) for line in page.splitlines()]
-        if not any(re.match('A股(?:上海|深圳|北京)证券交易所' + re.escape(compact(filing['name'])) + filing['disclosed_code'] + r'(?!\d)', line) for line in listing):
+        if not verified_listing(pages, compact(cover), filing):
             return False
     title = compact(''.join(pages[:3 if compact(cover) else 7])).replace('報告', '报告')
     years = set(re.findall(r'(20\d\d)年?年度报告|年度报告(20\d\d)', title))

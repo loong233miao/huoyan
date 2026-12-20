@@ -59,14 +59,15 @@ def bank_ratios(pages, year):
                 now, old = map(float, match.groups())
                 if max(now, old) > (5000 if label == '拨备覆盖率' else 100):
                     continue
-                entry = dict(label=label, current=now, prior=old, delta=round(now-old, 4), page=number)
+                key = label
                 if label == '核心一级资本充足率':
                     methods = re.findall('高级法|权重法', header[-160:])
                     if methods:
-                        label += f'（{methods[-1]}）'
-                if label in found and (not found[label] or (found[label]['current'], found[label]['prior']) != (now, old)):
+                        key += f'（{methods[-1]}）'
+                entry = dict(label=key, current=now, prior=old, delta=round(now-old, 4), page=number)
+                if key in found and (not found[key] or (found[key]['current'], found[key]['prior']) != (now, old)):
                     entry = None
-                found[label] = entry
+                found[key] = entry
     return [entry for entry in found.values() if entry]
 
 
