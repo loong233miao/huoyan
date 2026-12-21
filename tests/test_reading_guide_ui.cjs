@@ -6,7 +6,7 @@ const context = vm.createContext({
   esc: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
   officialPdf: value => /^https:\/\/static\.cninfo\.com\.cn\/finalpage\/2026-03-10\/123\.PDF$/.test(value) ? value : '',
   state: {tab: 'diagnosis', search: '', report: null}, pretty: String,
-  locationLabel: () => '页', icon: () => '', scanPanel: () => '', reportCockpit: () => '', companyOverview: () => '',
+  locationLabel: () => '页', icon: () => '', scanPanel: () => '', reportCockpit: () => '', researchOpinion: () => '', companyOverview: () => '',
   listingRiskPanel: () => '', briefDesk: () => '', workspacePanelContent: () => '', tabButton: () => '',
   claimPanel: () => '',
 });
@@ -27,7 +27,8 @@ const annual = {id: 'local-report', source_type: 'pdf', name: '某公司年度�
 };
 context.state.report = annual;
 vm.runInContext(fs.readFileSync('web/reading-guide.js', 'utf8'), context);
-const render = () => vm.runInContext('reportView()', context);
+assert.doesNotMatch(vm.runInContext('reportView()', context), /年报速读|report-guide|brief-desk/);
+const render = () => vm.runInContext('readingGuide(state.report)', context);
 let html = render();
 assert.match(html, /年报速读.*关键审计事项.*合并现金流量表/s);
 assert.match(html, /id="report-guide"/);
@@ -93,8 +94,8 @@ loadFunction('app.js', 'openReportSearch');
 context.state.report.evidence = [{id: 'p2', page: 2, section: '财务报告', text: '<img> 经 营 活 动\n产生的现金流量净额', method: 'ocr'}];
 vm.runInContext('openReportSearch("经营活动")', context);
 assert.equal(field.value, '经营活动');
-assert.ok(source.open && source.scrolled && field.focused);
-assert.equal(context.panelRendered, undefined);
+assert.ok(workspace.scrolled && field.focused && context.panelRendered);
+assert.equal(context.state.tab, 'evidence');
 assert.match(list.innerHTML, /共 <b>1<\/b> 处.*<mark>经营活动<\/mark>.*data-id="p2"/s);
 assert.doesNotMatch(list.innerHTML, /<img>/);
 

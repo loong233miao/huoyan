@@ -98,12 +98,13 @@ try {
     await navigate(reportURL);
     assert.ok(await ev('!!document.querySelector(".cockpit")'));
     assert.ok(await ev('!document.querySelector("[data-tab=ledger],[data-tab=findings],[data-tab=inputs],.advanced-help,.tab-group-label")'), 'retired workflow entries removed');
-    await ev('window.keptUpper=[document.querySelector(".cockpit"),document.querySelector(".analyst-desk"),document.querySelector(".brief-desk")]; document.querySelector(".an-reasoning")?.setAttribute("open","")');
-    for (const tab of ['explain', 'bridge', 'claim', 'changes', 'automatic', 'evidence', 'diagnosis']) {
+    await ev('window.keptUpper=[document.querySelector(".cockpit"),document.querySelector(".report-nav")]');
+    for (const tab of ['explain', 'bridge', 'claim', 'changes', 'evidence', 'diagnosis']) {
       await ev(`document.querySelector('[data-tab="${tab}"]').click()`);
       await sleep(200);
       assert.ok(await ev('keptUpper.every(e=>e && e.isConnected)'), `${name} ${tab} preserves upper DOM`);
-      assert.ok(await ev('document.querySelector(".an-reasoning")?.open'), 'expanded reading stays open');
+      assert.ok(await ev('!document.querySelector("#report-top .review-desk,#report-top .diagnosis-cards,[data-tab=automatic]")'));
+      assert.equal(await ev('document.querySelectorAll(".mt-grid + #report-opinion").length'), tab === 'diagnosis' ? 1 : 0);
       if (tab === 'bridge' && await ev('!!document.querySelector(".wf")')) {
         await ev('document.querySelector("[data-action=bridge-side][data-id=previous]").click()');
         assert.ok(await ev('keptUpper.every(e=>e.isConnected)'), 'period switch preserves upper DOM');
@@ -135,14 +136,15 @@ try {
           return originalFetch(url,options);
         }`);
       await ev(`askHuoyan('现金怎么样')`);
-      assert.ok(await ev('document.querySelector(".ask-answer[role=alert]").textContent.includes("调用模型功能暂时失效")'));
+      assert.ok(await ev('document.querySelector(".ask-answer[role=alert]").textContent.includes("本次未生成回答")'));
       assert.ok(await ev('!document.querySelector(".ask-answer").textContent.includes("不得展示")'));
       await ev('document.querySelector("[data-tab=claim]").click(); document.querySelector(".claim-form textarea").value="现金怎么样"; document.querySelector(".claim-form").requestSubmit()');
       await until('!state.busy && !!document.querySelector(".claim-answer [role=alert]")');
       await ev('document.querySelector("[data-tab=diagnosis]").click()');
       // Directly exercise the delegated model action even when no prior review panel exists.
       await ev('let b=document.createElement("button"); b.dataset.action="model-review"; document.body.append(b); b.click(); b.remove()');
-      await until('!state.busy && !!document.querySelector(".review-desk[role=alert]")');
+      await until('!state.busy && !!document.querySelector("#modal[open] .review-desk[role=alert]")');
+      await ev('document.querySelector("#modal").close()');
       await ev('window.previousMode=state.report.analysis.mode; state.report.analysis.mode="local"; window.previousAnalysis=state.report.analysis; renderAnalystDesk(); document.querySelector("[data-action=run-analyst]").click()');
       await until('state.analystJob?.status === "failed"');
       assert.ok(await ev('state.report.analysis===previousAnalysis && !!document.querySelector(".an-action [role=alert]")'));
@@ -199,8 +201,9 @@ try {
   await shot('desktop-lens-cash');
   await send('Input.dispatchKeyEvent', {type:'keyDown',key:'a',code:'KeyA',windowsVirtualKeyCode:65});
   await until('!document.querySelector("#intro")');
-  await navigate('/'); assert.ok(await ev('!document.querySelector("#intro")'));
-  await click('.brand'); await until('!!document.querySelector("#intro")');
+  await navigate('/'); await until('!!document.querySelector("#intro")');
+  await click('.intro-cta'); await until('!document.querySelector("#intro")');
+  await click('.rs-brand'); await until('!!document.querySelector("#intro")');
   await sleep(4000); assert.ok(await ev('!!document.querySelector("#intro")'), 'replay stays for reading');
   await send('Input.dispatchMouseEvent', {type:'mouseWheel',x:1000,y:500,deltaX:0,deltaY:100});
   assert.ok(await ev('!!document.querySelector("#intro")'), 'original wheel behavior retained');

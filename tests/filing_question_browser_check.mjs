@@ -93,7 +93,7 @@ try {
   await click('[data-action="close-modal"]');
   await ev('window.modeFail = true');
   await click('#period-claim button[value="model"]');
-  await until(`document.querySelector('[data-claim-output] [role="alert"]')?.textContent.includes('调用模型功能暂时失效')`);
+  await until(`document.querySelector('[data-claim-output] [role="alert"]')?.textContent.includes('本次未生成回答')`);
   assert.ok(await ev(`!document.querySelector('.filing-answer-conclusion')`));
   await click('#period-claim button[value="rules"]');
   await until(`window.sentPath.endsWith('/claim') && !originalForm.hasAttribute('aria-busy')`);

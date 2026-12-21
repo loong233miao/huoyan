@@ -7,7 +7,7 @@ from app.automatic import (AMOUNT, CELL, analyze_automatically, compact_with_pos
                            empty_item, extract_item, fingerprint, shanghai_rows, beijing_rows)
 from app.core import UNITS, number
 
-VERSION = "business-diagnosis-v2"
+VERSION = "business-diagnosis-v3"
 NOTICE = "本地规则经营诊断，未经人工确认；信号不是因果结论、审计意见或投资建议，不判断周期位置或预测股价。"
 LABELS = {
     "revenue": "营业收入", "profit": "归母净利润", "cashflow": "经营现金流净额",
@@ -15,12 +15,14 @@ LABELS = {
     "cost": "营业成本", "selling": "销售费用", "administrative": "管理费用",
     "research": "研发费用", "financial": "财务费用", "total_profit": "合并净利润", "profit_before_tax": "合并利润总额",
     "receivables": "应收账款账面价值", "inventory": "存货账面价值", "equity": "期末归母净资产",
+    "fixed_assets": "固定资产", "construction": "在建工程", "assets": "资产总计", "intangibles": "无形资产",
 }
 ROWS = {
     "income": {"statement_revenue": "营业收入", "cost": "营业成本", "selling": "销售费用",
                "administrative": "管理费用", "research": "研发费用", "financial": "财务费用",
                "total_profit": "净利润", "profit_before_tax": "利润总额"},
-    "balance": {"receivables": "应收账款", "inventory": "存货", "equity": "归属于母公司所有者权益合计"},
+    "balance": {"receivables": "应收账款", "inventory": "存货", "equity": "归属于母公司所有者权益合计",
+                "fixed_assets": "固定资产", "construction": "在建工程", "assets": "资产总计", "intangibles": "无形资产"},
 }
 SECTION = re.compile(r"(合并|母公司)(资产负债表|利润表|现金流量表|所有者权益变动表)")
 STOP = re.compile(r"财务报表附注|公司基本情况|审计报告")
@@ -94,7 +96,7 @@ def statement_facts(report):
                            "columns": False, "notes": False, "foreign": False}
             start = right
         spans.append((start, len(text), context))
-        # Context objects are shared only across actual continuation pages.
+        # 只有续表能沿用上一页的单位和年份。
         for left, right, ctx in spans:
             if not ctx or ctx["age"] > 5 or left == right:
                 continue
@@ -113,7 +115,7 @@ def statement_facts(report):
                 if years:
                     ctx["notes"] = bool(years[1])
                     ctx["year"] = int(years[2]) if int(years[3]) == int(years[2]) - 1 else None
-                # A statement with adjustment columns needs a separate parser.
+                # 重述会多出调整前后的列，按普通两列读取会串年。
                 if any(t in part[:500] for t in ("调整前", "调整后", "重述")):
                     ctx["year"] = None
             else:
@@ -130,7 +132,6 @@ def statement_facts(report):
                     (ctx["kind"] == "balance" and not ctx["columns"])):
                 continue
             for key, label in ROWS[ctx["kind"]].items():
-                # Exact row names followed by optional loss annotation, then exactly two cells.
                 pattern = re.escape(label) + r"(?:[（(][^）)]*[）)])?"
                 for match in re.finditer(pattern, part):
                     if key == "total_profit" and match.start() and re.match(r"[\u4e00-\u9fff]", part[match.start() - 1]):
@@ -141,7 +142,7 @@ def statement_facts(report):
                         continue
                     offset = left + match.end()
                     if ctx["notes"]:
-                        # Parse the raw row, so the footnote index cannot merge into an amount.
+                        # 去掉空格会把附注编号拼到金额前面。
                         start_raw = positions[offset - 1] + 1
                         row = re.match(rf"[ \t：:]+(?:[一二三四五六七八九十]+[、.．]\s*\d+(?:[.．]\d+)?[ \t]+)?"
                                        rf"({AMOUNT})[ \t]+({AMOUNT})[ \t\r]*(?=\n|$)", e["text"][start_raw:positions[right - 1]+1])
@@ -217,7 +218,7 @@ def diagnose(report):
         c, p = value(key), value(key, "previous")
         return (c / p - 1) * 100 if c is not None and p is not None and p > 0 else None
 
-    # Cross-table ratios require a two-period revenue anchor to prevent silent scope mixing.
+    # 跨表算比率前先核对两期收入，避免混用母公司和合并口径。
     anchored = available("revenue", "statement_revenue") and all(
         value("revenue", side) == value("statement_revenue", side) for side in ("current", "previous"))
     if not anchored:

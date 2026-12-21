@@ -6,12 +6,15 @@
   <meta name="theme-color" content="#14110e">
   <meta name="description" content="火眼：上传上市公司财报，复算收入、利润与现金，回查原文页码。支持年报、半年报和季报。">
   <title>火眼 HUOYAN — 财报经营诊断与核查</title>
-  <script>try{if(!/[?&]intro=1(?:&|$)/.test(location.search)&&(/^\/(?:compare|statistics)\/?$/.test(location.pathname)||/[?&]intro=0(?:&|$)/.test(location.search)||sessionStorage.getItem("hy-entered-original")))document.documentElement.classList.add("no-intro")}catch(e){}</script>
+  <script>
+    const introMode = new URLSearchParams(location.search).get('intro');
+    if (introMode === '0' || (location.pathname !== '/' && introMode !== '1')) document.documentElement.classList.add('no-intro');
+  </script>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-  <link rel="stylesheet" href="/static/assets/app.7a6a32767ad3.css">
-  <script defer src="/static/assets/app.5aa5e4937d3e.js"></script>
+  <link rel="stylesheet" href="/static/assets/app.ba8b2be45ace.css">
+  <script defer src="/static/assets/app.8e5d717b983f.js"></script>
 </head>
-<body>
+<body class="research-mode">
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
@@ -52,7 +55,6 @@
       <button class="nav-item active" id="go-workspace" data-view="workspace"><svg><use href="#i-grid"/></svg>核查工作台<span class="nav-dot"></span></button>
       <button class="nav-item" data-view="library"><svg><use href="#i-file"/></svg>报告资料库<span class="nav-count" id="library-count" title="已下载并入库的报告数">0</span></button>
       <button class="nav-item" data-view="compare"><svg><use href="#i-columns"/></svg>并排对比</button>
-      <button class="nav-item" data-view="statistics"><svg><use href="#i-grid"/></svg>年报经营坐标</button>
       <button class="nav-item" data-view="rules"><svg><use href="#i-sliders"/></svg>规则与方法</button>
       <button class="nav-item" data-view="status"><svg><use href="#i-pulse"/></svg>运行状态</button>
     </nav>

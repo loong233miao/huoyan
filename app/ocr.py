@@ -67,7 +67,7 @@ def _annual_columns(rows, index):
                or re.match(r'^(?:金额)?单位:', c[0]) for c in row):
             break
         cells.extend(row)
-    # Group by the growth row. This lets the label span two lines without merging digits.
+    # 指标名可能占两行，按同比所在行分组才不会把相邻的数字拼起来。
     growth_cells = [c for c in cells if edges[1] < center_x(c) < edges[2]
                     and re.fullmatch(r'[-+]?\d+(?:\.\d+)?%', c[0])]
     if not growth_cells:
@@ -134,7 +134,7 @@ def table_candidates(cells):
         label = METRIC.fullmatch(row[0][0])
         if not label or row[0][3] >= header[1][1] or row[0][5] < MIN_CONFIDENCE or label[2] not in (None, unit):
             continue
-        # Each amount must occupy its own column. A joined, overlapping or shifted cell is rejected.
+        # 金额框重叠或跨列时，无法确定金额属于哪一年。
         amounts = []
         for left, right in zip(edges[:2], edges[1:3]):
             column = [c for c in row[1:] if c[3] > left and c[1] < right]

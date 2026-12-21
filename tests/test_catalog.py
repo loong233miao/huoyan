@@ -16,6 +16,89 @@ def annual(ident, title='2025年年度报告', day='2026-04-21', code='600519', 
 
 
 class CatalogTest(unittest.TestCase):
+    def test_short_annual_title_requires_issuer_not_summary(self):
+        with TemporaryDirectory() as tmp:
+            catalog = Catalog(Path(tmp) / 'catalog.db')
+            rows = [annual(1, '贵州茅台酒股份有限公司2025年度报告'), annual(2, '2025年度报告摘要'),
+                    annual(3, '其他公司2025年度报告'), annual(4, '贵州茅台子公司2025年度报告'),
+                    annual(5, '关于审议2025年度报告'), annual(6, '2025年半年度报告')]
+            self.assertEqual(catalog.save(None, rows, {}), 1)
+            self.assertEqual(catalog.list('600519', 2025, '', 1, 24)['rows'][0]['id'], '1')
+
+    def test_annual_versions_keep_corrected_filing_without_changing_active_catalog(self):
+        with TemporaryDirectory() as tmp:
+            catalog = Catalog(Path(tmp) / 'catalog.db')
+            catalog.save(None,[annual(1,'贵州茅台酒股份有限公司2025年年度报告','2026-03-20')],{})
+            catalog.save(None,[annual(2,'贵州茅台酒股份有限公司2025年年度报告（修订稿）','2026-04-20')],{})
+            with catalog.connection() as db:
+                versions = db.execute('SELECT document_id,date FROM annual_versions ORDER BY date').fetchall()
+            self.assertEqual([(row['document_id'],row['date']) for row in versions],[('1','2026-03-20'),('2','2026-04-20')])
+            self.assertEqual(catalog.list('600519',2025,'',1,24)['rows'][0]['id'],'2')
+
+    def test_annual_history_does_not_backfill_new_version_from_active_row(self):
+        with TemporaryDirectory() as tmp:
+            catalog = Catalog(Path(tmp) / 'catalog.db')
+            catalog.save(None,[annual(1,'贵州茅台酒股份有限公司2025年年度报告（修订稿）','2026-04-20')],{})
+            with catalog.connection() as db:
+                rows = db.execute('SELECT document_id FROM annual_versions').fetchall()
+            self.assertEqual([row['document_id'] for row in rows],['1'])
+
+    def test_interim_alias_needs_matching_issuer_and_no_third_party_or_notice(self):
+        with TemporaryDirectory() as tmp:
+            catalog = Catalog(Path(tmp) / 'catalog.db')
+            catalog.save(None, [annual(1, '南方示例材料股份有限公司2025年年度报告')], {})
+            rows = [annual(2, '南方示例材料股份有限公司2025年半年度报告', '2025-08-20'),
+                    annual(3, '南方示例材料股份有限公司2025年半年度报告', '2025-08-21') | {'orgId': 'other'},
+                    annual(4, '关于贵州茅台酒股份有限公司2025年半年度报告', '2025-08-23'),
+                    annual(5, '贵州茅台子公司2025年半年度报告', '2025-08-24'),
+                    annual(6, '上海示例电子股份有限公司2025年半年度报告', '2025-08-25', '600001', '*ST示例电子') | {'orgId': 'second'}]
+            self.assertEqual(catalog.save(None, rows, {}, kind='h1'), 2)
+            self.assertEqual({row['id'] for row in catalog.list('', None, '', 1, 10, kind='h1')['rows']}, {'2', '6'})
+
+    def test_tracking_summary_contains_page_refs_not_quotes_or_year_end_comparators(self):
+        from app.main import summary
+        source = dict(report_id='doc', page=12, evidence_id='p12', quote='原文')
+        metric = dict(value='200', previous='120', sources=[source])
+        period = dict(year=2025, quarter=1, half_year=False, code='600519', name='贵州茅台', risky=False,
+                      cumulative={'revenue': metric}, balance={'inventory': metric, 'receivables': metric})
+        with patch('app.main.interim_headline', return_value=''):
+            data = summary(dict(id='doc', interim=period))['interim']['tracking']
+        self.assertEqual(data['inventory'], dict(value='200', page=12, evidence_id='p12'))
+        self.assertEqual(data['receivables']['value'], '200')
+        self.assertEqual(data['revenue']['previous'], '120')
+        self.assertEqual(data['revenue']['page'], 12)
+        self.assertNotIn('原文', str(data))
+
+    def test_tracking_sync_only_keeps_verified_company_and_latest_version(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stock = dict(code='600519', name='贵州茅台', orgId='issuer')
+            rows = [annual(1), annual(2, '2025年年度报告（修订版）', '2026-04-24'),
+                    annual(3, '2026年一季报', '2026-04-30'), annual(4, code='600001'),
+                    annual(5) | {'orgId': 'wrong'}, None, annual(6, '2025年年度报告摘要')]
+            with TestClient(create_app(root / 'reports.db', catalog_path=root / 'catalog.db')) as client, \
+                    patch('app.main.Market.company', return_value=stock), \
+                    patch('app.main.Market.query', return_value=(rows, True)) as query:
+                self.assertTrue(client.get('/api/status').json()['tracking_sync'])
+                result = client.post('/api/market/600519/sync')
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(query.call_args.args[0], stock)
+                self.assertEqual({row['id'] for row in client.get('/api/market/catalog?kind=all').json()['rows']}, {'2', '3'})
+                catalog = Catalog(root / 'catalog.db')
+                for kind in ('annual', 'q1', 'h1', 'q3'):
+                    self.assertFalse(catalog.windows(kind))
+                self.assertEqual(client.post('/api/market/bad/sync').status_code, 422)
+                query.return_value = ([annual(7, '2026年一季报', '2026-05-01')], False)
+                self.assertEqual(client.post('/api/market/600519/sync').status_code, 503)
+                self.assertEqual(client.get('/api/market/catalog?kind=q1').json()['rows'][0]['id'], '3')
+
+    def test_guest_cannot_sync_company(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with TestClient(create_app(root / 'reports.db', catalog_path=root / 'catalog.db', guest_workspaces=True)) as client:
+                self.assertFalse(client.get('/api/status').json()['tracking_sync'])
+                self.assertEqual(client.post('/api/market/600519/sync').status_code, 403)
+
     def test_company_initials_search_keeps_all_matching_issuers_and_filters(self):
         with TemporaryDirectory() as tmp:
             catalog = Catalog(Path(tmp) / 'catalog.db')
@@ -116,6 +199,56 @@ class CatalogTest(unittest.TestCase):
                 for ident in ('2', '3'):
                     self.assertEqual(client.post('/api/market/interim', json={'id': ident}).status_code, 200)
                 self.assertEqual(client.get(route).json()['interim_view']['rows'][0]['qoq'], '-20.00')
+
+    def test_prior_filing_supplies_missing_trend_points_without_importing_it(self):
+        from app.main import Store, parse_upload
+        from app.market import MarketUnavailable
+        from app.periodic import VERSION
+        from test_periodic import report
+
+        def filing(year, amounts):
+            table = ('单位：千元 币种：人民币\n项目 本报告期 本报告期比上年同期增减变动幅度(%) '
+                     '年初至报告期末 年初至报告期末比上年同期增减变动幅度(%)\n'
+                     '归属于上市公司股东的扣除非经常性损益的净利润 ' + amounts)
+            text = '\n'.join(page['text'] for page in report('第三季度报告', table)['evidence'])
+            return parse_upload(text.replace('2026年', f'{year}年').encode(), 'test.txt') | {'source_type': 'pdf'}
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            catalog = Catalog(root / 'catalog.db')
+            catalog.save('q3', [annual(15, '2025年第三季度报告', '2025-10-30', '002685', '华东重机')], {}, kind='q3')
+            current = filing(2026, '300 50.0 1,100 10.0')
+            prior = filing(2025, '200 不适用 1,000 不适用')
+            store = Store(root / 'reports.db')
+            store.save(current)
+            route = '/api/reports/' + current['id']
+            with TestClient(create_app(root / 'reports.db', catalog_path=root / 'catalog.db')) as client, \
+                    patch('app.main.download_annual', return_value=b'%PDF-test') as download, \
+                    patch('app.main.parse_upload', return_value=prior) as parse:
+                self.assertEqual(client.get(route).json()['interim_view']['trend_bases']['status'], 'pending')
+                download.assert_not_called()
+                download.side_effect = MarketUnavailable('offline')
+                self.assertEqual(client.get(route + '/trend-bases').json()['status'], 'unavailable')
+                download.side_effect = None
+                parse.return_value = current
+                self.assertEqual(client.get(route + '/trend-bases').json()['status'], 'conflict')
+                self.assertIsNone(catalog.cached_trend_period('15', VERSION))
+                parse.return_value = prior
+                result = client.get(route + '/trend-bases').json()
+                self.assertEqual(result['status'], 'checked')
+                self.assertEqual(result['rows']['deducted_profit']['value'], '200000.00')
+                total = result['cumulative']['deducted_profit']
+                self.assertEqual(total['value'], '1000000.00')
+                self.assertEqual(total['source'], {'page': 1, 'year': 2025, 'url': 'https://static.cninfo.com.cn/finalpage/2025-10-30/15.PDF'})
+                self.assertNotIn('quote', str(catalog.cached_trend_period('15', VERSION)))
+                self.assertIsNone(catalog.cached_trend_period('15', 'old-parser'))
+                download.reset_mock()
+                self.assertEqual(client.get(route).json()['interim_view']['trend_bases'], result)
+                self.assertEqual(len(client.get('/api/reports').json()), 1)
+                store.save(prior)
+                local = client.get(route).json()['interim_view']['trend_bases']
+                self.assertEqual(local['cumulative']['deducted_profit']['source']['report_id'], prior['id'])
+                download.assert_not_called()
 
     def test_official_interim_import_validates_identity_and_recovers_existing_report(self):
         from test_periodic import Q3, report

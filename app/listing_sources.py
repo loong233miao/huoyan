@@ -81,6 +81,19 @@ def market_caps(body, code, cutoff):
     return caps
 
 
+def closing_value(code, cutoff):
+    fields = dict(reportName='RPT_VALUEANALYSIS_DET', columns='TRADE_DATE,SECURITY_CODE,TOTAL_MARKET_CAP',
+                  filter=f'''(SECURITY_CODE="{code}")(TRADE_DATE<='{cutoff.isoformat()}')''',
+                  sortColumns='TRADE_DATE', sortTypes=-1, pageSize=5, pageNumber=1)
+    caps = market_caps(payload(f'{CAP_ENDPOINT}?{urlencode(fields)}'), code, cutoff)
+    if not caps:
+        return None
+    day = max(caps)
+    if cutoff - date.fromisoformat(day) > timedelta(days=10) or not 1_000_000 <= caps[day] <= 10**16:
+        return None
+    return {'date': day, 'yuan': str(caps[day])}
+
+
 def trading_data(code, now):
     cutoff = quote_day(now)
 

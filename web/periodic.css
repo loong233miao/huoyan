@@ -1,6 +1,6 @@
-.period-report{max-width:1120px;margin:0 auto}
-.period-report .subpage-heading{padding-bottom:22px}
-.period-report .market-actions{margin-top:15px}
+.cockpit button.report-history{width:100%;background:none;text-align:left;cursor:pointer}
+.cockpit-badges .rs-switch,.mini-head .rs-switch{margin:0;flex-wrap:wrap}
+.cockpit .kpi-source+.kpi-source{margin-left:10px}
 .period-section{margin:0 0 18px;padding:clamp(14px,3vw,24px);border:1px solid var(--line);border-radius:var(--radius-md);background:linear-gradient(152deg,#fffdf8,#f6f1e7);box-shadow:inset 0 1px 0 white,0 8px 24px -24px var(--ink)}
 .period-section summary{cursor:pointer;font-weight:600}
 .period-section h2,.period-section h3{margin:0;font-family:var(--display)}
@@ -29,8 +29,7 @@
 .product-rows small{margin-left:.5em;color:var(--muted)}
 .period-section .down{color:var(--down)}
 .period-section .up{color:var(--up)}
-.period-nav{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}
-.period-report [id^="period-"]{scroll-margin-top:24px}
+.workspace-panel [id^="period-"]{scroll-margin-top:96px}
 .period-group{margin:14px 0 0}
 .period-group h3{font-size:var(--text-sm);margin-bottom:8px}
 .period-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,178px),1fr));gap:10px}
@@ -49,6 +48,7 @@
 .period-driver details{margin-top:12px;font-size:var(--text-sm)}
 .period-driver details div{margin:6px 0}
 .period-diagnosis-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:14px}
+@media(min-width:980px){.diagnosis-wrap .period-diagnosis-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .period-diagnosis-kicker{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:var(--text-xs);margin-bottom:8px}
 .period-diagnosis-kicker span:first-child{color:var(--orange);font-family:var(--number)}
 .period-diagnosis-grid .period-driver h3{font-size:var(--text-sm)}

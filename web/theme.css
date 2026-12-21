@@ -1,4 +1,3 @@
-/* Original ink desk and paper theme; scoped glass exceptions follow. */
 @property --hole{syntax:"<length>";inherits:false;initial-value:0px}
 :root{
   --paper:#f2eee5;--white:#fffdf8;--ink:#1f1c18;--muted:#5f5a51;--line:#ddd6c8;
@@ -9,7 +8,6 @@
   --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-/* Paper with ink-wash fog: not a flat fill, but quiet enough for dense reading. */
 body{background:
   var(--grain),
   radial-gradient(60vw 42vw at 100% -6%,#d9cdb866,transparent 70%),
@@ -18,7 +16,7 @@ body{background:
   var(--paper);background-attachment:fixed;color:var(--ink)}
 ::selection{background:#d4552f33}
 
-/* Sidebar: a strip of the opening stage carried into the workspace. */
+/* 侧栏 */
 .sidebar{background:var(--grain),radial-gradient(120% 50% at 0 100%,#3b261b,transparent 70%),linear-gradient(180deg,#1b1814,#14110e);border-right:0;color:var(--bone)}
 .sidebar .brand{color:var(--bone)}.sidebar .brand small{color:#a59c8c}.sidebar .brand-mark{color:var(--cinnabar)}
 .sidebar .brand-mark path[fill="#fff"]{fill:#14110e}
@@ -30,13 +28,12 @@ body{background:
 .sidebar-bottom{margin-top:auto;border-top-color:#ffffff1a;color:#cfc6b6}.sidebar-bottom small,.version{color:#8c8374}
 .sidebar-shade.open{background:#0d0b0999}
 
-/* Topbar */
+/* 顶栏 */
 .topbar{background:#f2eee5c7;border-bottom-color:#ddd6c8b3}
 .top-find{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:#fffdf8b3;border-radius:999px;padding:6px 8px 6px 12px;font-size:var(--text-xs);color:var(--muted);transition:border-color .2s,color .2s}
 .top-find svg{width:14px;height:14px}.top-find:hover{border-color:#b9ae9a;color:var(--ink)}
 kbd{font:var(--text-xs) var(--number);border:1px solid #d3cab9;border-bottom-width:2px;border-radius:var(--radius-sm);padding:1px 6px;background:#fffdf8;color:#6d6658}
 
-/* Calm the "plastic" feel: no lifting, light follows the pointer instead. */
 .lib-card,.an-card,.kpi,.upload-card{--mx:50%;--my:0px;isolation:isolate}
 .lib-card:hover,.signal:hover,.lens:hover,.move:hover,.rn-btn:hover,.an-cta:hover,.btn:hover{transform:none}
 .lib-card{border-radius:var(--radius-md);background:linear-gradient(170deg,#fffdf8,#f7f3ea);box-shadow:0 1px 0 #fff inset,0 10px 30px -26px #2a1f1477;border-color:#e0d8c9}
@@ -52,7 +49,7 @@ kbd{font:var(--text-xs) var(--number);border:1px solid #d3cab9;border-bottom-wid
 .eyebrow{letter-spacing:2px;font-size:var(--text-xs);color:var(--muted)}
 .eyebrow i{background:var(--cinnabar)}
 
-/* Home */
+/* 首页 */
 .home-head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;padding:8px 0 26px}
 .home-kicker{font-size:var(--text-sm);color:var(--muted);margin:0 0 10px;letter-spacing:1px}
 .home-head h1{font:500 clamp(30px,3.4vw,46px)/1.25 var(--display);letter-spacing:1px;margin:0 0 14px}
@@ -70,7 +67,7 @@ kbd{font:var(--text-xs) var(--number);border:1px solid #d3cab9;border-bottom-wid
 .home-steps b{font-weight:600;color:var(--ink);margin-right:2px}
 .section-header h2{font:500 var(--text-lg) var(--display)}
 
-/* Opening stage */
+/* 开场 */
 html.intro-open{overflow:hidden}
 .no-intro .intro{display:none}
 .intro{position:fixed;inset:0;z-index:200;background:
@@ -114,19 +111,18 @@ html.intro-open{overflow:hidden}
 @keyframes ch-in{to{opacity:1;transform:none;filter:none}}
 @keyframes fade-up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 
-/* The workspace arrives behind the lens. */
 .app-arrive .sidebar{animation:slide-in .9s .15s cubic-bezier(.2,.7,.2,1) both}
 .app-arrive .topbar{animation:fade-up .7s .35s ease both}
 .app-arrive main{animation:arrive 1s .3s cubic-bezier(.2,.7,.2,1) both}
 @keyframes slide-in{from{transform:translateX(-36px);opacity:0}to{transform:none;opacity:1}}
 @keyframes arrive{from{opacity:0;transform:scale(.985) translateY(14px);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
 
-/* Scroll reveal (only when JS opts in and motion is allowed). */
+/* 脚本未启动或用户要求减少动效时，内容也要能直接看到。 */
 .has-reveal [data-rv]{animation:none}
 .has-reveal [data-rv]:not(.is-in){opacity:0;transform:translateY(16px)}
 .has-reveal [data-rv].is-in{transition:opacity .7s ease var(--rv,0ms),transform .7s cubic-bezier(.2,.7,.2,1) var(--rv,0ms)}
 
-/* Command palette */
+/* 命令面板 */
 #palette{width:min(620px,calc(100vw - 28px));margin-top:12vh;border:1px solid #d9d0bf;border-radius:var(--radius-md);padding:0;background:#fffdf8f2;backdrop-filter:blur(14px);box-shadow:0 30px 80px -30px #1a120bcc}
 #palette::backdrop{background:#14110e66;backdrop-filter:blur(3px)}
 #palette[open]{animation:pal-in .22s cubic-bezier(.2,.7,.2,1)}
@@ -161,9 +157,7 @@ html.intro-open{overflow:hidden}
 
 :root{--text-xs:12px;--text-sm:14px;--text-md:16px;--text-lg:24px;--text-xl:40px;--radius-sm:8px;--radius-md:16px;--radius-lg:28px}
 
-/* ===== Material: the workspace sits on the same ink desk as the opening stage =====
-   Desk = dark stage + grain + warm fog. Content = one paper sheet laid on the desk.
-   Cards inside the sheet are flat "index cards", not glossy panels. */
+/* 工作区背景 */
 html{background:var(--stage)}
 body{background:
   var(--grain),
@@ -188,7 +182,6 @@ main{position:relative;margin-top:6px;border-radius:var(--radius-md);
   box-shadow:0 1px 0 #fffdf6 inset,0 0 0 1px #00000040,0 40px 80px -40px #000c,0 12px 24px -16px #0008}
 .app-footer{border-top:0;color:#8c8374}
 
-/* Index cards: flat paper, a thin rule, a soft shadow; light follows the pointer. */
 .lib-card,.methods-topic,.service,.info-block,.upload-card{box-shadow:0 1px 0 #fffdf8 inset,0 1px 2px #2a1f1414}
 .lib-card{background:#faf7f0;border-color:#e2dacb}
 .lib-card:hover{border-color:#c9b9a0;box-shadow:0 1px 0 #fffdf8 inset,0 14px 30px -24px #2a1f1488}
@@ -201,7 +194,6 @@ main{position:relative;margin-top:6px;border-radius:var(--radius-md);
 .search-box,.lib-sort select{background:#fbf8f1;border-color:#ddd4c4}
 .filter{color:#7a7264}.filter.active{background:#1f1c18;border-color:#1f1c18;color:#f6efe3}
 
-/* In-app headings ink in once, the same way the slogan does - quieter and faster. */
 main h1.in .ch{display:inline-block;animation:ch-in .7s cubic-bezier(.2,.7,.2,1) calc(var(--i) * 28ms) both}
 .home-head h1,.library-heading h1,.subpage-heading h1{font:500 clamp(30px,3.4vw,46px)/1.25 var(--display);letter-spacing:2px}
 .home-lede{font:400 clamp(17px,1.5vw,20px)/1.6 var(--display);color:#3d3831;letter-spacing:1px}
@@ -211,7 +203,7 @@ main h1.in .ch{display:inline-block;animation:ch-in .7s cubic-bezier(.2,.7,.2,1)
 .home-steps li{font-size:var(--text-sm)}
 .home-steps b{font:600 var(--text-md) var(--display)}
 
-/* Rules page: drop the green "dashboard" tint, use ink + paper + cinnabar. */
+/* 核查规则 */
 .methods-hero{border-color:#ddd4c4;background:radial-gradient(70% 90% at 30% 0,#fffaf0,transparent 70%),#f7f3ea;box-shadow:none}
 .methods-hero .eyebrow{color:var(--muted)}
 .methods-hero h1{font:500 clamp(34px,3.6vw,52px)/1.3 var(--display);color:var(--ink);letter-spacing:3px}
@@ -239,7 +231,7 @@ main h1.in .ch{display:inline-block;animation:ch-in .7s cubic-bezier(.2,.7,.2,1)
 .methods-boundaries{border-color:#ddd4c4}.methods-boundaries h2{color:var(--ink)}
 .methods-boundaries p{font-size:var(--text-sm);color:#4d483f}.methods-boundaries strong{color:var(--ink);font-weight:600}
 
-/* Status page: two groups, two columns, one line per capability. */
+/* 服务状态 */
 .status-group{font:500 var(--text-md) var(--display);margin:30px 0 14px;display:flex;align-items:center;gap:12px}
 .status-group::after{content:"";flex:1;height:1px;background:#ddd4c4}
 .status-page .status-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -260,7 +252,7 @@ main h1.in .ch{display:inline-block;animation:ch-in .7s cubic-bezier(.2,.7,.2,1)
 }
 @media print{html,body{background:#fff}main{box-shadow:none;background:#fff}body::before{display:none}}
 
-/* Report reading surface restored to the original research front page. */
+/* 报告研读 */
 :root{--rule:#1f1c18;--hair:#d9d0bf;--hair-soft:#e6dfd1;--sheet:#f4f0e7;--ink-soft:#3d3831;--muted-2:#6f685c;--good:#466a55;--ink-deep:#1f1c18;--ink-2:#2a251f;--green-soft:#ece6da}
 .cockpit{background:none;color:var(--ink);border-radius:0;box-shadow:none;padding:6px 0 18px;border-top:3px solid var(--rule);overflow:visible}.cockpit:before{display:none}
 .cockpit-head{padding:18px 0;border-bottom:1px solid var(--rule);align-items:flex-end}.cockpit-kicker{font:600 var(--text-xs) var(--number);letter-spacing:3px;color:var(--cinnabar)}
@@ -286,7 +278,7 @@ main h1.in .ch{display:inline-block;animation:ch-in .7s cubic-bezier(.2,.7,.2,1)
 .an-section-guide{border-color:var(--hair)}.an-grid{background:none;gap:0;grid-template-columns:repeat(2,minmax(0,1fr))}.an-card{background:none;border:0;border-radius:0;box-shadow:none;border-bottom:1px solid var(--hair);padding:24px 28px 18px 0;animation:none}.an-card:nth-child(2n){padding:24px 0 18px 28px;border-left:1px solid var(--hair)}.an-card::after{display:none}.an-card:before{top:28px;width:6px;height:6px;border-radius:50%;left:auto;right:0}.an-card>header strong{color:var(--ink)}.an-card h3{font-size:var(--text-lg);line-height:1.6;font-weight:500}.an-tone{border-radius:0;background:none!important;padding:0;margin-right:16px;font-size:var(--text-xs)}.tone-watch .an-tone{color:var(--cinnabar)}.tone-positive .an-tone{color:var(--good)}.an-cta{border-radius:0}.an-disclosure{background:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;border-top:1px solid var(--hair)!important;padding-left:0!important;padding-right:0!important}
 .workspace-panel{border:0;border-top:3px solid var(--rule);border-radius:0;background:none;box-shadow:none}.tabs{border-bottom:1px solid var(--hair)}.tab.active{color:var(--ink)}.diagnosis-intro{background:none;border:0;border-bottom:1px solid var(--rule);border-radius:0;padding:24px 0}.diagnosis-path{color:var(--muted-2)}.diagnosis-metrics article,.mt-tile{background:none!important;border:0!important;border-top:1px solid var(--rule)!important;border-radius:0!important;box-shadow:none!important}.diagnosis-cards{gap:0 28px}.diagnosis-card{background:none;border:0;border-top:1px solid var(--rule);border-radius:0;padding:22px 0 26px}.diagnosis-card.attention{background:none;border-top:2px solid var(--cinnabar)}.diagnosis-card.insufficient{border-top-color:var(--hair)}.diagnosis-status{border-radius:0;background:none;padding:0;color:var(--good)}.attention .diagnosis-status{background:none;color:var(--cinnabar)}.diagnosis-conclusion{color:var(--ink-soft);font-size:var(--text-sm)}.diagnosis-calculations{background:#ebe4d655;border-left-color:var(--ink)}.diagnosis-calculations p{color:var(--ink-soft);font-size:var(--text-xs)}.diagnosis-evidence summary,.diagnosis-method summary{color:var(--muted-2)}.diagnosis-fact blockquote,.diagnosis-leads blockquote{border-left-color:var(--hair);color:var(--muted-2)}
 .diagnosis-lead-grid .lead-card{background:none;border:0;border-top:1px solid var(--rule);border-radius:0;box-shadow:none;padding:22px 0}.lead-topic{color:var(--ink-soft)}.lead-status{border-radius:0;background:none;padding:0;color:var(--cinnabar)}.lead-reading{background:#ebe4d655;border-left-color:var(--ink);border-radius:0}.lead-reading>span,.lead-next strong{color:var(--muted-2)}.lead-reading p{color:var(--ink)}.lead-card footer .evidence-tag{background:none}.lead-raw pre{background:#ebe4d655;border-radius:0}
-.memo,.ask-box,.ask-answer,.explain-card,.review-topic,.bridge-flow,.lens-details,.insight,.leap,.move,.atom,.explain{background:none!important;border:0!important;border-top:1px solid var(--rule)!important;border-radius:0!important;box-shadow:none!important}.memo::before,.explain-card::before{display:none}.memo,.ask-box{padding:24px 0 20px}.insight.attention{border-top:2px solid var(--cinnabar)!important}.insight p{color:var(--ink-soft);font-size:var(--text-sm)}.insight code{background:#ebe4d6;border-radius:0;color:var(--ink-soft)}.explain-card .verdict{border-radius:0;background:none!important;padding:0}.explain-card blockquote{background:#ebe4d655}
+.memo,.ask-answer,.explain-card,.review-topic,.bridge-flow,.lens-details,.insight,.leap,.move,.atom,.explain{background:none!important;border:0!important;border-top:1px solid var(--rule)!important;border-radius:0!important;box-shadow:none!important}.memo::before,.explain-card::before{display:none}.memo{padding:24px 0 20px}.insight.attention{border-top:2px solid var(--cinnabar)!important}.insight p{color:var(--ink-soft);font-size:var(--text-sm)}.insight code{background:#ebe4d6;border-radius:0;color:var(--ink-soft)}.explain-card .verdict{border-radius:0;background:none!important;padding:0}.explain-card blockquote{background:#ebe4d655}
 .bridge-hero,.changes-hero{background:var(--grain),radial-gradient(70% 90% at 100% 0,#4a2a1a,transparent 70%),var(--stage);border-radius:0;color:var(--bone)}.bridge-hero:before,.changes-hero:before{display:none}.bridge-hero p,.changes-hero p{color:#cfc6b6;font-size:var(--text-sm)}.bridge-ratio{border-left-color:#efe8dc22}.bridge-ratio small,.bridge-ratio span{color:#b9b09f}.bridge-ratio strong{font-family:var(--display);color:#e58a66}.bridge-ratio em{color:#d8cfbf}.bridge-checks span{border-radius:0;color:#d8cfbf;border-color:#efe8dc33;background:none}
 .wf-track{border-radius:0;background:linear-gradient(90deg,transparent calc(var(--zero) - .5px),#b9b09f calc(var(--zero) - .5px),#b9b09f calc(var(--zero) + .5px),transparent calc(var(--zero) + .5px)),#ebe4d666}.wf-track i{border-radius:0}.wf-row.total .wf-track i{background:var(--ink)}.wf-row.plus .wf-track i{background:#7d9a86}.wf-row.minus .wf-track i{background:var(--cinnabar)}.claim-headline{background:var(--grain),var(--stage);border-radius:0}.cash-turn{background:var(--grain),var(--stage)!important;border-color:var(--stage)!important}.cash-turn>span{color:#e58a66!important}
 .page-link{border-radius:0;background:none;border-color:var(--hair);color:var(--muted-2)}.lens-empty{border-radius:0;background:none;border-color:var(--hair)}.seg,.seg button{border-radius:0;background:none}.lib-code{background:var(--ink);color:#f6efe3;border-radius:0}.compare-table thead th{background:var(--stage)}
@@ -294,7 +286,7 @@ main h1.in .ch{display:inline-block;animation:ch-in .7s cubic-bezier(.2,.7,.2,1)
 @media(max-width:1100px){.stage-line{grid-template-columns:repeat(3,minmax(0,1fr))}.stage:nth-child(4){border-left:0}.stage:nth-child(n+4){border-top:1px solid var(--hair-soft)}.kpi:nth-child(3){border-left:0;padding-left:0}.kpi:nth-child(n+3){border-top:1px solid var(--hair)}.cockpit-lower>section.chapter-board{border-left:0;padding-left:0;border-top:1px solid var(--hair)}}
 @media(max-width:680px){.cockpit-head{flex-direction:column;align-items:flex-start}.cockpit-badges{width:100%}.audit-chip{border-left:0;padding-left:0}.stage-line{grid-template-columns:1fr 1fr}.stage:nth-child(odd){border-left:0}.stage:nth-child(n+3){border-top:1px solid var(--hair-soft)}.stage:last-child{grid-column:1/-1;border-left:0}.stage-facts{position:static;min-width:0;border:0;box-shadow:none;background:#ebe4d655}.stage.open{grid-column:1/-1;border-left:0!important}.stage>button{padding:12px 10px}.kpi{padding:16px 12px 14px}.kpi:nth-child(odd){padding-left:0;border-left:0}.kpi:nth-child(even){border-left:1px solid var(--hair)}.lens-strip{grid-template-columns:1fr}.lens+.lens{border-left:0;border-top:1px solid var(--hair)}.lens{padding-left:0}.cockpit-lower{grid-template-columns:1fr}.cockpit-lower>section{padding-left:0;padding-right:0}.cockpit-lower>section+section{border-left:0;border-top:1px solid var(--hair)}.an-grid{grid-template-columns:1fr}.an-card,.an-card:nth-child(2n){padding:20px 0 16px;border-left:0}.an-title{padding-right:0}}
 
-/* Retained comparison preview and status glass, recolored to original tokens. */
+/* 对比预览和状态页 */
 .lib-card h3{font-size:var(--text-lg);margin-top:24px}
 .report-open{color:inherit;text-decoration:none}
 .report-open::after{content:"";position:absolute;inset:0;border-radius:var(--radius-lg);z-index:1}
@@ -335,7 +327,6 @@ main h1.in .ch{display:inline-block;animation:ch-in .7s cubic-bezier(.2,.7,.2,1)
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}.has-reveal [data-rv]{opacity:1!important;transform:none!important}.intro-sub,.intro-cta{opacity:1!important}.comparison-preview{transform:none}}
 @media print{.stage-facts,.card-menu{display:none!important}.report-open::after{display:none}.an-watch,.bridge-hero,.changes-hero{background:#fff!important;color:#000!important}}
 
-/* Longer opening copy fits the original stage without changing its materials. */
 .intro h1{font-size:clamp(38px,5.2vw,80px);letter-spacing:2px}
 .intro-sub{display:block;max-width:520px;line-height:1.95;letter-spacing:1px}
 .home-hook{position:relative;min-height:1.6em}
@@ -350,7 +341,7 @@ main h1.in .ch{display:inline-block;animation:ch-in .7s cubic-bezier(.2,.7,.2,1)
 @media(max-width:680px){.intro h1{font-size:clamp(30px,8.7vw,48px);letter-spacing:1px}.intro-sub{line-height:1.9;max-width:86vw}}
 @media(prefers-reduced-motion:reduce){.home-hook-lines>span{display:none;animation:none!important}.home-hook-lines>span:first-child{display:block;opacity:1;transform:none}}
 
-/* Numeric movement follows the Chinese market convention; review status keeps its meaning. */
+/* 涨跌沿用 A 股红涨绿跌，核查状态用各自的提示色。 */
 :root{--up:#b63c2d;--down:#3f6650}
 .kpi-delta.up,.lib-figures b.up,.compare-table .up .cmp-num,.ex-row b.up,.trend.up p,.wf-row.plus .wf-val{color:var(--up)}
 .kpi-delta.down,.lib-figures b.down,.compare-table .down .cmp-num,.ex-row b.down,.trend.down p,.wf-row.minus .wf-val{color:var(--down)}
@@ -365,7 +356,7 @@ main h1.in .ch{display:inline-block;animation:ch-in .7s cubic-bezier(.2,.7,.2,1)
 .intro.leaving{will-change:mask-image}
 @media(prefers-reduced-motion:reduce),(pointer:coarse){.intro canvas{will-change:auto}}
 
-/* Shared axis and cumulative endpoints make the cash reconciliation readable. */
+/* 图中各行共用刻度，方便比较每一项对现金的影响。 */
 .wf-guide{font-size:var(--text-sm);line-height:1.9;color:var(--muted);max-width:76ch;margin:18px 0 24px}
 .wf-axis,.wf-row{grid-template-columns:minmax(150px,230px) minmax(0,1fr) 112px;gap:18px}
 .wf-axis{display:grid;align-items:end;padding-bottom:14px;border-bottom:1px solid var(--line);font-size:var(--text-xs);color:var(--muted)}

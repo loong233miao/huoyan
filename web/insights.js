@@ -1,9 +1,8 @@
 "use strict";
 
-// Report cockpit, library grid, comparison and search helpers. All values come from stored extraction results.
 const YI = 100000000;
 const UNIT_FACTOR = { "元": 1, "万元": 10000, "亿元": YI };
-const signalNames = { growth: "增长质量", cash: "利润含金量", receivables: "应收与回款", inventory: "存货与备货", margin: "盈利结构", nonrecurring: "扣非分化" };
+const signalNames = { growth: "增长质量", cash: "利润含金量", receivables: "应收与回款", inventory: "存货与备货", margin: "盈利结构", nonrecurring: "扣非分化", deducted_profit: "扣非分化", investment: "投资覆盖", balance: "资产负债" };
 const signalState = { attention: "值得关注", observed: "未触发", insufficient: "暂不判断" };
 
 function factValue(fact, side = "current") {
@@ -24,9 +23,6 @@ function reportTitle(report) {
 function factMap(report) {
   return Object.fromEntries((report.diagnosis?.facts || []).map(f => [f.id, f]));
 }
-function annualCoordinatesLink(ids, year = "") {
-  return `/statistics?focus=${encodeURIComponent(ids.join(","))}${year ? `&year=${encodeURIComponent(year)}` : ""}`;
-}
 function highlight(text, query) {
   const safe = esc(text);
   const q = String(query || "").trim();
@@ -41,15 +37,28 @@ function snippet(text, query, radius = 90) {
   return `${at > radius ? "…" : ""}${flat.slice(Math.max(0, at - radius), at + query.length + radius)}…`;
 }
 
-function kpiTile(fact, label, pair = "") {
-  const c = factValue(fact), p = factValue(fact, "previous"), g = factGrowth(fact);
-  if (c === null) return `<article class="kpi missing"${pair ? ` data-pair="${pair}"` : ""}><span class="kpi-label">${esc(label)}</span><strong>未提取</strong><p>未识别到支持的两期数据，未填零。</p></article>`;
-  const max = Math.max(Math.abs(c), Math.abs(p ?? 0)) || 1;
-  const bar = (v, cls) => v === null ? "" : `<i class="${cls}${v < 0 ? " negative" : ""}" style="--w:${Math.max(4, Math.abs(v) / max * 100).toFixed(1)}%"></i>`;
-  return `<article class="kpi"${pair ? ` data-pair="${pair}"` : ""}><span class="kpi-label">${esc(label)}</span><strong>${fixed(c / YI)}<small>亿元</small></strong><div class="kpi-delta ${g === null ? "" : g >= 0 ? "up" : "down"}">${g === null ? "同比不适用" : `${g >= 0 ? "▲" : "▼"} ${fixed(Math.abs(g))}%`}<span>${p === null ? "" : `上期 ${fixed(p / YI)} 亿元`}</span></div><div class="kpi-bars" aria-hidden="true">${bar(p, "prev")}${bar(c, "curr")}</div>${fact.evidence_id ? `<button class="kpi-source" data-action="evidence" data-id="${esc(fact.evidence_id)}">第 ${esc(fact.page)} 页 · 原文</button>` : ""}</article>`;
+function kpiTile(report, row) {
+  const {key, label} = row;
+  const period = report.interim_view;
+  const fact = period ? row.sources.find(source => source.report_id === report.id) : factMap(report)[key === 'cash' ? 'cashflow' : key];
+  const pair = ['profit', 'cash'].includes(key) ? ' data-pair="pc"' : '';
+  const sequential = period && row.previous === null && row.prior != null;
+  const value = period ? row.value : factValue(fact);
+  const previous = period ? row.previous ?? row.prior : factValue(fact, 'previous');
+  const change = period ? row.change : factGrowth(fact);
+  if (value === null) return `<article class="kpi missing"${pair}><span class="kpi-label">${esc(label)}</span><strong>未提取</strong><p>未识别到支持的两期数据，未填零。</p></article>`;
+  const max = Math.max(Math.abs(value), Math.abs(previous ?? 0)) || 1;
+  const bar = (amount, cls) => amount === null ? '' : `<i class="${cls}${amount < 0 ? ' negative' : ''}" style="--w:${Math.max(4, Math.abs(amount) / max * 100).toFixed(1)}%"></i>`;
+  const trend = researchSpark(researchPoints(report, row), row);
+  const unavailable = !trend && trendGap(report, row);
+  const curve = trend ? `<button type="button" class="kpi-trend" data-action="research-metric" data-id="${key}" aria-label="查看${esc(label)}趋势">${trend}</button>` : '';
+  return `<article class="kpi"${pair}><span class="kpi-label">${esc(label)}</span><strong>${fixed(value / YI)}<small>亿元</small>${curve}</strong>
+    <div class="kpi-delta ${change === null ? '' : change >= 0 ? 'up' : 'down'}">${change === null ? '同比不适用' : `${period ? '同比 ' : ''}${change >= 0 ? '▲' : '▼'} ${fixed(Math.abs(change))}%`}<span>${previous === null ? '' : `${sequential ? '上季' : period ? '上年同期' : '上期'} ${fixed(previous / YI)} 亿元`}</span></div>
+    <div class="kpi-bars" aria-hidden="true">${bar(previous, 'prev')}${bar(value, 'curr')}</div>
+    ${unavailable ? `<span class="kpi-gap">${esc(unavailable)}</span>` : ''}
+    ${fact?.evidence_id ? `<button class="kpi-source" data-action="evidence" data-id="${esc(fact.evidence_id)}">第 ${esc(fact.page)} 页 · 原文</button>` : ''}${period && row.sources.length > 1 ? `<button class="kpi-source" data-action="research-metric" data-id="${key}">全部依据</button>` : ''}</article>`;
 }
 
-// Synapse-style stage line. Every count comes from the stored report; a stage without data says so instead of faking progress.
 function analysisStages(report) {
   const d = report.diagnosis, a = report.analysis, b = report.bridge, p = report.profile || {};
   const facts = d?.facts || [];
@@ -69,30 +78,35 @@ function analysisStages(report) {
     ["judge", "形成研判", a ? esc(a.pattern || "已形成") : d ? `${esc(d.attention_count)} 项关注` : "未形成", a || d ? "done" : "none",
       a ? [a.mode === "model" ? "AI 分析师撰写 · 数字经程序校验" : "本地分析引擎撰写", ...(["watch", "positive", "neutral", "insufficient"].filter(k => a.counts?.[k]).map(k => `${({watch: "需要关注", positive: "表现积极", neutral: "基本平稳", insufficient: "数据不足"})[k]} ${a.counts[k]}`))] : ["规则信号已生成，可调用 AI 深化"]]
   ];
+  return stageLine(list);
+}
+
+function stageLine(list) {
   return `<ol class="stage-line" aria-label="分析过程">${list.map(([id, name, value, st, lines], i) => `<li class="stage ${st}"><button type="button" data-stage="${id}" aria-expanded="false"><span class="stage-no">${String(i + 1).padStart(2, "0")}</span><span class="stage-name">${name}</span><b>${value}</b></button><div class="stage-facts" hidden>${lines.map(l => `<span>${l}</span>`).join("")}</div></li>`).join("")}</ol>`;
 }
 
 function reportCockpit() {
   const report = state.report;
-  const p = report.profile || {};
+  const period = report.interim_view;
+  const p = period ? periodProfile(report) : report.profile || {};
   const t = reportTitle(report);
   const d = report.diagnosis;
-  const f = factMap(report);
-  const cards = d?.cards || d?.signals || [];
+  const metrics = researchMetrics(report, period ? state.research?.basis : 'total', annualOverviewKeys);
+  const cards = period ? period.diagnosis || [] : d?.cards || d?.signals || [];
   const audit = p.audit;
   const auditClean = audit && audit.value === "标准的无保留意见";
   const margin = d?.indicators?.find(i => i.id === "gross_margin");
   return `<section class="cockpit view-enter">
-    <header class="cockpit-head"><div class="cockpit-id"><span class="cockpit-kicker">${t.code ? `证券代码 ${esc(t.code)}` : "证券代码未识别"} · ${t.year ? `${esc(t.year)} 年度报告` : "年度未识别"}</span><h1>${esc(t.name)}</h1><p>${esc(report.name)} · ${esc(report.pages)} ${locationLabel()}</p></div>
-    <div class="cockpit-badges">${audit ? `<button class="audit-chip ${auditClean ? "clean" : "warn"}" data-action="evidence" data-id="${esc(audit.evidence_id)}"><small>审计意见 · 第 ${esc(audit.page)} 页</small>${esc(audit.value)}</button>` : `<span class="audit-chip muted"><small>审计意见</small>未识别</span>`}${d ? `<div class="signal-score"><strong>${d.attention_count}</strong><span>/ ${cards.length || 6}<br>关注信号</span></div>` : ""}</div></header>
-    ${analysisStages(report)}
-    <div class="kpi-grid">${kpiTile(f.revenue, "营业收入")}${kpiTile(f.profit, "归母净利润", "pc")}${kpiTile(f.deducted_profit, "扣非归母净利润")}${kpiTile(f.cashflow, "经营现金流净额", "pc")}</div>
-    ${!report.synthetic && d && t.code && t.year ? `<a class="report-coordinates" href="${esc(annualCoordinatesLink([report.id], t.year))}"><span><b>看这家公司在同期的位置</b><small>对照营收同比、经营现金流率与毛利率，点选回查年报原文。</small></span>${icon("arrow")}</a>` : ""}
+    <header class="cockpit-head"><div class="cockpit-id"><span class="cockpit-kicker">${t.code ? `证券代码 ${esc(t.code)}` : "证券代码未识别"} · ${period ? esc(periodLabel(period)) : t.year ? `${esc(t.year)} 年度报告` : "年度未识别"}</span><h1>${esc(t.name)}</h1><p>${esc(report.name)} · ${esc(report.pages)} ${locationLabel()}</p></div>
+    <div class="cockpit-badges">${period ? `${researchSwitch(report, metrics) || `<span class="audit-chip muted"><small>指标口径</small>${metrics[0].scope}</span>`}<div class="signal-score"><strong>${cards.length}</strong><span>项<br>经营诊断</span></div>` : `${audit ? `<button class="audit-chip ${auditClean ? "clean" : "warn"}" data-action="evidence" data-id="${esc(audit.evidence_id)}"><small>审计意见 · 第 ${esc(audit.page)} 页</small>${esc(audit.value)}</button>` : `<span class="audit-chip muted"><small>审计意见</small>未识别</span>`}${d ? `<div class="signal-score"><strong>${d.attention_count}</strong><span>/ ${cards.length || 6}<br>关注信号</span></div>` : ""}`}</div></header>
+    ${period ? periodStages(report, cards) : analysisStages(report)}
+    <div class="kpi-grid">${metrics.map(row => kpiTile(report, row)).join('')}</div>
+    ${period ? `<button class="report-history" data-action="research-tab" data-id="history"><span><b>看这家公司历年同期变化</b><small>只比较同期累计收入、利润、经营现金流和毛利率，不混入单季。</small></span>${icon('arrow')}</button>` : !report.synthetic && d ? `<button class="report-history" data-action="research-tab" data-id="history"><span><b>看这家公司历年变化</b><small>仅比较可核对的同口径年报数据，缺项不填零。</small></span>${icon("arrow")}</button>` : ""}
     ${lensStrip(report)}
     <div class="cockpit-lower">
-      <section class="signal-board"><div class="mini-head"><h3>信号雷达</h3><span>点击定位到诊断卡</span></div><div class="signal-grid">${cards.map(c => `<button class="signal ${esc(c.status)}" data-action="jump-signal" data-id="${esc(c.id)}"><i></i><strong>${esc(signalNames[c.id] || c.title)}</strong><small>${signalState[c.status] || ""}</small></button>`).join("") || '<p class="subtle">尚未生成经营诊断。</p>'}</div>${margin?.current ? `<p class="signal-foot">毛利率 ${esc(margin.previous ?? "—")}% → <b>${esc(margin.current)}%</b>${margin.change_pp ? ` · ${Number(margin.change_pp) >= 0 ? "+" : ""}${esc(margin.change_pp)}pp` : ""}</p>` : ""}</section>
-      <section class="disclosure-board"><div class="mini-head"><h3>经营画像</h3><span>原文披露比例</span></div>${(p.disclosures || []).length ? `<dl>${p.disclosures.map(x => `<div><dt>${esc(x.label)}<button data-action="evidence" data-id="${esc(x.evidence_id)}">p.${esc(x.page)}</button></dt><dd>${esc(Number(x.value).toLocaleString("zh-CN"))}<small>${esc(x.unit)}</small></dd>${x.unit === "%" ? `<span class="meter"><i style="--w:${Math.min(100, Number(x.value)).toFixed(1)}%"></i></span>` : ""}</div>`).join("")}</dl>` : '<p class="subtle">未识别到支持的披露比例。</p>'}</section>
-      <section class="chapter-board"><div class="mini-head"><h3>章节导航</h3><span>跳到 PDF 原页</span></div>${(p.chapters || []).length ? `<ol>${p.chapters.map(c => `<li><button data-action="page" data-page="${esc(c.page)}"><span>第${esc(c.no)}节</span>${esc(c.title)}<b>${esc(c.page)}</b></button></li>`).join("")}</ol>` : '<p class="subtle">未识别到标准章节标题。</p>'}<form class="cockpit-search" data-form="fulltext">${icon("search")}<input id="cockpit-search" name="q" placeholder="全文搜索，如：存货跌价" aria-label="在年报全文中搜索"><button class="btn" type="submit">搜索</button></form></section>
+      <section class="signal-board"><div class="mini-head"><h3>信号雷达</h3><span>点击查看依据</span></div><div class="signal-grid">${cards.map(c => `<button class="signal ${esc(c.status || 'period-signal')}" data-action="jump-signal" data-id="${esc(c.id)}" aria-haspopup="dialog"><i></i><strong>${esc(signalNames[c.id] || c.title)}</strong><small>${period ? esc(c.scope) : signalState[c.status] || ""}</small></button>`).join("") || '<p class="subtle">尚未生成经营诊断。</p>'}</div>${margin?.current ? `<p class="signal-foot">毛利率 ${esc(margin.previous ?? "—")}% → <b>${esc(margin.current)}%</b>${margin.change_pp ? ` · ${Number(margin.change_pp) >= 0 ? "+" : ""}${esc(margin.change_pp)}pp` : ""}</p>` : ""}</section>
+      <section class="disclosure-board"><div class="mini-head"><h3>经营画像</h3><span>${period ? '累计盈利 · 期末资产负债' : '原文披露比例'}</span></div>${(p.disclosures || []).length ? `<dl>${p.disclosures.map(x => `<div><dt>${esc(x.label)}<button data-action="evidence" data-id="${esc(x.evidence_id)}">p.${esc(x.page)}</button></dt><dd>${esc(Number(x.value).toLocaleString("zh-CN"))}<small>${esc(x.unit)}</small></dd>${x.unit === "%" ? `<span class="meter"><i style="--w:${Math.max(0, Math.min(100, Number(x.value))).toFixed(1)}%"></i></span>` : ""}</div>`).join("")}</dl>` : '<p class="subtle">未识别到支持的披露比例。</p>'}</section>
+      <section class="chapter-board"><div class="mini-head"><h3>章节导航</h3><span>跳到 PDF 原页</span></div>${(p.chapters || []).length ? `<ol>${p.chapters.map(c => `<li><button data-action="page" data-page="${esc(c.page)}"><span>${c.prefix ? esc(c.prefix) : `第${esc(c.no)}节`}</span>${esc(c.title)}<b>${esc(c.page)}</b></button></li>`).join("")}</ol>` : '<p class="subtle">未识别到标准章节标题。</p>'}<form class="cockpit-search" data-form="fulltext">${icon("search")}<input id="cockpit-search" name="q" placeholder="全文搜索，如：存货跌价" aria-label="在财报全文中搜索"><button class="btn" type="submit">搜索</button></form></section>
     </div>
     <p class="cockpit-note">数字由本地规则自动提取并保留来源页；未经人工确认，不构成投资建议，不预测股价。</p>
   </section>`;
@@ -104,12 +118,12 @@ function priorInLibrary(report) {
   return state.reports.find(r => r.id !== report.id && reportTitle(r).code === t.code && Number(reportTitle(r).year) === Number(t.year) - 1) || null;
 }
 
-// Three "lenses" that go past the headline numbers. Each opens its own tab.
 function lensStrip(report) {
   const b = report.bridge;
   const ratio = b?.status === "balanced" && Number(b.net_profit.current) > 0 ? Number(b.total.current) / Number(b.net_profit.current) : null;
   const prior = priorInLibrary(report);
   const lens = (tab, no, title, value, note, tone = "") => `<button class="lens ${tone}" data-action="open-tab" data-id="${tab}"><span class="lens-no">${no}</span><span class="lens-title">${title}</span><strong>${value}</strong><small>${note}</small><span class="lens-go" aria-hidden="true">→</span></button>`;
+  if (report.interim_view) return periodLenses(report, lens);
   return `<div class="lens-strip">${[
     lens("bridge", "01", "利润 → 现金", ratio === null ? "未生成" : `${fixed(ratio)}<em>元 / 每元利润</em>`, ratio === null ? (b?.reason ? "补充资料未通过勾稽" : "未找到补充资料") : "逐项追到存货、应收、应付", ratio !== null && ratio < 0.8 ? "warn" : ""),
     lens("claim", "02", "观点验真", "输入你的观点", "拆成事实与推论，逐条对照年报"),
@@ -178,6 +192,5 @@ function compareView() {
     const tone = /growth/.test(row.id) ? (n >= 0 ? " up" : " down") : "";
     return `<td class="${tone}"><span class="cmp-num">${esc(row.unit === "人" ? n.toLocaleString("zh-CN") : fixed(n))}</span>${row.unit !== "人" ? `<span class="cmp-bar"><i style="--w:${Math.max(3, Math.abs(n) / max * 100).toFixed(1)}%"></i></span>` : ""}${v.page ? `<small>p.${esc(v.page)}</small>` : ""}</td>`;
   };
-  const compareYear = c.reports.every(report => report.year === c.reports[0].year) ? c.reports[0].year : "";
-  return `<div class="compare-page view-enter"><div class="subpage-heading"><div class="eyebrow"><i></i>并排对比</div><h1>同一把尺子，看多份年报。</h1><p>${esc(c.notice)}</p></div><div class="compare-actions"><button class="btn" data-view="library" data-library="saved">返回资料库</button><a class="btn" href="${esc(annualCoordinatesLink(c.reports.map(report => report.id), compareYear))}">在经营坐标中定位 ${icon("arrow")}</a><button class="btn" data-action="print">${icon("download")}打印 / 存为 PDF</button></div><div class="table-scroll compare-scroll" role="region" aria-label="财报对比表，可横向滚动" tabindex="0"><table class="compare-table"><thead><tr><th scope="col">指标</th>${c.reports.map(r => `<th scope="col"><button data-action="open-report" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc(r.year || "年度未识别")} · ${r.attention_count ?? "—"} 项关注</small></button></th>`).join("")}</tr></thead><tbody>${c.rows.map(row => `<tr><th scope="row">${esc(row.label)}<small>${esc(row.unit)}</small></th>${row.values.map(v => cell(v, row)).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+  return `<div class="compare-page view-enter"><div class="subpage-heading"><div class="eyebrow"><i></i>并排对比</div><h1>同一把尺子，看多份年报。</h1><p>${esc(c.notice)}</p></div><div class="compare-actions"><button class="btn" data-view="library" data-library="saved">返回资料库</button><button class="btn" data-action="print">${icon("download")}打印 / 存为 PDF</button></div><div class="table-scroll compare-scroll" role="region" aria-label="财报对比表，可横向滚动" tabindex="0"><table class="compare-table"><thead><tr><th scope="col">指标</th>${c.reports.map(r => `<th scope="col"><button data-action="open-report" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc(r.year || "年度未识别")} · ${r.attention_count ?? "—"} 项关注</small></button></th>`).join("")}</tr></thead><tbody>${c.rows.map(row => `<tr><th scope="row">${esc(row.label)}<small>${esc(row.unit)}</small></th>${row.values.map(v => cell(v, row)).join("")}</tr>`).join("")}</tbody></table></div></div>`;
 }

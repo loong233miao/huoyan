@@ -34,6 +34,41 @@ def quarter(text=CHANGE_TABLE):
 
 
 class ReadingSummaryTests(unittest.TestCase):
+    def test_annual_margin_uses_unrounded_change_from_diagnosis(self):
+        facts = [dict(id=key, **source(5)) for key in ('statement_revenue', 'cost')]
+        gross = {'id': 'gross_margin', 'current': '42.04', 'previous': '33.80', 'change_pp': '8.23'}
+        report = {'id': 'r1', 'evidence': [page(5)], 'diagnosis': {'facts': facts, 'indicators': [gross]}}
+        detail = reading_summary(report)['cards'][0]['detail']
+        self.assertIn('8.23 个百分点', detail)
+        self.assertNotIn('8.24 个百分点', detail)
+
+    def test_working_capital_offsets_are_not_customer_receipts(self):
+        rows = [dict(id=key, current=amount, **source(4)) for key, amount in
+                [('inventory', '-30000'), ('receivables', '-20000'), ('payables', '40000')]]
+        report = {'id': 'r1', 'evidence': [page(4)], 'bridge': {
+            'status': 'balanced', 'unit': '元', **source(4), 'rows': rows,
+            'total': {'current': '90000', **source(4)}, 'net_profit': {'current': '100000'}}}
+        card = next(card for card in reading_summary(report)['cards'] if card['id'] == 'working_capital')
+        self.assertIn('净占用 1.00 万元', card['detail'])
+        self.assertIn('抵消了部分', card['detail'])
+        self.assertIn('回款', card['limit'])
+        self.assertNotIn('overview', reading_summary(report))
+        report['bridge']['total']['previous'] = '60000'
+        report['bridge']['net_profit']['previous'] = '100000'
+        overview = reading_summary(report)['overview']
+        self.assertIn('从 0.60 元升至 0.90 元', overview['detail'])
+        self.assertIn('占用 1.00 万元', overview['detail'])
+        report['bridge']['total']['previous'] = '89999'
+        self.assertNotIn('overview', reading_summary(report))
+        report['bridge']['total']['previous'] = '60000'
+        for version in [dict(report['bridge'], rows=rows[:2]), dict(report['bridge'], status='unbalanced'),
+                        dict(report['bridge'], checks=[{'ok': False}])]:
+            cards = reading_summary(dict(report, bridge=version))['cards']
+            self.assertNotIn('working_capital', [card['id'] for card in cards])
+        report['evidence'][0]['method'] = 'ocr'
+        self.assertFalse(reading_summary(report)['cards'])
+        self.assertNotIn('overview', reading_summary(report))
+
     def test_quarter_checks_original_table_and_same_scope_cash(self):
         cards = {c['id']: c for c in reading_summary(quarter())['cards']}
         cash = cards['cash']

@@ -17,12 +17,12 @@ from collections import deque
 from decimal import Decimal, InvalidOperation
 
 from app.llm import NUMBER, firewall
-from app.investment_context import DECISION_PROMPT, decision_context, validated_judgments
+from app.investment_context import DECISION_PROMPT, decision_context, operating_case, validated_judgments
 from app.narrative import _growth, _pct, cash_ratio, explanations, line, money
 from app.review import local_review
 from app.semantic import retrieve, validate_disclosures
 
-VERSION = 'analyst-v6-investment-reading'
+VERSION = 'analyst-v9-profit-outlook'
 TOPICS = (('growth', '增长质量'), ('cash', '利润含金量'), ('receivables', '应收与回款'),
           ('inventory', '存货与备货'), ('margin', '盈利结构'), ('nonrecurring', '利润成色'))
 TITLES = dict(TOPICS)
@@ -336,8 +336,8 @@ def fact_pack(report, local=None):
             'thresholds': '参考阈值：每 1 元净利润带来的经营现金低于 0.8 元视为偏低；增速差达到 10 个百分点视为明显分化；只有两期年度数据。'}
 
 
-def pack_key(pack):
-    return hashlib.sha256(json.dumps([VERSION, pack], sort_keys=True, ensure_ascii=True).encode()).hexdigest()
+def pack_key(pack, checked_case=None):
+    return hashlib.sha256(json.dumps([VERSION, pack, checked_case], sort_keys=True, ensure_ascii=True).encode()).hexdigest()
 
 
 SYSTEM = ('你是一名资深上市公司财务分析师，为非专业读者写年报研判。输入是程序已复算的事实、年报原文短摘录和本地规则初判，'
@@ -389,11 +389,11 @@ class AnalystService:
                 self.calls.popleft()
             if any(j['status'] == 'running' for j in self.jobs.values()) or len(self.calls) >= self.limit:
                 raise AnalystLimit('AI 研判正在进行或已达每小时调用上限，请稍后再试。')
-            # A failed attempt also consumes a slot; there are no automatic retries.
+            # 失败的请求也可能计费，因此占用一次额度。
             self.calls.append(now)
             self.jobs[rid] = {'status': 'running', 'started': time.time()}
 
-    def run(self, report, llm, verification=None, *, market_context=None):
+    def run(self, report, llm, verification=None, *, market_context=None, checked_case=None):
         """One synchronous attempt. Returns (result, key); key is None unless a validated model result exists."""
         local = local_analysis(report)
         if local is None:
@@ -402,8 +402,8 @@ class AnalystService:
             local['model_note'] = '模型未配置，已使用本地分析引擎，未调用模型。'
             return local, None
         pack = fact_pack(report, local)
-        decision = decision_context(market_context, verification)
-        # Retrieved text contains unverified amounts. Only computed facts may fund numeric conclusions.
+        decision = decision_context(market_context, verification, report, checked_case=checked_case)
+        # 摘录里的金额还没核过，数字结论只能用复算结果。
         allowed = NUMBER.findall(json.dumps({k: v for k, v in pack.items() if k != 'semantic'}, ensure_ascii=False).replace(',', ''))
         try:
             reply = llm.chat(SYSTEM, json.dumps(pack | {'decision_context': decision}, ensure_ascii=False),
@@ -433,7 +433,7 @@ class AnalystService:
                     continue
                 t = by_id[row['id']]
                 if t['tone'] == 'insufficient' or t['source'] == 'model':
-                    continue  # No invented reading where the program has no data; first entry wins.
+                    continue  # 同一项只取第一条有数据支持的解读。
                 verdict = clean(row.get('verdict'), allowed, 90)
                 analysis = clean(row.get('analysis'), allowed, 420)
                 if verdict or analysis:
@@ -450,7 +450,7 @@ class AnalystService:
                 topic = by_id.get(disclosure['topic'])
                 if topic is not None:
                     topic['evidence'].append(line(disclosure['quote'], '原文', disclosure['page'], disclosure['evidence_id']))
-                    # Preserve insufficient metric status even when narrative disclosures exist.
+                    # 公司给了解释，也补不齐缺失的指标。
                     if topic['tone'] != 'insufficient':
                         topic['analysis'].append('原文研读：' + disclosure['reading'])
             pattern, headline = clean(data.get('pattern'), allowed, 8), clean(data.get('headline'), allowed, 120)
@@ -458,7 +458,7 @@ class AnalystService:
                 result['pattern'], result['summary'], result['headline'] = pattern, headline, f'{pattern}：{headline}'
             result.update(mode='model', engine='AI 分析师', model=llm.model, analyzed_at=time.time(),
                           model_note='AI 在复算指标与可核实的披露上给出经验研判；判断条件不等于交易指令。')
-            return result, pack_key(pack)
+            return result, pack_key(pack, decision['operating_cycle'])
         except Exception:
             local['model_note'] = '调用模型功能暂时失效，本次未生成 AI 研判。报告已有的本地复算结果保持不变；未自动重试，失败请求也可能计费。'
             local['model_failed'] = True
@@ -498,12 +498,12 @@ class AnalystService:
             return dict(self.jobs.get(rid) or {'status': 'idle'})
 
 
-def analysis_for(report):
+def analysis_for(report, checked_case=None):
     """Local analysis, replaced by the stored model analysis when it was built from the same fact pack."""
     local = local_analysis(report)
     stored = report.get('ai_analysis')
     if local and isinstance(stored, dict) and isinstance(stored.get('result'), dict) \
-            and stored.get('key') == pack_key(fact_pack(report, local)):
+            and stored.get('key') == pack_key(fact_pack(report, local), checked_case or operating_case(report)):
         result = copy.deepcopy(stored['result'])
         result['cached'] = True
         return result

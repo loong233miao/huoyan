@@ -6,8 +6,6 @@ from pathlib import Path
 from unittest import mock
 
 from app.llm import LLM
-from app.ask import ask
-from test_narrative import report
 
 
 class AdapterTest(unittest.TestCase):
@@ -64,27 +62,6 @@ class AdapterTest(unittest.TestCase):
                 with self.assertRaises(ValueError) as caught:
                     llm.chat('s', 'u')
                 self.assertNotIn('sensitive upstream error', str(caught.exception))
-
-    def test_responses_failure_is_explicit_without_rule_answer(self):
-        llm = LLM('https://example.invalid/v1', 'k', 'm', api_type='responses')
-        with self.reply({'status': 'incomplete', 'output': []}):
-            result = ask(report(), '钱怎么没到账', llm=llm)
-        self.assertEqual(result['mode'], 'unavailable')
-        self.assertTrue(result['model_failed'])
-        self.assertEqual(result['blocks'], [])
-        self.assertIn('调用模型功能暂时失效', result['mode_note'])
-
-    def test_responses_intent_and_summary_end_to_end(self):
-        llm = LLM('https://example.invalid/v1', 'k', 'm', api_type='responses')
-        def response(text):
-            return io.BytesIO(json.dumps({'status': 'completed', 'output': [
-                {'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': text}]}]}).encode())
-        with mock.patch('urllib.request.urlopen', side_effect=[
-            response('{"intents":["cash"]}'), response('每元利润只带来 0.23 元现金。明年增长 300%。')]):
-            result = ask(report(), '钱呢', llm=llm)
-        self.assertEqual(result['mode'], 'model')
-        self.assertIn('0.23', result['summary'])
-        self.assertNotIn('300', result['summary'])
 
     def test_invalid_api_type_is_not_silently_changed(self):
         with self.assertRaises(ValueError):

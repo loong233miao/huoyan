@@ -49,7 +49,7 @@ def period_scope(view, scope):
 def _scope(text, view, key):
     if (years := {int(y) for y in YEAR.findall(text)}) and years != {view['year']}:
         return None, '', '陈述中的年份不是本报告的报告期。'
-    # A named reporting period must match; generic "本季" can be used for a derived Q2.
+    # “本季”可以指从半年报拆出的二季度，点名的季度则要严格匹配。
     named = re.findall(r'第?([一二三四1234])季(?:度|报)?', text.replace('前三季', '累计'))
     if any(QUARTERS[q] != view['quarter'] for q in named) or (
             ('前三季' in text and view['quarter'] != 3) or ('上半年' in text and view['quarter'] != 2)):
@@ -139,7 +139,7 @@ def _compare(clause, current, previous, rate, prefix, unit):
                 stated = -stated
             elif direction == 'up' and stated < 0:
                 return 'unverifiable', '“增长”与负数在句中矛盾，请明确要核对的方向。'
-        # For "下降超过 X" compare decline magnitudes, not signed values.
+        # “下降超过 10%”比的是跌幅，直接比较负数会把方向弄反。
         sign = -1 if change and direction == 'down' else 1
         observed, target = value * sign, stated * sign
         if LE.search(clause):

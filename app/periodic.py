@@ -7,7 +7,7 @@ from app.automatic import AMOUNT, compact_with_positions
 from app.core import UNITS
 from app.profile import IDENTITY_LABEL, IDENTITY_REVERSED, IDENTITY_TABLE, profile
 
-VERSION = "interim-v9"
+VERSION = "interim-v11"
 TITLES = {"一": 1, "二": 2, "三": 3, "四": 4}
 LABELS = {"revenue": "营业收入", "profit": "归母净利润", "cashflow": "经营现金流净额",
           "deducted_profit": "扣非归母净利润",
@@ -17,8 +17,12 @@ KEY_ROWS = {"revenue": "营业收入", "profit": "归属于上市公司股东的
             "deducted_profit": "归属于上市公司股东的扣除非经常性损益的净利润",
             "cashflow": "经营活动产生的现金流量净额"}
 EMPTY = r"(?:[-—–－]{1,2}|不适用)"
-CELL = rf"(?:{AMOUNT}|{EMPTY})"
-PCT = rf"(?:{AMOUNT}\s*[%％]|{EMPTY})"
+PERIOD_AMOUNT = r"(?:[-+−]\s*)?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?"
+PERIOD_UNITS = UNITS | {"千元": Decimal(1000), "百万元": Decimal(1_000_000)}
+UNIT_NAME = "|".join(sorted(PERIOD_UNITS, key=len, reverse=True))
+CELL = rf"(?:{PERIOD_AMOUNT}|{EMPTY})"
+PCT = rf"(?:{PERIOD_AMOUNT}\s*[%％]|{EMPTY})"
+HEADER_PCT = rf"(?:{PERIOD_AMOUNT}(?:\s*[%％])?|{EMPTY})"
 PERIOD = re.compile(r"(20\d{2})年?(?:第?([一二三四1234])季度报告|半年度报告|半年报|第?([一二三四1234])季报)")
 PCT_HEAD = r"(?:增减(?:变动幅度)?|变动幅度)(?:[（(][%％][）)])?"
 HEAD_PAIR = re.compile(rf"本报告期(?:[（(]1[-—–－至]6月[）)])?上年同期本报告期比上年同期{PCT_HEAD}")
@@ -32,10 +36,8 @@ MERGER_PROFIT = re.compile(rf"本期发生同一控制下企业合并的[^。]{{
 STATEMENT_HEAD = re.compile(r"(?m)^[ \t]*(?:[\d一二三四五六七八九十]+[、.．][ \t]*)?(?:(合并|母公司)(年初(?:到|至)报告期末|本报告期)?(利润表|现金流量表|资产负债表|所有者权益变动表)|财务报表附注)[ \t]*(?=\n|$)")
 BALANCE_LABELS = {"assets": "资产总计", "liabilities": "负债合计", "money": "货币资金", "receivables": "应收账款", "inventory": "存货", "equity": "归母净资产"}
 CAPEX_LABEL = "购建固定资产、无形资产和其他长期资产支付的现金"
-REPORT_UNIT = re.compile(r"单位[:：](?:人民币)?(亿元|万元|元)(?:币种[:：]人民币)?(?=项目|本报告期|审计类型|主要会计数据|$)")
+REPORT_UNIT = re.compile(rf"单位[:：](?:人民币)?({UNIT_NAME})(?:币种[:：]人民币)?(?=项目|本报告期|审计类型|主要会计数据|$)")
 COVER_ID = re.compile(r"(?m)^[ \t]*(?:证券|股票)代码[:：][ \t]*([036489]\d{5})[ \t]+(?:证券|股票)简称[:：][ \t]*([*＊\w·]{2,16})[ \t]*(?=\n|$)")
-DATED_AMOUNT = r"(?:[-−]\s*)?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?"
-DATED_UNITS = UNITS | {"百万元": Decimal(1_000_000)}
 
 
 def text_evidence(report):
@@ -43,7 +45,7 @@ def text_evidence(report):
 
 
 def period_of(report):
-    # A filename alone must not authorize pairing or override the report cover.
+    # 文件名可以随意改，跨期配对要看封面。
     if report.get("synthetic") or (report.get("disclosure") and report["disclosure"].get("kind", "annual") == "annual"):
         return None
     for e in text_evidence(report)[:2]:
@@ -132,7 +134,7 @@ def key_data(report, pages, period):
                 continue
             unit = REPORT_UNIT.search(t[head.end():table.start()+8])
             unit = unit[1] if unit else None
-            pct = rf"(?:{AMOUNT}(?:\s*[%％])?|{EMPTY})" if unit and re.search(r"[（(][%％][）)]", table[0]) else PCT
+            pct = HEADER_PCT if unit and re.search(r"[（(][%％][）)]", table[0]) else PCT
             style = (bool(both), bool(restated and not both), unit, pct)
             table_page = e["page"]
             start = table.end()
@@ -149,7 +151,7 @@ def key_data(report, pages, period):
         patterns = (CELL, pct, CELL, pct) if both else (CELL, CELL, CELL, pct) if restated else (CELL, CELL, pct)
         cells = r"\s*" + r"\s+".join(f"({p})" for p in patterns) + r"[ \t\r]*(?=\n|$)"
         for key, label in KEY_ROWS.items():
-            for row in re.finditer(re.escape(label) + r"(?:[（(](元|万元|亿元)[）)])?", t[start:end]):
+            for row in re.finditer(re.escape(label) + rf"(?:[（(](?:人民币)?({UNIT_NAME})[）)])?", t[start:end]):
                 row_unit = row[1] or unit
                 if not row_unit:
                     continue
@@ -163,13 +165,13 @@ def key_data(report, pages, period):
                 src = source(report, e, raw[left:offset + parsed.end()])
                 vals = [dec(cell) for cell in parsed.groups()]
                 na = lambda i: re.sub(r'\s+', '', parsed.groups()[i]) == '不适用'
-                factor = UNITS[row_unit]
+                factor = PERIOD_UNITS[row_unit]
                 money = lambda i: vals[i] * factor if vals[i] is not None else None
                 if both and period["quarter"] > 1 and not period["half_year"]:
                     collect(direct, key, money(0), src, vals[1], yoy_na=na(1))
                     collect(cumulative, key, money(2), src, vals[3], yoy_na=na(3))
                 elif not both and (period["half_year"] or period["quarter"] == 1):
-                    # A restated table explicitly compares this period with the adjusted prior column.
+                    # 重述表的同比基数取调整后那一列。
                     base_idx = 2 if restated else 1
                     collect(cumulative, key, money(0), src, vals[base_idx + 1], money(base_idx), yoy_na=na(base_idx + 1))
     return unique(direct), unique(cumulative), risky
@@ -195,15 +197,14 @@ def dated_key_data(report, e, text, positions, start, period, direct, cumulative
     raw = e["text"]
     origin = positions[header.end()-1] + 1
     block = re.split(r"基本每股收益|非经常性损益项目", raw[origin:], maxsplit=1)[0]
-    amt = rf"(?:{DATED_AMOUNT}|{EMPTY})"
-    pct = rf"(?:{DATED_AMOUNT}|[（(]\d+(?:\.\d+)?[）)]|{EMPTY})(?:[%％])?"
-    cells = r"\s+".join(rf"({part})" for part in (amt, amt, pct) * (2 if q == 3 else 1))
+    pct = rf"(?:{PERIOD_AMOUNT}|[（(]\d+(?:\.\d+)?[）)]|{EMPTY})(?:[%％])?"
+    cells = r"\s+".join(rf"({part})" for part in (CELL, CELL, pct) * (2 if q == 3 else 1))
     for key, label in KEY_ROWS.items():
         names = (label, "归属于母公司股东的净利润") if key == "profit" else (label,)
         label_expr = "|".join(r"\s*".join(map(re.escape, name)) for name in names)
-        for row in re.finditer(rf"(?m)^[ \t]*(?:{label_expr})\s*[（(]人民币(百万元|亿元|万元|元)[）)]\s+{cells}[ \t\r]*$", block):
+        for row in re.finditer(rf"(?m)^[ \t]*(?:{label_expr})\s*[（(]人民币({UNIT_NAME})[）)]\s+{cells}[ \t\r]*$", block):
             src = source(report, e, row[0])
-            factor = DATED_UNITS[row[1]]
+            factor = PERIOD_UNITS[row[1]]
             vals = [dec(cell) for cell in row.groups()[1:]]
             for offset, target in ((0, direct), (3, cumulative)) if q == 3 else ((0, cumulative),):
                 value, prior, yoy = vals[offset:offset+3]
@@ -211,12 +212,16 @@ def dated_key_data(report, e, text, positions, start, period, direct, cumulative
                         yoy_na=row.groups()[offset+3] == '不适用')
 
 
-def statement_pairs(report, pages, period):
+def statement_pairs(report, pages, period, *, cash_review=False):
     """Only read explicit two-column consolidated statements, including adjacent continuations."""
     tables = []
-    fields = {"利润表": {"revenue": KEY_ROWS["revenue"], "cost": LABELS["cost"]},
+    fields = {"利润表": {"revenue": KEY_ROWS["revenue"], "cost": LABELS["cost"], "profit": "归属于母公司股东的净利润"},
               "现金流量表": {"cashflow": KEY_ROWS["cashflow"], "capex": CAPEX_LABEL},
               "资产负债表": BALANCE_LABELS}
+    if cash_review:
+        fields = {'现金流量表': {**fields['现金流量表'], 'collections': '销售商品、提供劳务收到的现金',
+                              'purchases': '购买商品、接受劳务支付的现金', 'inflow': '经营活动现金流入小计',
+                              'outflow': '经营活动现金流出小计', 'rebate': '收到的税费返还'}}
     context = None
     for e in pages:
         raw = e["text"]
@@ -239,6 +244,8 @@ def statement_pairs(report, pages, period):
             context["page"] = e["page"]
             t, _ = compact_with_positions(part)
             if FOREIGN.search(t[:400]):
+                if cash_review:
+                    context['invalid'] = True
                 context = None
                 continue
             kind = context["kind"]
@@ -250,7 +257,10 @@ def statement_pairs(report, pages, period):
                 day = 30 if month in (6, 9) else 31
                 y = period['year']
                 snap = rf"{y}年0?{month}月{day}日"
-                if kind == "资产负债表":
+                if cash_review and period['quarter'] == 4:
+                    cols = re.search(rf'项目(?:附注)?{y}年度{y-1}年度', head)
+                    date_ok = not context['marker']
+                elif kind == "资产负债表":
                     cols = re.search(rf"项目(?:期末余额期初余额|期末余额上年年末余额|{snap}{y-1}年12月31日)", head)
                     date_ok = re.search(snap, head)
                 else:
@@ -262,13 +272,26 @@ def statement_pairs(report, pages, period):
                     date_ok = context["marker"] or period["half_year"] or period["quarter"] == 1 or re.search(rf"{y}年{span}|{year_cols}", head)
                 if not (unit and cols and date_ok) or re.search(r"调整前|调整后|重述", head[:cols.end()]):
                     continue
-                context["unit"] = UNITS[unit[1]]
+                context["unit"] = PERIOD_UNITS[unit[1]]
+            if cash_review:
+                new_unit = REPORT_UNIT.search(t[:400])
+                if re.search(r'调整前|调整后|重述', t[:300]) or (new_unit and PERIOD_UNITS[new_unit[1]] != context['unit']):
+                    context['invalid'] = True
+                if '三、筹资活动产生的现金流量' in part:
+                    part = part.split('三、筹资活动产生的现金流量', 1)[0]
+                    context['complete'] = True
             for key, label in fields[kind].items():
                 words = r"\s*".join(map(re.escape, label))
-                for row in re.finditer(rf"(?m)^[ \t]*(?:(?:其中|减)[:：][ \t]*)?{words}[ \t]+({AMOUNT})[ \t]+({AMOUNT})[ \t\r]*$", part):
+                if key == 'profit':
+                    prefix = r'(?:1[.．、]\s*)?'
+                    loss = r'(?:\s*[（(]净亏损以[“"「]?[-−－][”"」]?号填列[）)])?'
+                    words = prefix + words + loss
+                for row in re.finditer(rf"(?m)^[ \t]*(?:(?:其中|减)[:：][ \t]*)?{words}[ \t]+({PERIOD_AMOUNT})[ \t]+({PERIOD_AMOUNT})[ \t\r]*$", part):
                     c, p = (dec(row[n]) * context["unit"] for n in (1, 2))
                     collect(context["rows"], key, c, source(report, e, row[0]), previous=p)
-    return [(table["kind"], unique(table["rows"])) for table in tables]
+            if context.get('complete'):
+                context = None
+    return [(table["kind"], unique(table["rows"])) for table in tables if not table.get('invalid')]
 
 
 def amount_ties(item, anchor):
@@ -276,10 +299,18 @@ def amount_ties(item, anchor):
         anchor["previous"] is None or item["previous"] == anchor["previous"])
 
 
+def matches_disclosed_change(value, previous, yoy):
+    if yoy is None:
+        return True
+    base = dec(previous)
+    return bool(base) and abs((dec(value) - base) / abs(base) * 100 - dec(yoy)) <= Decimal('0.05')
+
+
 def balance_anchor(report, pages, key="assets"):
     candidates = {}
     unit = None
-    label = "总资产" if key == "assets" else r"归属于(?:上市公司|母公司)股东\s*的(?:所有者权益|净资产)"
+    names = ['总资产'] if key == 'assets' else [f'归属于{company}股东的{field}' for company in ('上市公司', '母公司') for field in ('所有者权益', '净资产')]
+    label = '(?:' + '|'.join(r'\s*'.join(name) for name in names) + ')'
     for e in pages[:24]:
         raw = e["text"]
         t, pos = compact_with_positions(raw)
@@ -289,10 +320,10 @@ def balance_anchor(report, pages, key="assets"):
         if not head or FOREIGN.search(t[:head.start()]):
             continue
         start = pos[head.end()-1] + 1
-        pct = rf"(?:{AMOUNT}(?:\s*[%％])?|{EMPTY})" if unit and re.search(r"[（(][%％][）)]", head[0]) else PCT
-        row = re.search(rf"(?m)^[ \t]*{label}(?:[（(](元|万元|亿元)[）)])?\s+({AMOUNT})\s+({AMOUNT})\s+{pct}[ \t\r]*$", raw[start:start + 400])
+        pct = HEADER_PCT if unit and re.search(r"[（(][%％][）)]", head[0]) else PCT
+        row = re.search(rf"(?m)^[ \t]*{label}(?:[（(](?:人民币)?({UNIT_NAME})[）)])?\s+({PERIOD_AMOUNT})\s+({PERIOD_AMOUNT})\s+{pct}[ \t\r]*$", raw[start:start + 400])
         if row and (row[1] or unit):
-            factor = UNITS[row[1] or unit]
+            factor = PERIOD_UNITS[row[1] or unit]
             collect(candidates, key, dec(row[2]) * factor, source(report, e, row[0]), previous=dec(row[3]) * factor)
     return unique(candidates).get(key)
 
@@ -316,7 +347,12 @@ def extract(report):
         for k, v in items.items():
             (balance if kind == "资产负债表" else fund).setdefault(k, []).append(v)
     for key, value in unique(fund).items():
-        if key not in ("revenue", "cashflow") and (key != "capex" or min(dec(value["value"]), dec(value["previous"])) >= 0):
+        if key == 'profit':
+            anchor = cumulative.get(key)
+            if (not amount_ties(value, anchor) or anchor.get('yoy_na') or
+                    not matches_disclosed_change(value['value'], value['previous'], anchor['yoy'])):
+                continue
+        if key not in ("revenue", "cashflow", "profit") and (key != "capex" or min(dec(value["value"]), dec(value["previous"])) >= 0):
             cumulative[key] = value
         elif key in cumulative and cumulative[key]["previous"] is None:
             cumulative[key] = cumulative[key] | {"previous": value["previous"], "sources": cumulative[key]["sources"] + value["sources"]}
@@ -353,7 +389,7 @@ def extract(report):
                      "direct": direct, "cumulative": cumulative, "balance": snapshot}
 
 
-def product_signals(report, revenue=None, include_gains=False, limit=3):
+def product_signals(report, revenue=None, include_gains=False, limit=3, *, industries=False):
     rows = []
     active, unit, heading = None, None, None
     pages = text_evidence(report)
@@ -378,9 +414,9 @@ def product_signals(report, revenue=None, include_gains=False, limit=3):
                 if block.startswith("分") and block in ("分产品", "分产品或服务", "分产品与服务", "分行业", "分地区", "分销售模式", "分服务"):
                     heading = block
                     continue
-                if not heading or not heading.startswith("分产品") or not unit:
+                if not heading or not unit or not (heading == '分行业' if industries else heading.startswith('分产品')):
                     continue
-                # Some PDFs split a decimal or product name across extracted lines.
+                # 产品名和小数都可能在 PDF 换行处断开。
                 amount_cell = AMOUNT.replace(r"\.\d{2}", r"\.\s*\d\s*\d")
                 name_cell = r"[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9（）()·/、 \t]{0,32}(?:\n[ \t]*[\u4e00-\u9fff（）()A-Za-z]{1,16}){0,2}?"
                 for row in re.finditer(rf"(?m)^[ \t]*({name_cell})\s+({amount_cell})\s+({amount_cell})\s+({PCT})\s+({PCT})\s+({PCT})\s+({PCT})[ \t\r]*$", block):
@@ -392,7 +428,7 @@ def product_signals(report, revenue=None, include_gains=False, limit=3):
                         continue
                     rows.append(dict(source(report, e, row[0]), name=name, revenue=fmt(rev * UNITS[unit]), cost=fmt(cost * UNITS[unit]),
                                      margin=fmt(margin), delta=fmt(change), growth=fmt(growth), cost_growth=fmt(cost_growth)))
-        active = e["page"] if blocks and unit else None  # one adjacent-page continuation only
+        active = e["page"] if blocks and unit else None  # 只续到紧邻的下一页，避免串到别的表。
     by_name = {}
     for row in rows:
         by_name.setdefault(row["name"], []).append(row)
@@ -424,7 +460,7 @@ def product_contributions(products, revenue, cost):
         if r['delta'] is None or abs((s-c)/s*100 - (dec(r['margin']) - dec(r['delta']))) > Decimal('0.06'):
             return []
         priors.append((s, c))
-    # Prior amounts are reconstructed from rounded disclosure percentages.
+    # 披露的百分比经过四舍五入，反推上期金额会有误差。
     if abs(sum(s for s, _ in priors) - prev_sales) > prev_sales * Decimal('0.0005') or (
             abs(sum(c for _, c in priors) - prev_spend) > abs(prev_spend) * Decimal('0.0005')):
         return []
@@ -495,7 +531,7 @@ def reading_cards(rows, cumulative, products, risky, quarter):
               ('margin', '毛利率与净利率', ('gross_margin', 'net_margin')),
               ('cash', '利润兑现与现金投入', ('cashflow', 'capex', 'free_cashflow'))]
     single, totals = ({r['key']: r for r in table} for table in (rows, cumulative))
-    # Analyze each scope separately; a single-quarter card must not explain a cumulative change.
+    # 单季变化未必能解释年初以来的累计变化。
     single_notes = reading_notes(rows, [], products, risky, quarter)
     total_notes = reading_notes([], cumulative, products, risky, quarter)
     out = []
@@ -517,7 +553,110 @@ def reading_cards(rows, cumulative, products, risky, quarter):
     return out
 
 
-def assess(report, related):
+def annual_quarter_amounts(report, year):
+    facts = {fact['id']: fact for fact in (report.get('diagnosis') or {}).get('facts', [])
+             if fact.get('period') == f'{year}年度' and fact.get('status') == 'consistent' and fact.get('unit') in UNITS}
+    header = r'分季度主要财务指标单位[:：](?:人民币)?(亿元|万元|元)(?:项目)?第一季度第二季度第三季度第四季度'
+    cells = r'[ \t]+'.join([rf'({AMOUNT})'] * 4)
+    pages = text_evidence(report)[:24]
+    for index, page in enumerate(pages):
+        text, positions = compact_with_positions(page['text'])
+        match = re.search(header, text)
+        if not match:
+            continue
+        block = page['text'][positions[match.end() - 1] + 1:][:900]
+        for key in ('revenue', 'profit', 'deducted_profit'):
+            fact = facts.get(key)
+            if not fact or dec(fact.get('current')) is None:
+                continue
+            label = r'\s*'.join(KEY_ROWS[key])
+            matches = [(row, []) for row in re.finditer(rf'(?m)^[ \t]*{label}[ \t]+{cells}[ \t\r]*$', block)]
+            if key == 'deducted_profit' and index + 1 < len(pages):
+                following = pages[index + 1]
+                partial = re.search(rf'(?m)^[ \t]*归属于上市公司股东[ \t]+{cells}\s*\Z', block)
+                suffix = re.match(rf'\s*(?:[^\n]{{0,85}}{year}\s*年年度报告(?:全文)?\s*\n\s*[-—]?\s*{following["page"]}\s*[-—]?\s*)?'
+                                  r'的扣除非经常性损益\s*的净利润\s*(?=\n|$)', following['text'])
+                if partial and following['page'] == page['page'] + 1 and suffix:
+                    matches.append((partial, [source(report, following, suffix[0])]))
+            for row, extra in matches:
+                amounts = tuple(dec(cell) * UNITS[match[1]] for cell in row.groups())
+                if sum(amounts) == dec(fact['current']) * UNITS[fact['unit']]:
+                    yield key, amounts, [source(report, page, row[0]), *extra]
+
+
+def supplement_quarter_comparisons(current, rows, totals, annuals):
+    if not current['code'] or current['risky'] or current['quarter'] != 3:
+        return
+    year = current['year'] - 1
+    candidates = {}
+    for report in annuals:
+        profile_data = report.get('profile') or {}
+        disclosure = report.get('disclosure') or {}
+        if (report.get('synthetic') or report.get('interim') or
+                (profile_data.get('code') or {}).get('value') != current['code'] or
+                str((profile_data.get('year') or {}).get('value')) != str(year) or
+                disclosure.get('code', current['code']) != current['code'] or str(disclosure.get('year', year)) != str(year)):
+            continue
+        for key, amounts, reference in annual_quarter_amounts(report, year):
+            candidates.setdefault(key, {}).setdefault(amounts, reference)
+    for row in rows:
+        options = candidates.get(row['key'], {})
+        if len(options) != 1 or row['yoy_previous'] is not None or row['note'] or row['yoy_basis'] != 'disclosed':
+            continue
+        amounts, references = next(iter(options.items()))
+        cumulative = next((item for item in totals if item['key'] == row['key']), None)
+        if not cumulative or cumulative.get('yoy_na') or not matches_disclosed_change(row['current'], amounts[2], row['yoy']):
+            continue
+        prior_total = sum(amounts[:3])
+        if (row['key'] == 'deducted_profit' and cumulative['previous'] is None and cumulative['yoy'] is not None
+                and matches_disclosed_change(cumulative['value'], prior_total, cumulative['yoy'])):
+            cumulative.update(previous=fmt(prior_total), sources=cumulative['sources'] + references)
+        if prior_total == dec(cumulative['previous']):
+            row['yoy_previous'] = fmt(amounts[2])
+            row['yoy_previous_sources'] = references
+            row['yoy_sources'] = references
+
+
+def missing_trend_bases(view):
+    if not view.get('code') or view['risky']:
+        return []
+    missing = []
+    for group, field in (('rows', 'yoy_previous'), ('cumulative', 'previous')):
+        for row in view[group]:
+            if (row['key'] in KEY_ROWS and row.get(field) is None and row.get('sources')
+                    and row.get('yoy_basis') == 'disclosed' and dec(row.get('yoy')) is not None
+                    and not row.get('yoy_na') and not row.get('note') and not row.get('derived')):
+                missing.append((group, row))
+    return missing
+
+
+def trend_bases(view, prior, *, official=None):
+    result = {'status': 'conflict', 'rows': {}, 'cumulative': {}}
+    if (not prior or prior.get('risky') or prior.get('code') != view['code'] or prior.get('year') != view['year'] - 1
+            or prior.get('quarter') != view['quarter'] or prior.get('half_year') != view['half_year']):
+        return result
+    for row in view['cumulative']:
+        peer = prior['cumulative'].get(row['key'])
+        if peer and row.get('previous') is not None and dec(peer['value']) != dec(row['previous']):
+            return result
+    result['status'] = 'checked'
+    for group, row in missing_trend_bases(view):
+        scope = 'direct' if group == 'rows' and view['quarter'] > 1 else 'cumulative'
+        peer = prior[scope].get(row['key'])
+        if not peer or not peer.get('sources'):
+            continue
+        amount = row['current'] if group == 'rows' else row['value']
+        if not matches_disclosed_change(amount, peer['value'], row['yoy']):
+            result['status'] = 'conflict'
+            continue
+        reference = peer['sources'][0]
+        if official:
+            reference = {'url': official['url'], 'year': prior['year'], 'page': reference['page']}
+        result[group][row['key']] = {'value': peer['value'], 'source': reference}
+    return result
+
+
+def assess(report, related, *, annuals=()):
     current = report.get("interim") or extract(report)
     if not current:
         return None
@@ -565,6 +704,8 @@ def assess(report, related):
         if direct:
             if direct.get('previous') is not None and direct['previous'] != previous:
                 return direct, previous is not None
+            if key == 'profit' and previous is not None and not matches_disclosed_change(direct['value'], previous, direct.get('yoy')):
+                return direct, True
             return direct | {"previous": direct.get('previous') or previous,
                              "yoy_sources": sources if previous is not None else []}, False
         return {"value": fmt(amount), "previous": previous, "sources": sources, "derived": True}, False
@@ -610,7 +751,7 @@ def assess(report, related):
             yoy, yoy_basis = None, None
         rows.append({"key": key, "label": label, "unit": "%" if margin else "元", "current": c["value"],
                      "prior": p["value"] if p else None, "qoq": fmt(change) if not (inconsistent or prior_inconsistent) else None,
-                     "yoy": yoy, "yoy_basis": yoy_basis, "yoy_sources": c.get('yoy_sources', []) if yoy_basis == 'calculated' else [],
+                     "yoy": yoy, "yoy_basis": yoy_basis, "yoy_sources": c.get('yoy_sources', []) if yoy_basis else [],
                      "yoy_previous": c.get('previous') if not (current['risky'] or inconsistent or c.get('yoy_na')) else None,
                      "yoy_previous_sources": c.get('yoy_sources', []),
                      "derived": c.get("derived", False), "sources": c["sources"],
@@ -635,6 +776,7 @@ def assess(report, related):
             ytd.append(item | {"key": key, "label": label, "unit": "%" if key.endswith("margin") else "元",
                                "yoy": None if current['risky'] and basis == 'calculated' else yoy,
                                "yoy_basis": basis})
+    supplement_quarter_comparisons(current, rows, ytd, annuals)
     missing = sorted({n for n in (quarter - 1, quarter - 2) if n > 0 and n not in periods})
     products = product_signals(report, cumulative.get("revenue"), include_gains=True, limit=None)
     attribution = [] if current['risky'] else product_contributions(products, cumulative.get('revenue'), cumulative.get('cost'))

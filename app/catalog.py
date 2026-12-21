@@ -1,12 +1,13 @@
 """Persistent, paged index of public A-share periodic filings."""
 
+import json
 import re
 import sqlite3
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
 
 from app.company_search import company_initials, initials_query, search_text
-from app.market import ANNUAL, CHINA, DIRECTORY, QUERY, YEARS, disclosure_row, payload, plain
+from app.market import ANNUAL, CHINA, DIRECTORY, QUERY, YEARS, annual_title, disclosure_row, payload, plain
 
 KINDS = {"annual": "ndbg", "q1": "yjdbg", "h1": "bndbg", "q3": "sjdbg"}
 INTERIM_END = {"q1": "03-31", "h1": "06-30", "q3": "09-30"}
@@ -31,6 +32,22 @@ def stock_directory():
     return {r["orgId"]: {"code": r["code"], "name": plain(r.get("zwjc"))}
             for r in sorted(payload(DIRECTORY)["stockList"], key=lambda r: str(r.get("code", "")))
             if r.get("category") == "A股" and r.get("orgId") and r.get("code")}
+
+
+def issuer_name(name):
+    return re.sub(r'^(?:退市|\*?S?ST)', '', re.sub(r'\s+', '', name).replace('＊', '*'), flags=re.I)
+
+
+def matches_prefix(prefix, names):
+    name = issuer_name(prefix)
+    if not name or re.search('关于|参股|子公司|关联方|控股股东|转发|披露|提示|审议|摘要|意见', name):
+        return False
+    for candidate in names:
+        short = issuer_name(candidate)
+        if short and (name == short or (len(short) >= 2 and short in name and
+                                        re.fullmatch(r'[\w（）()]{2,45}(?:公司|集团)', name))):
+            return True
+    return False
 
 
 def scan_window(start, end, plate="", fetch=None, *, kind="annual"):
@@ -73,6 +90,11 @@ class Catalog:
                     issuer TEXT NOT NULL, year INT NOT NULL, code TEXT NOT NULL, disclosed_code TEXT NOT NULL,
                     name TEXT NOT NULL, board TEXT NOT NULL, date TEXT NOT NULL, document_id TEXT NOT NULL,
                     title TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY (issuer, year));
+                CREATE TABLE IF NOT EXISTS annual_versions (
+                    issuer TEXT NOT NULL, year INT NOT NULL, code TEXT NOT NULL, disclosed_code TEXT NOT NULL,
+                    name TEXT NOT NULL, board TEXT NOT NULL, date TEXT NOT NULL, document_id TEXT NOT NULL,
+                    title TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY (issuer, year, document_id));
+                CREATE INDEX IF NOT EXISTS annual_versions_asof ON annual_versions(issuer,date,year);
                 CREATE INDEX IF NOT EXISTS annual_recent ON annual(year, date DESC, document_id DESC);
                 CREATE TABLE IF NOT EXISTS interim_disclosures (
                     issuer TEXT NOT NULL, year INT NOT NULL, code TEXT NOT NULL, disclosed_code TEXT NOT NULL,
@@ -81,10 +103,15 @@ class Catalog:
                 CREATE INDEX IF NOT EXISTS interim_document ON interim_disclosures(document_id);
                 CREATE INDEX IF NOT EXISTS interim_search ON interim_disclosures(kind, year, date DESC);
                 CREATE INDEX IF NOT EXISTS interim_company ON interim_disclosures(code, year);
+                CREATE TABLE IF NOT EXISTS interim_trend_bases (
+                    document_id TEXT PRIMARY KEY, parser TEXT NOT NULL, amounts TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS chain_snapshots (
+                    document_id TEXT PRIMARY KEY, parser TEXT NOT NULL, metrics TEXT NOT NULL);
                 CREATE VIEW IF NOT EXISTS periodic_disclosures AS
                     SELECT annual.*, 'annual' AS kind FROM annual UNION ALL SELECT * FROM interim_disclosures;
                 CREATE TABLE IF NOT EXISTS windows (name TEXT PRIMARY KEY, finished TEXT NOT NULL);
             """)
+            db.execute('INSERT OR IGNORE INTO annual_versions SELECT * FROM annual')
 
     @contextmanager
     def connection(self):
@@ -101,12 +128,21 @@ class Catalog:
     def save(self, window, rows, directory, *, kind="annual"):
         result = []
         today = datetime.now(CHINA).date().isoformat()
+        aliases = {}
+        if kind != 'annual':
+            with self.connection() as db:
+                for prior in db.execute('SELECT issuer,code,title FROM annual'):
+                    title = re.sub(r'\s+', '', prior['title'])
+                    if match := ANNUAL.search(title):
+                        prefix = title[:match.start()].rstrip('：:').removeprefix(prior['code']).lstrip('：:')
+                        if prefix:
+                            aliases.setdefault((prior['issuer'], prior['code']), set()).add(prefix)
         for raw in rows:
             row = disclosure_row(raw)
             if not row:
                 continue
             title = re.sub(r"\s+", "", row["title"])
-            match = ANNUAL.search(row["title"]) if kind == "annual" else INTERIM_TITLE.search(title)
+            match = annual_title(row['title'], plain(raw.get('secName'))) if kind == 'annual' else INTERIM_TITLE.search(title)
             if not match:
                 continue
             year = int(match[1])
@@ -116,13 +152,14 @@ class Catalog:
                     continue
             issuer, code = raw.get("orgId"), row["disclosed_code"]
             stock = directory.get(issuer, {})
+            if not isinstance(issuer, str) or not issuer:
+                continue
             if kind != "annual" and match.start():
                 prefix = title[:match.start()].rstrip("：:")
-                names = {re.sub(r"\s+", "", name).lstrip("*＊") for name in (plain(raw.get("secName")), stock.get("name") or "") if name}
-                name = prefix.lstrip("*＊")
-                if not any(name == n or (name.startswith(n) and re.fullmatch(r"[\w（）()]{0,32}(?:有限公司|集团)", name[len(n):])) for n in names):
+                names = [plain(raw.get('secName')), stock.get('name') or '']
+                if not matches_prefix(prefix.removeprefix(code).lstrip('：:'), names + list(aliases.get((issuer, code), ()))):
                     continue
-            if not isinstance(issuer, str) or not issuer or year < min(YEARS) or not code.startswith(("00", "30", "60", "68", "43", "83", "87", "88", "92")):
+            if year < min(YEARS) or not code.startswith(("00", "30", "60", "68", "43", "83", "87", "88", "92")):
                 continue
             after = f"{year}-{INTERIM_END.get(kind, '12-31')}"
             if (kind == "annual" and year not in YEARS) or row["date"] <= after or row["date"] > today:
@@ -137,14 +174,20 @@ class Catalog:
         fields = "issuer,year" if kind == "annual" else "issuer,year,kind"
         if kind != "annual":
             result = [r + (kind,) for r in result]
-            window = f"{kind}:{window}"
+            if window is not None:
+                window = f"{kind}:{window}"
         placeholders = ",".join("?" for _ in range(10 + (kind != "annual")))
         with self.connection() as db:
+            if kind == 'annual':
+                db.execute('INSERT OR IGNORE INTO annual_versions SELECT * FROM annual')
             db.executemany(f"""INSERT INTO {table} VALUES ({placeholders}) ON CONFLICT({fields}) DO UPDATE SET
                 code=excluded.code, disclosed_code=excluded.disclosed_code, name=excluded.name, board=excluded.board,
                 date=excluded.date, document_id=excluded.document_id, title=excluded.title, url=excluded.url
                 WHERE (excluded.date, CAST(excluded.document_id AS INTEGER)) >= ({table}.date, CAST({table}.document_id AS INTEGER))""", result)
-            db.execute("INSERT OR REPLACE INTO windows VALUES (?,?)", (window, datetime.now(CHINA).isoformat(timespec="seconds")))
+            if kind == 'annual':
+                db.executemany('INSERT OR IGNORE INTO annual_versions VALUES (?,?,?,?,?,?,?,?,?,?)', result)
+            if window is not None:
+                db.execute("INSERT OR REPLACE INTO windows VALUES (?,?)", (window, datetime.now(CHINA).isoformat(timespec="seconds")))
         return len(result)
 
     def list(self, q, year, board, page, size, *, kind="annual"):
@@ -189,6 +232,32 @@ class Catalog:
         with self.connection() as db:
             rows = db.execute("SELECT *, document_id AS id FROM interim_disclosures WHERE code=? AND year=? ORDER BY kind", (code, year))
             return [dict(r) for r in rows]
+
+    def cached_trend_period(self, document_id, parser):
+        with self.connection() as db:
+            row = db.execute('SELECT amounts FROM interim_trend_bases WHERE document_id=? AND parser=?',
+                             (document_id, parser)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def cache_trend_period(self, document_id, parser, period):
+        data = {field: period[field] for field in ('code', 'year', 'quarter', 'half_year', 'risky')}
+        for scope in ('direct', 'cumulative'):
+            data[scope] = {key: {'value': item['value'], 'sources': [{'page': item['sources'][0]['page']}]}
+                           for key, item in period[scope].items() if item.get('sources')}
+        with self.connection() as db:
+            db.execute('INSERT OR REPLACE INTO interim_trend_bases(document_id,parser,amounts) VALUES(?,?,?)',
+                       (document_id, parser, json.dumps(data)))
+
+    def chain_snapshot(self, document_id, parser):
+        with self.connection() as db:
+            row = db.execute('SELECT metrics FROM chain_snapshots WHERE document_id=? AND parser=?',
+                             (document_id, parser)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def save_chain_snapshot(self, document_id, parser, metrics):
+        with self.connection() as db:
+            db.execute('INSERT OR REPLACE INTO chain_snapshots VALUES(?,?,?)',
+                       (document_id, parser, json.dumps(metrics, allow_nan=False)))
 
     def company_filings(self, code, since):
         with self.connection() as db:

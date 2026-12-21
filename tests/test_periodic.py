@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.periodic import extract, assess, product_signals
+from app.periodic import assess, extract, headline, product_signals
 
 
 def report(kind, table, rid='r1', code='002685'):
@@ -24,7 +24,112 @@ H1 = ('本报告期 上年同期 本报告期比上年同期增减\n营业收入
 Q1 = H1.replace('210.00', '110.00').replace('32.00', '12.00').replace('-5.00', '-12.00')
 
 
+def third_quarter_with_statement():
+    table = Q3.replace('40.00 10.00%', '40.00 25.00%')
+    current = report('第三季度报告', table + '\n基本每股收益\n2、合并年初到报告期末利润表\n单位：元\n'
+                     '项目 本期发生额 上期发生额\n其中：营业收入 290.00 252.17')
+    current['evidence'].append({'id': 'p3', 'page': 3, 'text': '（二）按所有权归属分类\n'
+                                '1.归属于母公司股东的净利润\n（净亏损以“－”号填列） 40.00 32.00\n2.少数股东损益 3.00 2.00'})
+    return current
+
+
 class PeriodicTest(unittest.TestCase):
+    def test_trends_do_not_infer_missing_amounts_or_mix_periods(self):
+        from app.periodic import missing_trend_bases, trend_bases
+        current = report('第三季度报告', Q3.replace('80.00 -10.00%', '80.00 -20.00%').replace('290.00 15.00%', '290.00 45.00%'))
+        view = assess(current, [])
+        prior = extract(report('第三季度报告', Q3.replace('80.00 -10.00%', '100.00 不适用').replace('290.00 15.00%', '200.00 不适用'), 'prior'))
+        prior['year'] -= 1
+        result = trend_bases(view, prior)
+        self.assertEqual(result['rows']['revenue']['value'], '100.00')
+        self.assertEqual(result['cumulative']['revenue']['value'], '200.00')
+        self.assertNotIn('profit', result['rows'])
+        self.assertIsNone(view['cumulative'][0]['previous'])
+        for change in ({'year': 2024}, {'quarter': 1}, {'code': '000001'}, {'risky': True}, {'half_year': True}):
+            with self.subTest(change=change):
+                self.assertEqual(trend_bases(view, prior | change)['cumulative'], {})
+        self.assertFalse(missing_trend_bases(view | {'risky': True}))
+        view['cumulative'][0]['previous'] = '199.00'
+        self.assertEqual(trend_bases(view, prior)['rows'], {})
+        view['cumulative'][0].update(previous=None, yoy_na=True)
+        self.assertNotIn('revenue', trend_bases(view, prior)['cumulative'])
+
+    def test_deducted_profit_uses_verified_quarters_including_split_label(self):
+        current = report('第三季度报告', Q3 + '\n归属于上市公司股东的扣除非经常性损益的净利润（元） 12.00 20.00% 40.00 25.00%')
+        annual = {'id': 'annual', 'profile': {'code': {'value': '002685'}, 'year': {'value': '2025'}},
+                  'diagnosis': {'facts': [{'id': 'deducted_profit', 'current': '50.00', 'period': '2025年度', 'unit': '元', 'status': 'consistent'}]},
+                  'evidence': [{'id': 'p8', 'page': 8, 'text': '分季度主要财务指标\n单位：元\n项目 第一季度 第二季度 第三季度 第四季度\n'
+                                '归属于上市公司股东 9.00 13.00 10.00 18.00'},
+                               {'id': 'p9', 'page': 9, 'text': '测试股份有限公司 2025 年年度报告全文\n- 9 -\n的扣除非经常性损益\n的净利润\n经营活动产生的现金'}]}
+
+        def amounts():
+            view = assess(current, [], annuals=[annual])
+            return [next(row for row in view[section] if row['key'] == 'deducted_profit') for section in ('rows', 'cumulative')]
+
+        single, total = amounts()
+        self.assertEqual((single['yoy_previous'], total['previous']), ('10.00', '32.00'))
+        self.assertEqual([ref['page'] for ref in total['sources']], [2, 8, 9])
+        current['evidence'][1]['text'] = current['evidence'][1]['text'].replace('12.00 20.00%', '12.00 30.00%')
+        self.assertIsNone(amounts()[0]['yoy_previous'])
+        self.assertIsNone(amounts()[1]['previous'])
+        current['evidence'][1]['text'] = current['evidence'][1]['text'].replace('12.00 30.00%', '12.00 20.00%')
+        annual['evidence'][1]['page'] = 10
+        self.assertIsNone(amounts()[1]['previous'])
+        annual['evidence'][0]['text'] = annual['evidence'][0]['text'].replace('股东 ', '股东的扣除非经常性损益的净利润 ')
+        self.assertEqual(amounts()[1]['previous'], '32.00')
+        annual['diagnosis']['facts'][0]['current'] = '51.00'
+        self.assertIsNone(amounts()[1]['previous'])
+
+    def test_consolidated_profit_comparison_keeps_both_pages_and_separate_periods(self):
+        current = third_quarter_with_statement()
+        view = assess(current, [])
+        profit = next(row for row in view['cumulative'] if row['key'] == 'profit')
+        self.assertEqual((profit['value'], profit['previous'], profit['yoy']), ('40.00', '32.00', '25.00'))
+        self.assertEqual([ref['page'] for ref in profit['sources']], [2, 3])
+        self.assertIsNone(next(row for row in view['rows'] if row['key'] == 'profit')['yoy_previous'])
+        half = report('半年度报告', H1.replace('30.00 6.67%', '22.00 45.45%'), 'half')
+        single = next(row for row in assess(current, [half])['rows'] if row['key'] == 'profit')
+        self.assertEqual((single['current'], single['yoy_previous']), ('8.00', '10.00'))
+        self.assertEqual([ref['report_id'] for ref in single['yoy_previous_sources']], ['r1', 'r1', 'half'])
+        conflict = assess(current, [report('半年度报告', H1, 'half')])
+        self.assertIsNone(next(row for row in conflict['rows'] if row['key'] == 'profit')['yoy_previous'])
+
+    def test_no_profit_backfill_from_wrong_or_conflicting_statement(self):
+        for before, after in [('合并年初到报告期末', '母公司年初到报告期末'), ('合并年初到报告期末', '合并本报告期'),
+                              ('290.00 252.17', '291.00 252.17'), ('40.00 32.00', '41.00 32.00'),
+                              ('40.00 32.00', '40.00 31.00'), ('40.00 25.00%', '40.00 不适用'),
+                              ('归属于母公司股东的净利润', '净利润'), ('40.00 32.00', '40.00 32.00\n归属于母公司股东的净利润 40.00 33.00')]:
+            with self.subTest(after=after):
+                current = third_quarter_with_statement()
+                for page in current['evidence']:
+                    page['text'] = page['text'].replace(before, after)
+                profit = extract(current)['cumulative']['profit']
+                self.assertEqual(profit['value'], '40.00')
+                self.assertIsNone(profit['previous'])
+
+    def test_single_quarter_from_reconciled_prior_annual_only(self):
+        current = third_quarter_with_statement()
+        annual = {'id': 'prior', 'profile': {'code': {'value': '002685'}, 'year': {'value': '2025'}},
+                  'diagnosis': {'facts': [{'id': 'profit', 'current': '50.00', 'period': '2025年度', 'unit': '元', 'status': 'consistent'}]},
+                  'evidence': [{'id': 'p8', 'page': 8, 'text': '六、分季度主要财务指标\n单位：元\n项 目 第一季度 第二季度 第三季度 第四季度\n'
+                                '归属于上市公司股东\n的净利润 9.00 13.00 10.00 18.00'}]}
+
+        def comparison(*reports):
+            view = assess(current, [], annuals=reports)
+            return next(row for row in view['rows'] if row['key'] == 'profit')
+
+        profit = comparison(annual, annual | {'id': 'copy'})
+        self.assertEqual(profit['yoy_previous'], '10.00')
+        self.assertEqual(profit['yoy_previous_sources'][0]['page'], 8)
+        for changes in [{'synthetic': True}, {'profile': {'code': {'value': '000001'}, 'year': {'value': '2025'}}},
+                        {'profile': {'code': {'value': '002685'}, 'year': {'value': '2024'}}}, {'diagnosis': None}]:
+            self.assertIsNone(comparison(annual | changes)['yoy_previous'])
+        changed = annual['evidence'][0]
+        for values in ('9.00 13.00 10.00 17.00', '9.00 12.00 10.00 19.00', '9.00 12.00 11.00 18.00'):
+            other = annual | {'evidence': [changed | {'text': changed['text'].replace('9.00 13.00 10.00 18.00', values)}]}
+            self.assertIsNone(comparison(other)['yoy_previous'])
+        self.assertIsNone(comparison(annual, other)['yoy_previous'])
+
     def test_explicit_not_applicable_is_not_backfilled(self):
         table = H1.replace('16.67%', '不适用', 1)
         doc = report('半年度报告', table)
@@ -94,6 +199,45 @@ class PeriodicTest(unittest.TestCase):
         self.assertEqual((item['direct']['revenue']['value'], item['direct']['revenue']['yoy']), ('150000000.00', '-25.00'))
         self.assertEqual(item['cumulative']['profit']['previous'], '8000000.00')
         self.assertNotIn('cashflow', item['direct'])
+
+    def test_thousand_yuan_integer_amounts_and_header_percentages(self):
+        data = report('第三季度报告', '单位：千元 币种：人民币\n项目 本报告期 本报告期比上年同期增减变动幅度(%) '
+                      '年初至报告期末 年初至报告期末比上年同期增减变动幅度(%)\n'
+                      '营业收入 1,205 20.5 3,300 10\n归属于上市公司股东的净\n利润 125 25 225 12.5\n'
+                      '归属于上市公司股东的扣\n除非经常性损益的净利润 110 10 210 5\n'
+                      '经营活动产生的现金流量\n净额 不适用 不适用 240 20.0\n基本每股收益')
+        data['evidence'].append({'id': 'p3', 'page': 3, 'text': '本报告期末 上年度末 本报告期末比上年度末增减变动幅度(%)\n'
+                                 '总资产 6,600 6,000 10\n归属于上市公司股东的所\n有者权益 3,300 3,000 10\n'
+                                 '合并资产负债表\n单位：千元 币种：人民币 审计类型：未经审计\n项目 2026年9月30日 2025年12月31日\n'
+                                 '存货 800 600\n资产总计 6,600 6,000\n负债合计 3,300 3,000\n'
+                                 '合并利润表\n单位：千元 币种：人民币\n项目 2026年前三季度（1-9月） 2025年前三季度（1-9月）\n'
+                                 '其中：营业收入 3,300 3,000\n其中：营业成本 2,000 1,800\n'
+                                 '1.归属于母公司股东的净利润\n（净亏损以“-”号填列） 225 200\n'
+                                 '合并现金流量表\n单位：千元 币种：人民币\n项目 2026年1—9月 2025年1—9月\n'
+                                 '经营活动产生的现金流量净额 240 200\n购建固定资产、无形资产和其他长期资产支付的现金 50 40'})
+        period = extract(data)
+        self.assertEqual(headline(period), {'basis': '单季', 'revenue': '1205000.00', 'revenue_yoy': '20.50', 'profit_yoy': '25.00'})
+        self.assertNotIn('cashflow', period['direct'])
+        self.assertEqual(period['direct']['deducted_profit']['value'], '110000.00')
+        total = period['cumulative']
+        self.assertEqual(total['revenue']['previous'], '3000000.00')
+        self.assertEqual(total['profit']['previous'], '200000.00')
+        self.assertEqual([src['page'] for src in total['profit']['sources']], [2, 3])
+        self.assertEqual(total['cashflow']['value'], '240000.00')
+        self.assertEqual(total['capex']['value'], '50000.00')
+        self.assertEqual(period['balance']['inventory']['previous'], '600000.00')
+        self.assertEqual(period['balance']['equity']['value'], '3300000.00')
+
+    def test_compact_amounts_require_valid_unit_currency_and_grouping(self):
+        table = '单位：千元 币种：人民币\n项目 本报告期 上年同期 本报告期比上年同期增减(%)\n营业收入 1,200 1,000 20.0'
+        for bad in (table.replace('人民币', '美元'), table.replace('千元', '千美元'), table.replace('1,200', '1,20'),
+                    table.replace('1,200', '1.200'), table.replace('1,200', '1,200 10'), table.replace('(%)', '')):
+            with self.subTest(table=bad):
+                self.assertNotIn('revenue', extract(report('第一季度报告', bad))['cumulative'])
+        first = extract(report('第一季度报告', table))
+        self.assertEqual(headline(first)['revenue'], '1200000.00')
+        half = extract(report('半年度报告', table.replace('千元', '百万元')))
+        self.assertEqual(headline(half)['revenue'], '1200000000.00')
 
     def test_shanghai_table_unit_header_and_continuation(self):
         r = report('第三季度报告', '')

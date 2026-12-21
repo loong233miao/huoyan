@@ -133,12 +133,12 @@ class SharingTest(unittest.TestCase):
             self.assertEqual(teammate.get('/api/reports').json(), [])
             self.assertNotEqual(teammate.cookies, self.client.cookies)
             other = teammate.post('/api/reports/demo').json()['id']
-            for suffix in ('', '/source', '/export?format=json', '/pages/1.png', '/evidence/e1', '/company-brief', '/changes', '/review', '/analysis', '/interim-analysis'):
+            for suffix in ('', '/source', '/export?format=json', '/pages/1.png', '/evidence/e1', '/company-brief', '/changes', '/review', '/analysis', '/interim-analysis', '/question', f'/question/jobs/{"0" * 32}'):
                 with self.subTest(suffix=suffix):
                     self.assertEqual(teammate.get(root + suffix).status_code, 404)
             for method, suffix, body in [('DELETE', '', None), ('PUT', '/inputs', {'metrics': [], 'claims': []}),
                                          ('POST', '/automatic', None), ('POST', '/analyze', None),
-                                         ('POST', '/claim', {'text': '财报分析'}), ('POST', '/ask', {'text': '财报分析'}),
+                                         ('POST', '/claim', {'text': '财报分析'}),
                                          ('POST', '/question', {'text': '财报分析', 'consent': True}),
                                          *[('POST', p, {'consent': True}) for p in ('/review', '/analysis', '/interim-analysis')]]:
                 with self.subTest(method=method, suffix=suffix):

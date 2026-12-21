@@ -68,6 +68,14 @@ SH_ROWS = """营业收入 12,000.00 10,000.00 20.00 9,000.00
 
 
 class ShanghaiTableTest(unittest.TestCase):
+    def test_extra_header_label_keeps_adjusted_column_and_currency_guard(self):
+        header = SH_HEADER.replace('人民币', '人民币\n主要财务指标')
+        text = header + '调整后 调整前 调整后 调整前\n营业收入 90.00 100.00 80.00 -10.00 85.00 81.00\n'
+        item = analyze_automatically(report(text))['items'][0]
+        self.assertEqual((item['previous'], item['baseline'], item['status']), ('100.00', '调整后', 'consistent'))
+        for replacement in ('美元', '人民币其他说明'):
+            self.assertEqual(analyze_automatically(report(text.replace('人民币', replacement)))['extracted_count'], 0)
+
     def test_table_wide_unit_percent_column_and_not_applicable(self):
         a = analyze_automatically(report(SH_HEADER + SH_ROWS))
         self.assertEqual(a['extracted_count'], 3)

@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 from urllib.parse import urlsplit
 
 import httpx
@@ -117,6 +118,9 @@ async def handler(payload: dict):
     facts, verification = payload.get('facts'), payload.get('verification')
     instructions, max_tokens = payload.get('instructions'), payload.get('max_tokens')
     question = phase == 'question'
+    question_id = payload.get('question_id')
+    if question and question_id is not None and (not isinstance(question_id, str) or not re.fullmatch(r'[a-f0-9]{16}', question_id)):
+        return JSONResponse({'error': 'invalid_question_id'}, status_code=422)
     if (phase not in ('analyze', 'question') or not isinstance(facts, dict)
             or (not question and not isinstance(verification, dict))
             or (question and (verification is not None or not isinstance(facts.get('question'), str)
@@ -134,8 +138,8 @@ async def handler(payload: dict):
         log.warning('Filing workflow: %s failure (%s)', phase, type(error).__name__)
         return JSONResponse({'error': 'model_unavailable'}, status_code=502)
     if question:
-        log.info('Filing workflow: question returned (%s)', kind)
-        return result
+        log.info('Filing workflow: question returned (%s) question_id=%s', kind, question_id or '-')
+        return result | {'question_id': question_id} if question_id else result
     log.info('Filing workflow: analysis returned (%s); verification=%s', kind,
              verification.get('status') if verification.get('status') in
              ('checked', 'unavailable', 'not_found', 'no_comparison', 'unverified') else 'unknown')

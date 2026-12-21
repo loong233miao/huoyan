@@ -5,16 +5,17 @@ import logging
 import os
 import re
 import sqlite3
+import urllib.error
 from collections import deque
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
-from threading import BoundedSemaphore, Lock
+from threading import BoundedSemaphore, Lock, Thread
 from time import monotonic
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from httpx import HTTPError
@@ -37,25 +38,36 @@ from app.bridge import build_bridge, summary as bridge_summary, VERSION as BRIDG
 from app.changes import changes as change_ledger, find_prior
 from app.claims import check_claim
 from app.narrative import narrative
-from app.ask import ask as ask_question, is_question
 from app.llm import LLM
 from app.agentarts import AgentArts
 from app.review import local_review, ReviewService, ReviewLimit
 from app.analyst import AnalystService, AnalystLimit, analysis_for
 from app.interim_ai import reading_key, run_interim_model
-from app.investment_context import later_focus, recent_disclosures
+from app.investment_context import case_from_reading, later_focus, recent_disclosures
 from app.interim_claims import check_interim_claim
 from app.interim_diagnosis import interim_diagnosis
 from app.reading_summary import reading_summary
-from app.market import CHINA as market_timezone, Market, MarketUnavailable, YEARS, download_annual, report_signals
-from app.catalog import Catalog
+from app.cycle_reading import cycle_reading, evidence_ledger
+from app import industry_chain
+from app.market import CHINA as market_timezone, Market, MarketUnavailable, YEARS, belongs, disclosure_row, download_annual, report_signals
+from app.catalog import Catalog, KINDS
+from app import market_facts, market_screen
 from app.company_search import company_initials
-from app.listing_sources import ListingScreen
+from app.listing_sources import ListingScreen, closing_value, quote_day
 from app.public_company import lookup_public_profile
-from app.report_question import answer_report
+from app.product_review import product_review
+from app.industry_evidence import capacity_trend
+from app.operations import operations_review
+from app.business_evidence import forensic_review
+from app.annual_evidence import annual_evidence
+from app.long_review import long_review
+from app.report_question import answer_report, retrieve_question
+from app.question_research import question_research
+from app.reading_ranker import current_weights, topics_for
 from app.filing_verification import ORDER as FILING_ORDER, check_filing, filing_ref, identity, select_companion, select_filing
 from app.ocr import scan_pages, SCAN_LIMIT
 from app.periodic import assess as assess_interim, extract as extract_interim, headline as interim_headline, product_signals, product_contributions, VERSION as INTERIM_VERSION
+from app.periodic import missing_trend_bases, trend_bases
 from decimal import Decimal
 from fastapi import Path as PathParam
 
@@ -111,11 +123,16 @@ class ClaimText(BaseModel):
     rules_only: bool = False
 
 
-class AskText(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    text: str = Field(min_length=1, max_length=300)
-    intent: str | None = Field(default=None, max_length=30)
-    consent: bool | None = Field(default=None, strict=True)
+class SampleRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    ids: list[str] = Field(min_length=1, max_length=4)
+
+    @field_validator('ids')
+    @classmethod
+    def distinct_reports(cls, ids):
+        if len(set(ids)) != len(ids) or any(not re.fullmatch('[a-f0-9]{32}', rid) for rid in ids):
+            raise ValueError('请选择不同的报告。')
+        return ids
 
 
 class ReviewRequest(BaseModel):
@@ -132,6 +149,13 @@ class ReviewRequest(BaseModel):
 
 class FilingQuestion(ReviewRequest):
     text: str = Field(min_length=2, max_length=500)
+    provider: str | None = Field(default=None, max_length=32)
+    research: bool = Field(default=False, strict=True)
+
+
+class PassageQuery(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    text: str = Field(min_length=2, max_length=300)
 
 
 class AnnualImport(BaseModel):
@@ -139,12 +163,12 @@ class AnnualImport(BaseModel):
     id: str = Field(pattern=r"^[0-9]{1,24}$")
 
 
-def enrich(report):
-    # Derived from stored text and facts on every read, so older reports gain it without re-upload.
+def enrich(report, checked_case=None):
+    # 读取时从原文重算，旧报告也能直接用。
     if report.get("diagnosis"):
         report["narrative"] = narrative(report)
         report['review'] = local_review(report)
-        report['analysis'] = analysis_for(report)
+        report['analysis'] = analysis_for(report, checked_case)
     report.pop('ai_analysis', None)
     report['listing_risk'] = report_signals(report)
     return report
@@ -169,9 +193,11 @@ class Store:
             db.execute("CREATE INDEX IF NOT EXISTS reports_owner ON reports(owner)")
             db.execute("CREATE INDEX IF NOT EXISTS reports_disclosure ON reports(json_extract(body,'$.disclosure.id')) WHERE json_extract(body,'$.disclosure.id') IS NOT NULL")
             db.execute("CREATE INDEX IF NOT EXISTS reports_interim ON reports(json_extract(body,'$.interim.code'),json_extract(body,'$.interim.year')) WHERE json_extract(body,'$.interim.code') IS NOT NULL")
+            db.execute("CREATE TABLE IF NOT EXISTS question_jobs (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, owner TEXT NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+            db.execute("CREATE INDEX IF NOT EXISTS question_jobs_report ON question_jobs(owner,report_id,created_at)")
 
     def for_owner(self, owner):
-        # Bind the scope to this handle so background jobs retain it after the request ends.
+        # 请求结束后后台任务还在跑，结果要写回发起任务的工作区。
         scoped = object.__new__(type(self))
         scoped.path, scoped.owner = self.path, owner
         return scoped
@@ -257,7 +283,7 @@ class Store:
             changes["bridge"] = bridge_for(extraction_input(report))
         if changes:
             with self.connection() as db:
-                # Merge derived fields only, preserving concurrent saved analysis and the original blob.
+                # 整条写回可能覆盖另一请求刚保存的分析或原件。
                 db.execute("BEGIN IMMEDIATE")
                 row = db.execute("SELECT body FROM reports WHERE id=? AND owner=?", (report["id"], self.owner)).fetchone()
                 if row:
@@ -287,12 +313,14 @@ class Store:
                                   FROM reports
                               WHERE owner=? AND coalesce(CASE WHEN json_extract(body,'$.disclosure.kind') IN ('q1','h1','q3')
                                   THEN json_extract(body,'$.disclosure.code') END, json_extract(body,'$.interim.code'))=?
-                                AND json_extract(body,'$.interim.year')=?""",
-                              (self.owner, item["code"], item["year"])).fetchall()
+                                AND (json_extract(body,'$.interim.year')=? OR
+                                    (json_extract(body,'$.interim.year')=? AND json_extract(body,'$.interim.quarter')=?))
+                                AND json_extract(body,'$.synthetic') IS NOT 1""",
+                              (self.owner, item["code"], item["year"], item['year'] - 1, item['quarter'])).fetchall()
         return [{"id": rid, "interim": json.loads(data) | {"code": item["code"]}, "evidence": json.loads(evidence) if evidence else []}
                 for rid, data, evidence in rows if data]
 
-    def company_context(self, code, since):
+    def company_context(self, code, since, *, annual_only=False):
         if not code:
             return []
         with self.connection() as db:
@@ -300,32 +328,93 @@ class Store:
                 coalesce(json_extract(body,'$.disclosure.code'),json_extract(body,'$.interim.code'),json_extract(body,'$.profile.code.value'))=?
                 AND (json_extract(body,'$.interim.half_year')=1 OR json_extract(body,'$.interim') IS NULL)
                 AND CAST(coalesce(json_extract(body,'$.interim.year'),json_extract(body,'$.profile.year.value'),json_extract(body,'$.disclosure.year')) AS INTEGER)>=?
-                AND json_extract(body,'$.synthetic') IS NOT 1 ORDER BY rowid DESC""", (self.owner, code, since)).fetchall()
+                AND (?=0 OR (json_extract(body,'$.interim') IS NULL AND CAST(json_extract(body,'$.profile.year.value') AS INTEGER)=?))
+                AND json_extract(body,'$.synthetic') IS NOT 1 ORDER BY rowid DESC""", (self.owner, code, since, annual_only, since)).fetchall()
         return [json.loads(body) for (body,) in rows]
 
     def delete(self, rid):
         with self.connection() as db:
+            db.execute("DELETE FROM question_jobs WHERE report_id=? AND owner=?", (rid, self.owner))
             cursor = db.execute("DELETE FROM reports WHERE id=? AND owner=?", (rid, self.owner))
             if not cursor.rowcount:
                 raise HTTPException(404, "报告不存在或已删除。")
 
+    def start_question_job(self, rid, text, research):
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT body FROM question_jobs WHERE report_id=? AND owner=? AND status IN ('queued','running') ORDER BY created_at DESC LIMIT 1",
+                             (rid, self.owner)).fetchone()
+            if row:
+                active = json.loads(row[0])
+                if active['question'] != text or active['research'] != research:
+                    raise HTTPException(409, "这份报告已有观点验真正在进行，请稍后回来查看结果。")
+                return active, False
+            db.execute("DELETE FROM question_jobs WHERE report_id=? AND owner=?", (rid, self.owner))
+            job = {'id': uuid4().hex, 'status': 'queued', 'question': text, 'research': research,
+                   'result': None, 'created_at': now(), 'updated_at': now()}
+            db.execute("INSERT INTO question_jobs(id,report_id,owner,status,body,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                       (job['id'], rid, self.owner, job['status'], json.dumps(job, ensure_ascii=False), job['created_at'], job['updated_at']))
+            return job, True
+
+    def get_question_job(self, rid, jid):
+        with self.connection() as db:
+            row = db.execute("SELECT body FROM question_jobs WHERE report_id=? AND id=? AND owner=?",
+                             (rid, jid, self.owner)).fetchone()
+        if not row:
+            raise HTTPException(404, "观点验真任务不存在。")
+        return json.loads(row[0])
+
+    def latest_question_job(self, rid):
+        with self.connection() as db:
+            row = db.execute("SELECT body FROM question_jobs WHERE report_id=? AND owner=? ORDER BY created_at DESC LIMIT 1",
+                             (rid, self.owner)).fetchone()
+        return json.loads(row[0]) if row else {'status': 'idle'}
+
+    def update_question_job(self, jid, status, result=None):
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT body FROM question_jobs WHERE id=? AND owner=?", (jid, self.owner)).fetchone()
+            if not row:
+                return
+            job = json.loads(row[0])
+            job.update(status=status, updated_at=now())
+            if result is not None:
+                job['result'] = result
+            db.execute("UPDATE question_jobs SET status=?,body=?,updated_at=? WHERE id=? AND owner=?",
+                       (status, json.dumps(job, ensure_ascii=False), job['updated_at'], jid, self.owner))
+
+
+
+def tracking_facts(period, report_id):
+    facts = {}
+    for section, keys in [('cumulative', ('revenue', 'profit', 'deducted_profit', 'cashflow', 'cost')),
+                          ('balance', ('inventory', 'receivables'))]:
+        for key in keys:
+            row = period.get(section, {}).get(key)
+            if not row:
+                continue
+            fields = ('value', 'previous', 'yoy', 'yoy_na') if section == 'cumulative' else ('value',)
+            facts[key] = {field: row.get(field) for field in fields}
+            source = next((ref for ref in row.get('sources', []) if ref.get('report_id') == report_id), None)
+            if source:
+                facts[key].update(page=source.get('page'), evidence_id=source.get('evidence_id'))
+    return facts
 
 
 def summary(report):
-    # Library rows stay light: no page text, but enough facts for cards and comparison.
+    # 列表和对比只用摘要，带上每份报告的全文会拖慢资料库。
     d = report.get("diagnosis")
     out = {k: v for k, v in report.items() if k not in ("evidence", "metrics", "claims", "findings", "ledger", "coverage", "automatic", "diagnosis", "bridge", "interim", "ai_analysis", "ai_interim")}
     if report.get("interim"):
         period = report["interim"]
         out["interim"] = {k: period[k] for k in ("year", "quarter", "half_year", "code", "name")}
         out["interim"]["headline"] = interim_headline(period)
-        out["interim"]["tracking"] = {k: {field: v.get(field) for field in ('value', 'previous', 'yoy', 'yoy_na')}
-                                      for k, v in period["cumulative"].items() if k in ('revenue', 'profit', 'cashflow', 'cost')}
+        out["interim"]["tracking"] = tracking_facts(period, report['id'])
         out["interim"]["risky"] = period["risky"]
     out["bridge"] = bridge_summary(report.get("bridge"))
     if d:
         out["diagnosis"] = {k: d.get(k) for k in ("attention_count", "decided_count", "extracted_count", "fact_count", "version")}
-        out["diagnosis"]["facts"] = [{k: f.get(k) for k in ("id", "label", "current", "previous", "unit", "page", "evidence_id", "period", "disclosed_not_applicable")} for f in d.get("facts", [])]
+        out["diagnosis"]["facts"] = [{k: f.get(k) for k in ("id", "label", "current", "previous", "unit", "page", "evidence_id", "period", "previous_period", "status", "disclosed_not_applicable")} for f in d.get("facts", [])]
         out["diagnosis"]["indicators"] = d.get("indicators", [])
         out["diagnosis"]["signals"] = [{"id": c["id"], "title": c["title"], "status": c["status"]} for c in d.get("cards", [])]
     out["automatic"] = bool(report.get("automatic"))
@@ -335,7 +424,6 @@ def summary(report):
         (report.get('interim') or {}).get('name'),
         ((report.get('profile') or {}).get('short_name') or {}).get('value'),
     ]
-    # Uploaded filenames are only a fallback when the company name was not extracted.
     out['search_initials'] = list(dict.fromkeys(key for name in (list(filter(None, names)) or [report.get('name')])
                                                if (key := company_initials(name))))
     return out
@@ -357,7 +445,7 @@ def parse_upload(data, filename):
             raise HTTPException(422, "TXT 请使用 UTF-8 编码。")
         if len(text) > 2_000_000:
             raise HTTPException(413, "提取文字过长，请拆分文档。")
-        # TXT uses numbered text segments, not fabricated PDF page numbers.
+        # TXT 没有固定页码，引用按文本段编号。
         for start in range(0, len(text), 6000):
             if text[start:start + 6000].strip():
                 evidence.append({"id": f"e{len(evidence) + 1}", "page": len(evidence) + 1,
@@ -437,7 +525,7 @@ def bridge_for(report):
     return build_bridge(report, pair("total_profit"), pair("cashflow"))
 
 
-def export_markdown(report):
+def export_markdown(report, checked_case=None):
     report = present(report)
     lines = [f'# 火眼核查报告 · {report["name"]}', "", f'生成时间：{now()}',
              f'资料类型：{"合成演示样例，非真实企业" if report["synthetic"] else "用户上传资料"}',
@@ -453,7 +541,14 @@ def export_markdown(report):
     lines += [f'- 第{c["no"]}节 {c["title"]}：第 {c["page"]} 页' for c in p["chapters"]] + [""]
     if diagnosis:
         n = narrative(report)
-        a = analysis_for(report)
+        a = analysis_for(report, checked_case)
+        if checked_case:
+            lines += ['## 经营判断', checked_case['scope'], checked_case['hypothesis'], checked_case['falsifier'], '']
+            for check in checked_case['checks']:
+                refs = ['本期：' + '、'.join(map(str, check['pages']))]
+                if check['prior_pages']:
+                    refs.append('上年报告：' + '、'.join(map(str, check['prior_pages'])))
+                lines += ['### ' + check['test'], check['result'], check['limit'], '原文位置（' + '；'.join(refs) + '）', '']
         lines += ["## 一页结论", n["brief"]["headline"], *[f'- [{s["tag"]}] {s["text"]}' + (f'（第 {s["page"]} 页）' if s.get("page") else "") for s in n["brief"]["sentences"]],
                   n["brief"]["notice"], ""]
         if a:
@@ -573,7 +668,7 @@ def export_csv(report):
         row = [item[k] for k in ("label", "current", "previous", "unit", "period", "previous_period", "baseline",
                                 "stated_growth", "actual_growth")]
         row += [LABELS[item["status"]], item["reason"], item["evidence_id"], item["page"], item["quote"], "自动初筛，未经人工确认"]
-        # Neutralize spreadsheet formulas from arbitrary uploaded source excerpts.
+        # 原文摘录以等号等字符开头时，表格软件可能把它当成公式。
         writer.writerow([("'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value)
                          if isinstance(value, str) and not value.replace("-", "", 1).replace(".", "", 1).isdigit() else value for value in row])
     return "\ufeff" + output.getvalue()
@@ -587,15 +682,19 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     agentarts_gateway_verified = agentarts.configured and os.getenv('HUOYAN_AGENTARTS_GATEWAY_VERIFIED') == '1'
     analysis_model = agentarts if agentarts.configured else llm
     analysis_configured = agentarts.configured or llm.enabled
-    agentarts_questions = os.getenv('HUOYAN_AGENTARTS_QUESTIONS') == '1'
-    question_configured = agentarts.configured if agentarts_questions else llm.enabled
+    question_provider = 'agentarts'
+    question_configured = agentarts.configured
     reviews = ReviewService()
     analysts = AnalystService()
     market = Market()
     listing_screen = ListingScreen(market, parse_upload)
     catalog = Catalog(catalog_path or ROOT / "data/runtime/catalog.db")
+    market_facts.prepare(catalog)
     import_lock = Lock()
     company_brief_slots = BoundedSemaphore(2)
+    trend_slots = BoundedSemaphore(2)
+    chain_slot = BoundedSemaphore(1)
+    public_research_slots = BoundedSemaphore(2)
     company_brief_cache = {}
     company_brief_lock = Lock()
     public_brief_cache = {}
@@ -603,6 +702,8 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     table_slots = BoundedSemaphore(2)
     question_lock = Lock()
     question_calls = deque()
+    question_jobs_lock = Lock()
+    running_question_jobs = set()
 
     def request_store(request: Request):
         if not guest_workspaces:
@@ -664,28 +765,87 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
         if result.get('provider') == 'agentarts':
             agentarts.connected = True
 
-    def readout(report, store):
+    def compare_prior_period(report, view, related, *, fetch_prior=False):
+        if report.get('synthetic') or not missing_trend_bases(view):
+            return None
+        prior_year = view['year'] - 1
+        local = [entry['interim'] for entry in related if entry['interim']['year'] == prior_year
+                 and entry['interim']['quarter'] == view['quarter']]
+        if local:
+            if len(local) != 1:
+                return {'status': 'conflict'}
+            return trend_bases(view, local[0])
+        kind = {1: 'q1', 2: 'h1', 3: 'q3'}.get(view['quarter'])
+        if not kind or report.get('source_type') != 'pdf' or not re.fullmatch(r'\d{6}', view['code']):
+            return {'status': 'not_available'}
+        candidates = [row for row in catalog.companions(view['code'], prior_year) if row['kind'] == kind]
+        if len(candidates) != 1:
+            return {'status': 'conflict' if candidates else 'not_available'}
+        row = candidates[0]
+        current = catalog.companions(view['code'], view['year'])
+        if any(item['issuer'] != row['issuer'] for item in current):
+            return {'status': 'conflict'}
+        prior = catalog.cached_trend_period(row['id'], INTERIM_VERSION)
+        if prior is None:
+            if not fetch_prior:
+                return {'status': 'pending'}
+            if not trend_slots.acquire(blocking=False):
+                return {'status': 'unavailable'}
+            try:
+                parsed = parse_upload(download_annual(row), 'official-filing.pdf')
+                prior = parsed.get('interim')
+                if (not prior or prior['code'] not in (row['code'], row['disclosed_code'])
+                        or prior['year'] != prior_year or prior['quarter'] != view['quarter']
+                        or prior['half_year'] != view['half_year'] or prior['risky']):
+                    return {'status': 'conflict'}
+                prior = prior | {'code': row['code']}
+                if prior['direct'] or prior['cumulative']:
+                    catalog.cache_trend_period(row['id'], INTERIM_VERSION, prior)
+            except (MarketUnavailable, HTTPException):
+                return {'status': 'unavailable'}
+            finally:
+                trend_slots.release()
+        return trend_bases(view, prior, official=row)
+
+    def readout(report, store, *, fetch_prior=False):
+        result = prepare_readout(report, store, fetch_prior=fetch_prior)
+        public = market_facts.matched_filing(catalog, identity(result), result.get('disclosure'))
+        ledger = evidence_ledger(result, public)
+        if ledger:
+            result['evidence_ledger'] = dict(rows=ledger, url=public['url'] if public else None,
+                                             date=public['date'] if public else None,
+                                             notice=json.loads(public['notice']) if public else {},
+                                             different_version=bool(public and result.get('disclosure') and not public['same_document']))
+        return result
+
+    def prepare_readout(report, store, *, fetch_prior=False):
         interim_ai = report.pop('ai_interim', None)
         report['listing_risk'] = report_signals(report)
         report['question_model_configured'] = question_configured
-        report['question_model_provider'] = ('agentarts' if agentarts_questions else 'direct') if question_configured else None
+        report['question_model_provider'] = question_provider
         info = dict((report.get('profile') or {}).get('company_brief', {}))
         report['company_brief'] = info
         if item := report.get("interim"):
             report.pop("ai_analysis", None)
             disclosure = report.get("disclosure") or {}
             if disclosure.get("kind") in ("q1", "h1", "q3") and disclosure.get("code"):
-                # Import has verified the legacy cover code against the issuer's catalog entry.
+                # 导入时已经用公告目录核过封面上的旧证券代码。
                 item = item | {"code": disclosure["code"]}
             related = store.related_interims(item)
-            view = assess_interim(report | {"interim": item}, related)
+            context = []
+            if item['code'] and len(info) < 3:
+                context = store.company_context(item['code'], item['year'] - 2)
+            elif item['code'] and item['quarter'] == 3 and not item['risky']:
+                context = store.company_context(item['code'], item['year'] - 1, annual_only=True)
+            view = assess_interim(report | {"interim": item}, related, annuals=context)
+            if comparisons := compare_prior_period(report, view, related, fetch_prior=fetch_prior):
+                view['trend_bases'] = comparisons
             if len(info) < 3 and item['code']:
                 def period_order(r):
                     i, p = r.get('interim') or {}, r.get('profile') or {}
                     return (int(i.get('year') or (p.get('year') or {}).get('value') or (r.get('disclosure') or {}).get('year') or 0),
                             i.get('quarter', 4))
-                context = sorted(store.company_context(item['code'], item['year'] - 2), key=period_order, reverse=True)
-                for source in context:
+                for source in sorted(context, key=period_order, reverse=True):
                     year, quarter = period_order(source)
                     if source['id'] == report['id'] or (year, quarter) > (item['year'], item['quarter']):
                         continue
@@ -706,8 +866,23 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
                           'job': analysts.job('interim:' + report['id']), 'model_configured': analysis_configured}
             report["interim_view"] = view
             report['reading_summary'] = reading_summary(report)
+            report['cycle_reading'] = cycle_reading(report)
             view['ai']['can_refresh'] = refresh_available(report, view['ai']['result'])
             return report
+        checked_case = annual_case(report, store)
+        report = enrich(report, checked_case)
+        report['reading_summary'] = reading_summary(report)
+        analysis = report.get('analysis') or {}
+        if analysis:
+            report['analysis_job'] = analysts.job(report['id'])
+        if analysis.get('mode') == 'model':
+            analysis['can_refresh'] = refresh_available(report, analysis)
+        if report['cycle_reading'] and not guest_workspaces:
+            report['industry_chain'] = industry_chain.build(report, catalog)
+        return report
+
+    def annual_case(report, store):
+        products = []
         if report.get("diagnosis") and not report.get("synthetic"):
             facts = {f['id']: f for f in report['diagnosis']['facts']}
             gm = next((i for i in report['diagnosis']['indicators'] if i['id'] == 'gross_margin'), {})
@@ -721,14 +896,10 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             products = product_signals(extraction_input(report), revenue, include_gains=True, limit=None)
             report['product_signals'] = [r for r in products if r['delta'] is not None and Decimal(r['delta']) < 0][:5]
             report['product_attribution'] = product_contributions(products, revenue, cost) if gm.get('change_pp') is not None else []
-        report = enrich(report)
-        report['reading_summary'] = reading_summary(report)
-        analysis = report.get('analysis') or {}
-        if analysis:
-            report['analysis_job'] = analysts.job(report['id'])
-        if analysis.get('mode') == 'model':
-            analysis['can_refresh'] = refresh_available(report, analysis)
-        return report
+        code, year, _ = identity(report)
+        previous = store.company_context(code, year - 1, annual_only=True) if code and year else ()
+        report['cycle_reading'] = cycle_reading(report, previous, products=products)
+        return case_from_reading(report['id'], report['cycle_reading'])
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 
     @app.middleware("http")
@@ -744,6 +915,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     @app.get("/api/status")
     def status():
         return {"version": APP_VERSION, "mode": "local", "workspace": "guest" if guest_workspaces else "local", "model_connected": False,
+                "tracking_sync": not guest_workspaces,
                 "semantic_extraction": {"configured": analysis_configured, "scope": "全文检索、限量正文与附注研读；引用校验，不写入已核实指标账本", "requires_consent": True},
                 "model_configured": analysis_configured, "model_connection_note": "配置不代表实时连通；状态查询不调用模型。",
                 "agentarts_configured": agentarts.configured, "agentarts_connected": agentarts.connected,
@@ -753,8 +925,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
                 "storage": "SQLite 本机持久化", "rules": 3, "upload_limit_mb": 12,
                 "automatic_extraction": "主要指标表与部分合并报表本地提取，未人工确认",
                 "diagnosis": "6类经营信号，确定性规则与关键词调查线索，无因果或股价预测",
-                "cash_bridge": "现金流量表补充资料自动勾稽", "claim_check": "规则式观点验真（非大模型）", "change_ledger": "同公司跨年变化账本",
-                "ask": "agentarts" if agentarts_questions else "model" if llm.enabled else "rules",
+                "cash_bridge": "现金流量表补充资料自动勾稽", "claim_check": "观点验真：调用华为云 AgentArts 生成事实核对、反证与后续验证条件" if question_configured else "观点验真：华为云 AgentArts 未配置，暂不可生成 AI 结论", "change_ledger": "同公司跨年变化账本",
                 "narrative": "一页结论、管理层解释核对、追问清单（规则生成）",
                 "evidence_review": "本地自动补查；用户确认费用后可单次调用模型筛选原话，非因果验证",
                 "analyst": "AI 分析师：确认后调用模型撰写研判并持久保存" if analysis_configured else "本地分析引擎：自动给出六个主题的结论与跟踪信号"}
@@ -777,6 +948,100 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     def market_stocks(q: str = Query(default="", max_length=40), page: int = Query(default=1, ge=1, le=5000)):
         return market.stocks(q, page)
 
+    @app.get('/api/market/screen')
+    def screen_market(period: str = Query(default='', pattern=r'^(?:20[0-9]{2}Q[1-4])?$'),
+                      q: str = Query(default='', max_length=40), industry: str = Query(default='', max_length=50),
+                      board: Literal['sh', 'sz', 'bj', ''] = '', page: int = Query(default=1, ge=1, le=5000),
+                      signal: Literal['', 'turn', 'slow', 'steady', 'cash', 'inventory', 'receivables', 'recovery',
+                                      'loss', 'diverge', 'ahead'] = '', order: Literal['code', 'revenue', 'profit', 'gap'] = 'code'):
+        return market_screen.screen(catalog, period, q, industry, board, signal, order, page)
+
+    @app.get('/api/market/screen/{code}')
+    def screen_company(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                       period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        result = market_screen.screen(catalog, period, code=code)
+        if not result:
+            raise HTTPException(404, '这家公司本期尚未匹配公开三表，或公告已更新。请先查阅原件。')
+        return result
+
+    @contextmanager
+    def public_research():
+        if guest_workspaces:
+            raise HTTPException(403, '访客工作台不发起外部研究查询。')
+        if not public_research_slots.acquire(blocking=False):
+            raise HTTPException(429, '公开资料正在查询，请稍后再试。')
+        try:
+            yield
+        finally:
+            public_research_slots.release()
+
+    @app.post('/api/market/annual-evidence/{code}')
+    def annual_research(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                        period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        with public_research():
+            return annual_evidence(catalog, code, period)
+
+    @app.post('/api/market/long-review/{code}')
+    def long_research(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                      period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        with public_research():
+            return long_review(catalog, market, code, period)
+
+    @app.post('/api/market/forensics/{code}')
+    def forensic_checks(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                        period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        with public_research():
+            return forensic_review(catalog, code, period)
+
+    @app.post('/api/market/operations/{code}')
+    def operating_notices(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                          period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        with public_research():
+            return operations_review(catalog, market, code, period, include_timeline=True)
+
+    @app.post('/api/market/capacity/{code}')
+    def sector_capacity(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                        period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        with public_research():
+            key = (code, int(period[:4]), market_facts.KINDS[int(period[-1]) - 1])
+            filing = market_facts.matched_filing(catalog, key, None)
+            if not filing or filing['code'] != code:
+                raise HTTPException(404, '本期未匹配公开三表，请重新打开公司。')
+            result = capacity_trend(period, filing['industry'], filing['date'])
+            return dict(result, code=code, requested=period, document=filing['document_id'])
+
+    @app.post('/api/market/products/{code}')
+    def company_products(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                         period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        with public_research():
+            return product_review(catalog, code, period)
+
+    @app.post('/api/market/closing-value/{code}')
+    def market_closing_value(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                             period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$'),
+                             basis: Literal['disclosure', 'recent'] = 'disclosure'):
+        with public_research():
+            key = (code, int(period[:4]), market_facts.KINDS[int(period[-1]) - 1])
+            filing = market_facts.matched_filing(catalog, key, None)
+            if not filing or filing['code'] != code:
+                raise HTTPException(404, '本期未匹配公开三表或证券代码已变动，请手动输入假设市值。')
+            cutoff = quote_day(datetime.now(market_timezone))
+            if basis == 'disclosure':
+                cutoff = min(cutoff, date.fromisoformat(filing['date']))
+            try:
+                quote = closing_value(code, cutoff)
+            except MarketUnavailable:
+                quote = None
+            if not quote:
+                raise HTTPException(503, '未取得截止日往前 10 天内可核对的收盘总市值，已保留原输入。')
+            return dict(quote, code=code, period=period, basis=basis, cutoff=cutoff.isoformat(),
+                        document=filing['document_id'], disclosure=filing['date'])
+
+    @app.get('/api/market/follow-up/{code}')
+    def follow_up_market(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                         period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        return market_screen.follow_up(catalog, code, period)
+
     @app.get("/api/market/catalog")
     def market_catalog(q: str = Query(default="", max_length=40), year: str = Query(default="", pattern=r"^(?:20[0-9]{2})?$"),
                        board: Literal["sh", "sz", "bj", ""] = "", page: int = Query(default=1, ge=1, le=5000),
@@ -787,6 +1052,28 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
         for row in result["rows"]:
             row["report_id"] = imported.get(row["id"])
         return result
+
+    @app.post("/api/market/{code}/sync")
+    def market_sync(code: str = PathParam(pattern=r"^[0-9]{6}$")):
+        if guest_workspaces:
+            raise HTTPException(403, "访客工作台仅支持查看已有目录。")
+        stock = market_company(code)
+        today = datetime.now(market_timezone).date()
+        categories = ''.join(f'category_{category}_szsh;' for category in KINDS.values())
+        rows, complete = market.query(stock, f'{today.year - 1}-01-01', today.isoformat(), category=categories)
+        if not complete:
+            raise MarketUnavailable("公告查询不完整，保留原目录，请稍后重试。")
+        verified = [row for row in rows if disclosure_row(row) and belongs(row, stock)]
+        for kind in KINDS:
+            catalog.save(None, verified, {stock['orgId']: stock}, kind=kind)
+        return {"code": code, "complete": True}
+
+    @app.post('/api/market/follow-up/{code}')
+    def online_follow_up(code: str = PathParam(pattern=r'^[0-9]{6}$'),
+                         period: str = Query(pattern=r'^20[0-9]{2}Q[1-4]$')):
+        with public_research():
+            market_sync(code)
+            return market_screen.follow_up(catalog, code, period, online=True)
 
     @app.post("/api/market/interim")
     def market_import_interim(body: AnnualImport, store: Store = workspace):
@@ -828,7 +1115,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     @app.post("/api/market/{code}/annual/{year}")
     def market_import(body: AnnualImport, year: int, code: str = PathParam(pattern=r"^[0-9]{6}$"), store: Store = workspace):
         if year not in YEARS:
-            raise HTTPException(422, "暂支持 2023–2025 年年报。")
+            raise HTTPException(422, f"暂支持 {min(YEARS)}–{max(YEARS)} 年年报。")
         if not import_lock.acquire(blocking=False):
             raise HTTPException(429, "有一份官方年报正在导入，请稍后再试。")
         try:
@@ -865,7 +1152,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
 
     @app.post("/api/reports/demo")
     def demo(store: Store = workspace):
-        # Loading the demo starts a fresh copy without modifying previous work.
+        # 每次演示单独存一份，避免覆盖上次的修改。
         report = demo_report()
         report.update(id=uuid4().hex, created_at=now(), source_type="synthetic")
         return store.save(report)
@@ -901,41 +1188,138 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             raise HTTPException(409, "该报告还没有经营诊断，请先自动分析。")
         prior, _ = find_prior(report, store.full())
         result = check_claim(report, body.text, prior)
-        # A question is not an empty factual claim. Use the same grounded answer path.
-        if is_question(body.text) or (not result['atoms'] and not result['leaps']):
-            return {'kind': 'answer', 'answer': ask_question(report, body.text, prior, None if body.rules_only else llm)}
         return result
 
-    def run_filing_question(report, text, store):
+    def run_filing_question(report, text, store, *, research=False):
         text = text.strip()
         if len(text) < 2:
             raise HTTPException(422, '请输入完整的观点或问题。')
         if not question_configured:
-            return {'status': 'not_configured', 'question': text}
+            return {'status': 'not_configured', 'question': text, 'provider': question_provider, 'model_invoked': False,
+                    'failure_reason': 'AgentArts 运行时地址或凭据未配置，本次没有发出模型请求。'}
         with question_lock:
             now_ = monotonic()
             while question_calls and now_ - question_calls[0] >= 3600:
                 question_calls.popleft()
             if len(question_calls) >= 20 or not question_slots.acquire(blocking=False):
-                return {'status': 'busy', 'question': text}
+                return {'status': 'busy', 'question': text, 'provider': question_provider, 'model_invoked': False,
+                        'failure_reason': '问答并发或频率限制已满，本次没有发出模型请求。'}
             question_calls.append(now_)
         try:
             kind = 'interim' if report.get('interim') else 'annual'
-            model = agentarts.for_question(kind) if agentarts_questions else llm
-            result = answer_report(readout(report, store), text, model)
-            if agentarts_questions and model.model:
+            model = agentarts.for_question(kind)
+            def context(current, question):
+                return question_research(current, question, market, local=not guest_workspaces)
+            result = answer_report(readout(report, store), text, model, research=context if research else None)
+            result.setdefault('provider', question_provider)
+            result.setdefault('model_invoked', False)
+            if model.model:
                 agentarts.connected = True
                 result.update(provider='agentarts', model=model.model)
+                if getattr(model, 'question_id', None):
+                    result['question_id'] = model.question_id
             return result
         except (HTTPError, OSError, ValueError, TypeError, KeyError, AttributeError, IndexError) as error:
             logging.getLogger(__name__).warning('Report question failed (%s)', type(error).__name__)
-            return {'status': 'model_failed', 'question': text}
+            provider = 'agentarts'
+            response = getattr(error, 'response', None)
+            status = response.status_code if isinstance(error, HTTPError) and response is not None else getattr(error, 'code', None)
+            if status in (401, 403):
+                reason = f'AgentArts 运行时鉴权或访问授权失败（HTTP {status}）。请检查调用身份和运行时访问权限。'
+            elif status == 404:
+                reason = 'AgentArts 运行时入口或访问版本不存在（HTTP 404）。请检查运行时地址与 Latest 版本。'
+            elif status == 429:
+                reason = 'AgentArts 运行时请求频率受限（HTTP 429），请稍后重试。'
+            elif status is not None and status >= 500:
+                reason = f'AgentArts 运行时或上游模型暂不可用（HTTP {status}）。请检查运行时日志与模型服务状态。'
+            elif status is not None:
+                reason = f'AgentArts 运行时返回 HTTP {status}，本次未得到可用回答。'
+            elif isinstance(error, (HTTPError, urllib.error.URLError)):
+                reason = 'AgentArts 运行时连接或响应超时，请检查网络、入口状态和响应时限。'
+            elif isinstance(error, OSError):
+                reason = '模型请求无法连接服务，请检查网络和 API 地址。'
+            elif isinstance(error, (ValueError, TypeError, KeyError, AttributeError, IndexError)):
+                reason = '回答处理或证据校验未通过；上游原始内容已隐藏。'
+            else:
+                reason = '问答处理异常，本次未返回回答；详细错误已隐藏。'
+            return {'status': 'model_failed', 'question': text, 'provider': provider,
+                    'model_invoked': bool(getattr(error, 'model_invoked', False)
+                                          or getattr(locals().get('model'), 'invoked', False)
+                                          ),
+                    'failure_reason': reason}
         finally:
             question_slots.release()
 
+    def start_filing_question(report, text, store, *, research=False):
+        text = text.strip()
+        if len(text) < 2:
+            raise HTTPException(422, '请输入完整的观点或问题。')
+        with question_jobs_lock:
+            job, created = store.start_question_job(report['id'], text, research)
+            if created:
+                running_question_jobs.add(job['id'])
+        if created:
+            def work():
+                store.update_question_job(job['id'], 'running')
+                try:
+                    result = run_filing_question(report, text, store, research=research)
+                    store.update_question_job(job['id'], 'done', result)
+                except Exception:
+                    logging.getLogger(__name__).warning('Background report question failed')
+                    store.update_question_job(job['id'], 'done', {
+                        'status': 'model_failed', 'question': text, 'provider': 'agentarts',
+                        'model_invoked': False, 'failure_reason': '观点验真后台任务异常，本次未生成回答。'})
+                finally:
+                    with question_jobs_lock:
+                        running_question_jobs.discard(job['id'])
+            Thread(target=work, name=f'claim-check-{job["id"][:8]}', daemon=True).start()
+        return job
+
+    @app.get('/api/reports/{rid}/question')
+    def latest_filing_question(rid: str, store: Store = workspace):
+        store.get(rid)
+        job = store.latest_question_job(rid)
+        if job['status'] in ('queued', 'running'):
+            with question_jobs_lock:
+                active = job['id'] in running_question_jobs
+            if not active:
+                result = {'status': 'model_failed', 'question': job['question'], 'provider': 'agentarts',
+                          'model_invoked': False, 'failure_reason': '火眼服务在任务完成前重启，未能恢复本次调用。请重新提交观点。'}
+                store.update_question_job(job['id'], 'done', result)
+                job = store.get_question_job(rid, job['id'])
+        return job
+
+    @app.get('/api/reports/{rid}/question/jobs/{jid}')
+    def filing_question_status(rid: str, jid: str, store: Store = workspace):
+        store.get(rid)
+        job = store.get_question_job(rid, jid)
+        if job['status'] in ('queued', 'running'):
+            with question_jobs_lock:
+                active = job['id'] in running_question_jobs
+            if not active:
+                result = {'status': 'model_failed', 'question': job['question'], 'provider': 'agentarts',
+                          'model_invoked': False, 'failure_reason': '火眼服务在任务完成前重启，未能恢复本次调用。请重新提交观点。'}
+                store.update_question_job(job['id'], 'done', result)
+                job = store.get_question_job(rid, job['id'])
+        return job
+
     @app.post('/api/reports/{rid}/question')
-    def report_question(rid: str, body: FilingQuestion, store: Store = workspace):
-        return run_filing_question(store.get(rid), body.text, store)
+    def report_question(rid: str, body: FilingQuestion, store: Store = workspace,
+                        background: bool = Header(default=False, alias='X-Huoyan-Background')):
+        report = store.get(rid)
+        if background:
+            return start_filing_question(report, body.text, store, research=body.research)
+        return run_filing_question(report, body.text, store, research=body.research)
+
+    @app.post('/api/reports/{rid}/passages')
+    def report_passages(rid: str, body: PassageQuery, store: Store = workspace):
+        report = store.get(rid)
+        rows = retrieve_question(report, body.text)
+        by_page = {}
+        for row in rows:
+            by_page.setdefault(row['page'], row)
+        trained = bool(topics_for(body.text) and current_weights())
+        return {'sources': list(by_page.values())[:5], 'ranking': 'trained' if trained else 'rules'}
 
     @app.get('/api/reports/{rid}/review')
     def report_local_review(rid: str, store: Store = workspace):
@@ -952,13 +1336,14 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     @app.get('/api/reports/{rid}/analysis')
     def report_analysis(rid: str, store: Store = workspace):
         report = store.get(rid)
-        analysis = analysis_for(report)
+        analysis = analysis_for(report, annual_case(report, store))
         if analysis and analysis.get('mode') == 'model':
             analysis['can_refresh'] = refresh_available(report, analysis)
         job = analysts.job(rid)
         if job['status'] == 'done' and (not analysis or analysis.get('mode') != 'model'):
-            # The worker can commit between the report read and the job lookup.
-            analysis = analysis_for(store.get(rid))
+            # 两次查询之间后台任务可能刚写完，先前读到的报告还没有结果。
+            report = store.get(rid)
+            analysis = analysis_for(report, annual_case(report, store))
             if analysis and analysis.get('mode') == 'model':
                 analysis['can_refresh'] = refresh_available(report, analysis)
             else:
@@ -970,7 +1355,8 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
         report = store.get(rid)
         if not report.get('diagnosis'):
             raise HTTPException(409, "该报告还没有经营诊断，请先自动分析。")
-        current = analysis_for(report)
+        checked_case = annual_case(report, store)
+        current = analysis_for(report, checked_case)
         candidate, companion = supplemental_pair(report)
         if not analysis_configured or (current.get('mode') == 'model' and current.get('agentarts_runtime', '') == agentarts.cache_id
                                        and not refresh_available(report, current)):
@@ -978,9 +1364,12 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
                 current['model_note'] = '模型未配置，已使用本地分析引擎，未调用模型。'
             return {'analysis': current, 'job': {'status': 'idle'}, 'model_configured': analysis_configured}
         try:
-            # Runs in the background so a slow model never holds the request open past proxy timeouts.
+            # 模型响应可能慢过代理的超时时间。
+            def engine(current_report, model, verification, *, market_context):
+                return analysts.run(current_report, model, verification, market_context=market_context, checked_case=checked_case)
+
             analysts.start(rid, report, analysis_model, lambda result, key: save_reading(store, rid, result, key),
-                           runner=lambda r, _: run_reading(analysts.run, r, 'annual',
+                           runner=lambda r, _: run_reading(engine, r, 'annual',
                                                            lambda: verification_for(rid, r, candidate, companion, store),
                                                            (candidate, companion)))
         except AnalystLimit as error:
@@ -994,10 +1383,10 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             raise HTTPException(409, '此入口仅适用于季报和半年报。')
         status = report['interim_view']['ai']
         if status['job']['status'] == 'done' and not status['result']:
-            # A worker may have saved between our SQLite read and the job lookup.
+            # 读报告和查任务状态之间，后台可能刚好写入结果。
             status = readout(store.get(rid), store)['interim_view']['ai']
             if not status['result'] and status['job']['status'] == 'done':
-                status['job'] = {'status': 'idle'}  # a previously cached result is stale for this fact pack
+                status['job'] = {'status': 'idle'}  # 旧结果已经不适用于这组数据。
         return status
 
     @app.post('/api/reports/{rid}/interim-analysis')
@@ -1024,21 +1413,48 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             raise HTTPException(429, str(error)) from None
         return {'result': None, 'job': {'status': 'running'}, 'model_configured': True}
 
-    @app.post("/api/reports/{rid}/ask")
-    def ask_report(rid: str, body: AskText, store: Store = workspace):
-        report = store.get(rid)
-        if agentarts_questions:
-            if body.consent is not True:
-                raise HTTPException(422, '调用模型前需要确认。')
-            return run_filing_question(report, body.text, store)
-        if not report.get("diagnosis"):
-            raise HTTPException(409, "该报告还没有经营诊断，请先自动分析。")
-        prior, _ = find_prior(report, store.full())
-        return ask_question(report, body.text, prior, llm, body.intent)
-
     @app.get("/api/reports/{rid}")
     def get_report(rid: str, store: Store = workspace):
         return readout(store.get(rid), store)
+
+    @app.post('/api/reports/{rid}/sample-comparison')
+    def compare_samples(rid: str, selection: SampleRequest, store: Store = workspace):
+        report = store.get(rid)
+        others = [store.get(other) for other in selection.ids]
+        result = industry_chain.local_comparison(report, others)
+        if not result:
+            raise HTTPException(409, '请选择不同公司、同年同报告期且两期收入可核对的报告。')
+        return result
+
+    @app.post('/api/reports/{rid}/industry-chain')
+    def industry_check(rid: str, store: Store = workspace):
+        if guest_workspaces:
+            raise HTTPException(403, '访客工作台不能发起产业链核查。')
+        report = store.get(rid)
+        if not chain_slot.acquire(blocking=False):
+            raise HTTPException(429, '另一个产业链核查正在进行。')
+        try:
+            def load(row, pattern):
+                try:
+                    parsed = parse_upload(download_annual(row), 'official-filing.pdf')
+                    return industry_chain.public_snapshot(parsed, row, pattern)
+                except (HTTPException, MarketUnavailable, ValueError, OSError):
+                    return None
+
+            result = industry_chain.build(report, catalog, load)
+            if not result:
+                raise HTTPException(409, '当前报告不支持产业链核查。')
+            return result
+        finally:
+            chain_slot.release()
+
+    @app.get('/api/reports/{rid}/trend-bases')
+    def report_trend_bases(rid: str, store: Store = workspace):
+        report = store.get(rid)
+        if not report.get('interim'):
+            return {'status': 'not_available'}
+        view = readout(report, store, fetch_prior=True)['interim_view']
+        return view.get('trend_bases', {'status': 'not_available'})
 
     @app.get('/api/reports/{rid}/listing-rules')
     def report_listing_rules(rid: str, store: Store = workspace):
@@ -1198,7 +1614,10 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             raise HTTPException(422, "季报研读目前支持 JSON 导出。")
         if report.get("interim"):
             report = readout(report, store)
-        body = export_markdown(report) if format == "md" else export_csv(report) if format == "csv" else json.dumps(report, ensure_ascii=False, indent=2)
+        if format == 'md':
+            body = export_markdown(report, annual_case(report, store))
+        else:
+            body = export_csv(report) if format == 'csv' else json.dumps(report, ensure_ascii=False, indent=2)
         return Response(body, media_type={"md": "text/markdown; charset=utf-8", "csv": "text/csv; charset=utf-8", "json": "application/json"}[format],
                         headers={"Content-Disposition": f'attachment; filename="huoyan-report.{format}"'})
 

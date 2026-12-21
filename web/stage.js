@@ -1,26 +1,27 @@
 "use strict";
 
-// Opening stage, command palette, card spotlight and scroll reveals.
-// Loaded after app.js; it only reads `state` and dispatches the app's own data-action buttons.
 (() => {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const intro = document.getElementById("intro");
   const root = document.documentElement;
   const finePointer = matchMedia("(hover: hover) and (pointer: fine)").matches;
   const introTemplate = intro?.cloneNode(true);
-  document.querySelector(".brand")?.addEventListener("click", event => {
-    event.preventDefault();
+  function replayIntro() {
     if (document.getElementById("intro") || !introTemplate) return;
     root.classList.remove("no-intro");
     const replay = introTemplate.cloneNode(true);
     document.body.append(replay);
-    startIntro(replay, true);
+    startIntro(replay);
+  }
+  document.addEventListener("click", event => {
+    if (!event.target.closest('.brand, [data-intro-replay]')) return;
+    event.preventDefault();
+    replayIntro();
   });
 
   const TRACKS = ["营业收入", "归母净利润", "扣非净利润", "经营现金流", "存货", "应收账款", "毛利率", "期间费用"];
   const DEMO_VALUES = ["128.60 亿", "24.80 亿", "23.10 亿", "9.70 亿", "18.20 亿", "31.50 亿", "36.40%", "8.20 亿"];
 
-  // Split heading text into per-character spans so it can ink in gently (text and <br> only).
   function splitChars(el) {
     if (!el || el.dataset.split || reduce) return;
     if ([...el.children].some(c => c.tagName !== "BR")) return;
@@ -34,7 +35,7 @@
   }
 
   /* ---------- Opening stage: one slogan, one screen ---------- */
-  function startIntro(intro = document.getElementById("intro"), replay = false) {
+  function startIntro(intro = document.getElementById("intro")) {
     if (!intro) return;
     if (root.classList.contains("no-intro")) { intro.remove(); return; }
     root.classList.add("intro-open");
@@ -71,7 +72,7 @@
     const playhead = () => reduce ? w * .73 : left() + ((performance.now() * .045) % (w - left() + 120)) - 60;
     function diamond(x, y, r) { ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); ctx.fill(); }
 
-    // Profit keeps climbing while cash stays flat: the pattern this product is built to catch.
+    // 开场图用的是示意数据。
     function curves(alpha) {
       if (mobile()) return;
       const x0 = w * .56, x1 = w * .88, base = h * .1, span = h * .17;
@@ -125,7 +126,6 @@
     function paint(now) {
       ctx.clearRect(0, 0, w, h);
       scene(1, false);
-      // The lens: a magnified, fully lit copy of the scene clipped to a circle.
       const r = lens.r;
       ctx.save();
       ctx.beginPath(); ctx.arc(lens.x, lens.y, r, 0, Math.PI * 2); ctx.clip();
@@ -133,7 +133,7 @@
       ctx.translate(lens.x, lens.y); ctx.scale(1.3, 1.3); ctx.translate(-lens.x, -lens.y);
       scene(1.5, true);
       ctx.restore();
-      // Read only intersecting bars; the opening uses illustrative data, never report facts.
+      // 镜内画面放大了 1.3 倍，判断柱子是否入镜也要按同一比例算。
       const visible = bars.filter(b => {
         const dx = Math.max(b.x - lens.x, 0, lens.x - b.x - b.w) * 1.3;
         const dy = (trackY(b.track) - lens.y) * 1.3;
@@ -179,7 +179,6 @@
 
     function enter(x = innerWidth / 2, y = innerHeight / 2) {
       if (intro.classList.contains("leaving")) return;
-      try { sessionStorage.setItem("hy-entered-original", "1"); } catch { /* storage may be blocked */ }
       intro.style.setProperty("--ox", `${x}px`); intro.style.setProperty("--oy", `${y}px`);
       intro.classList.add("leaving");
       root.classList.remove("intro-open");
@@ -227,7 +226,7 @@
   let palIndex = 0, palItems = [], palReturn = null;
   const escape = v => String(v ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-  // Reuse the app's delegated click handler instead of duplicating its logic.
+  // 命令面板和页面按钮共用点击处理，避免两处跳转行为不一致。
   function dispatch(attrs) {
     const b = document.createElement("button");
     b.hidden = true;
@@ -245,11 +244,11 @@
     const actions = [
       ["报告资料库", "页面", () => dispatch({ view: "library" })],
       ["并排对比", "页面", () => dispatch({ view: "compare" })],
-      ["年报经营坐标", "页面", () => dispatch({ view: "statistics" })],
+      ["我的跟踪", "页面", () => dispatch({ view: "tracking" })],
       ["规则与方法", "页面", () => dispatch({ view: "rules" })],
       ["运行状态", "页面", () => dispatch({ view: "status" })],
       ["上传财报", "操作", () => dispatch({ action: "upload" })],
-      ["重看开场", "操作", () => document.querySelector(".brand")?.click()]
+      ["重看开场", "操作", replayIntro]
     ].map(([label, sub, go]) => ({ label, sub, key: label, go }));
     return [...reports, ...actions.filter(i => !q || i.key.includes(q))];
   }

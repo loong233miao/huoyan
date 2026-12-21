@@ -116,9 +116,10 @@ try {
   assert.deepEqual(fullResult.findings.map(f=>f.status),['mismatch','mismatch','consistent']);
   const automaticDemo = await (await fetch(base+'/api/reports/diagnosis-demo',{method:'POST'})).json();
   await navigate(`/reports/${automaticDemo.id}`);
-  await ev('document.querySelector("[data-tab=automatic]").click(); document.querySelector(".workspace-panel").scrollIntoView({block:"start",behavior:"instant"})');
+  await ev('document.querySelector("[data-tab=diagnosis]").click(); document.querySelector(".workspace-panel").scrollIntoView({block:"start",behavior:"instant"})');
+  assert.equal(await ev('document.querySelectorAll("[data-tab=automatic], .auto-card").length'),0);
   assert.equal(await ev('state.report.automatic.items.length'),3);
-  await shot('08-automatic');
+  await shot('08-diagnosis');
   const result = {manual_url:`${base}/reports/${rid}`,three_checks_url:`${base}/reports/${fullDemo.id}`,automatic_url:`${base}/reports/${automaticDemo.id}`,metric_fields:metricFields,claim_fields:claimFields,unconfirmed:'insufficient',confirmed:finding,three_checks:fullResult.findings.map(f=>({text:f.claim.text,stated:f.claim.stated,actual:f.actual,status:f.status,formula:f.formula})),automatic:automaticDemo.automatic,errors};
   writeFileSync(`${directory}/result.json`,JSON.stringify(result,null,2));
   assert.deepEqual(errors,[]);

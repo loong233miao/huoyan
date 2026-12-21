@@ -1,10 +1,11 @@
 [CmdletBinding()]
 param(
     [switch]$CheckOnly,
-    [switch]$Questions,
-    [switch]$Background,
+    [switch]$Questions = $true,
+    [switch]$Background = $true,
+    [switch]$WaitForPort,
     [ValidateRange(1024,65535)]
-    [int]$Port = 8767,
+    [int]$Port = 8764,
     [ValidatePattern('^[A-Za-z0-9_-]{1,64}$')]
     [string]$Endpoint = 'Latest'
 )
@@ -18,8 +19,15 @@ if (-not (Test-Path -LiteralPath $python)) {
 if ($LASTEXITCODE -ne 0) {
     throw 'Install the Huawei Cloud API Gateway Python signing SDK documented in docs.'
 }
-if (-not $CheckOnly -and (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)) {
-    throw "Port $Port is already in use. Choose a free port with -Port."
+$listener = $null
+if (-not $CheckOnly) {
+    $listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($listener -and -not $WaitForPort) {
+        throw "Port $Port is already in use. To switch from a foreground Huoyan server, run .\start-agentarts.ps1 -Port $Port -WaitForPort."
+    }
+    if ($listener) {
+        Write-Host "Keep the old Huoyan window open until the new credentials have been verified."
+    }
 }
 
 function Read-PrivateValue([string]$Prompt) {
@@ -83,6 +91,14 @@ except (httpx.RequestError, ValueError) as error:
     $probe | & $python -
     if ($LASTEXITCODE -ne 0) { throw 'AgentArts gateway verification did not pass.' }
     $env:HUOYAN_AGENTARTS_GATEWAY_VERIFIED = '1'
+    if ($listener) {
+        $ownerId = $listener.OwningProcess
+        Write-Host "Verified. In the OLD Huoyan window for port $Port (server PID $ownerId), press Ctrl+C within 10 minutes. Keep THIS window open."
+        Wait-Process -Id $ownerId -Timeout 600 -ErrorAction SilentlyContinue
+        if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
+            throw "Port $Port is still occupied. No new server was started."
+        }
+    }
     if (-not $CheckOnly) { & (Join-Path $PSScriptRoot 'start.ps1') -Port $Port -Background:$Background }
 } finally {
     foreach ($name in $config.Keys) {

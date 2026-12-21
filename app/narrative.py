@@ -13,7 +13,7 @@ from app.core import UNITS
 VERSION = "narrative-v1"
 CJK = "\u4e00-\u9fff"
 TAGS = ("原文", "计算", "规则", "缺失", "研判")
-ITEMS = (  # (id, label in the report, kind)
+ITEMS = (  # 标识、报告中的项目名、类别
     ("receivables", "应收账款", "balance"), ("inventory", "存货", "balance"),
     ("revenue", "营业收入", "flow"), ("cost", "营业成本", "flow"),
     ("selling", "销售费用", "flow"), ("administrative", "管理费用", "flow"), ("research", "研发费用", "flow"),
@@ -105,7 +105,7 @@ def _judge(kind, item, said, reason, facts, indicators):
     if c is None or p is None:
         return "unverifiable", f"未提取到{NAMES[item]}的两期数据，无法核对。"
     if kind == "financial":
-        # 汇兑收益增加 / 利息收入增加 lower the expense; 汇兑损失 / 利息支出增加 raise it.
+        # 汇兑收益和利息收入会冲减财务费用，汇兑损失和利息支出则会增加费用。
         lowers = re.search(r"(?:汇兑收益|利息收入)[^，。]{0,4}增加|(?:汇兑损失|利息支出|利息费用)[^，。]{0,4}减少", reason)
         raises = re.search(r"(?:汇兑损失|利息支出|利息费用)[^，。]{0,4}增加|(?:汇兑收益|利息收入)[^，。]{0,4}减少", reason)
         if not (lowers or raises):
@@ -180,7 +180,6 @@ def brief(report, expl):
     missing = [NAMES.get(f["id"], f.get("label")) for f in d.get("facts", []) if f.get("current") in (None, "") and f["id"] in NAMES]
     if missing:
         out.append(line(f"未提取到：{'、'.join(missing)}；涉及这些数据的判断暂不作出。", "缺失"))
-    # Headline: the single most useful reading, in plain words.
     parts = []
     if rg is not None and pg is not None:
         pace = "高速增长" if rg >= 30 else "增长" if rg > 0 else "收入下滑"

@@ -132,10 +132,11 @@ try {
   await click('.catalog-row [data-action="tracking-edit"]');
   await ev(`document.querySelector('form[data-form="tracking"] textarea').value = '利润和现金为什么背离？'`);
   await click('form[data-form="tracking"] [type="submit"]');
-  await click('#go-workspace');
+  await click('.rs-mast [data-view="tracking"]');
+  await until(`location.pathname === '/tracking' && !document.querySelector('.rs-home')`);
   await until(`document.querySelector('#tracking-panel .track-latest')?.textContent.includes('三季报')`);
   assert.ok(await ev(`document.querySelector('#tracking-panel').textContent.includes('利润和现金为什么背离？')`));
-  await send('Page.navigate', {url: `${base}/?intro=0`});
+  await send('Page.navigate', {url: `${base}/tracking`});
   await until(`document.querySelector('#tracking-panel .track-question')?.textContent.includes('利润和现金为什么背离？')`);
   await click('.nav-item[data-view="library"]');
   await click('[data-action="catalog-mode"][data-id="saved"]');

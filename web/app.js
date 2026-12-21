@@ -4,8 +4,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const main = $("#main-content");
 const modal = $("#modal");
 const state = { view: "workspace", report: null, reports: [], tab: "diagnosis", filter: "all", search: "", busy: false, selected: new Set(), libQuery: "", libSort: "recent", libFilter: "all", compare: null };
-const labels = { mismatch: "待复核差异", consistent: "规则内一致", insufficient: "证据不足", not_comparable: "口径不可比" };
-const views = { workspace: "核查工作台", library: "报告资料库", compare: "并排对比", statistics: "年报经营坐标", rules: "规则与方法", status: "运行状态" };
+const views = { workspace: "核查工作台", library: "报告资料库", compare: "并排对比", tracking: "我的跟踪", rules: "规则与方法", status: "运行状态" };
 const kinds = { growth: "同比增幅", direction: "变化方向", amount: "披露金额" };
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const icon = name => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
@@ -27,6 +26,9 @@ async function api(path, options = {}) {
       : "这份报告或资源不存在，可能已被删除。";
     else if (response.status === 413) message = "文件过大，请选择 12 MB 以内的报告。";
     else if (response.status === 422) message = "输入格式有误，请检查文件类型和必填项。";
+    else if (response.status === 409) {
+      try { message = (await response.clone().json()).detail || message; } catch {}
+    }
     else if (response.status === 428) message = "请刷新页面以启动访客工作台，再试一次。";
     else if (response.status === 401 || response.status === 403) message = "访问验证已失效，请重新登录后重试。";
     console.error("Request failed", path, response.status);
@@ -64,6 +66,7 @@ async function task(message, action) {
 }
 
 async function loadChanges() {
+  if (state.report?.interim_view) return;
   const id = state.report?.id;
   if (!id || state.changes?.for === id) return;
   state.changes = null;
@@ -77,9 +80,45 @@ async function loadChanges() {
   if (state.tab === "changes" && state.view === "workspace") renderWorkspacePanel();
 }
 
-function resetLens() { state.claim = null; state.claimDraft = ""; state.changes = null; state.bridgeSide = "current"; state.ask = null; state.askDraft = ""; state.analystJob = state.report?.analysis_job || null; }
+function resetLens() { state.tab = "diagnosis"; state.research = null; state.claim = null; state.claimDraft = ""; state.changes = null; state.bridgeSide = "current"; state.ask = null; state.askDraft = ""; state.analystJob = state.report?.analysis_job || null; }
+const questionPolls = new Map();
 
-// The model analysis runs server-side in the background; update just its panel.
+async function pollFilingQuestion(rid, jid) {
+  if (questionPolls.has(rid)) return;
+  const token = {};
+  questionPolls.set(rid, token);
+  const sameReport = () => state.report?.id === rid;
+  const active = () => state.view === "workspace" && sameReport();
+  const renderJob = job => {
+    if (!sameReport()) return;
+    state.claimDraft = job.question || state.claimDraft;
+    if (job.status === "done" && job.result) state.claim = {kind: "filing_question", result: job.result};
+    else if (job.status === "queued" || job.status === "running") state.claim = {kind: "filing_question_job", job};
+    if (active() && state.tab === "claim") renderWorkspacePanel();
+  };
+  try {
+    let job = jid
+      ? await api(`/api/reports/${encodeURIComponent(rid)}/question/jobs/${encodeURIComponent(jid)}`)
+      : await api(`/api/reports/${encodeURIComponent(rid)}/question?latest=1`);
+    renderJob(job);
+    while (sameReport() && (job.status === "queued" || job.status === "running")) {
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      if (!sameReport()) return;
+      try { job = await api(`/api/reports/${encodeURIComponent(rid)}/question/jobs/${encodeURIComponent(job.id)}`); }
+      catch { continue; }
+      renderJob(job);
+    }
+  } catch (error) {
+    if (active()) {
+      state.claim = {kind: "filing_question", result: {status: "model_failed", provider: "agentarts", model_invoked: false, failure_reason: error.message || "观点验真任务读取失败。"}};
+      if (state.tab === "claim") renderWorkspacePanel();
+    }
+  } finally {
+    if (questionPolls.get(rid) === token) questionPolls.delete(rid);
+  }
+}
+
+// 轮询返回时用户可能已经换了报告。
 const periodAnalysisPolls = new Map();
 
 async function updatePeriodAnalysis(rid, start = false) {
@@ -134,6 +173,8 @@ async function pollAnalyst(rid, tries = 0) {
 async function refreshReports() {
   state.reports = await api("/api/reports");
   $("#library-count").textContent = state.reports.length;
+  try { await prepareTrackingReports(getTracking().map(item => item.code)); recordTracking(); }
+  catch { toast('浏览器未能保存本次跟踪记录，请检查存储空间。', true); }
 }
 
 function setView(view, updateHistory = true) {
@@ -152,6 +193,7 @@ function setView(view, updateHistory = true) {
     if (location.pathname + location.search !== path + query) history.pushState(null, "", path + query);
   }
   render();
+  if (updateHistory) window.scrollTo(0, 0);
 }
 
 let routeVersion = 0;
@@ -167,7 +209,6 @@ async function restoreRoute() {
       const report = await api(`/api/reports/${encodeURIComponent(decodeURIComponent(parts[1]))}`);
       if (version !== routeVersion) return;
       state.report = report; resetLens();
-      state.tab = report.diagnosis ? "diagnosis" : "automatic";
       setView("workspace", false);
       const evidenceId = new URLSearchParams(location.search).get("evidence");
       if (evidenceId) showEvidence(evidenceId);
@@ -194,38 +235,24 @@ async function restoreRoute() {
     } else throw new Error("Unknown route");
   } catch (error) {
     if (version !== routeVersion) return;
+    $('.rs-mast').outerHTML = researchMast(parts[0] === 'reports' ? 'library' : parts[0]);
     console.error(error);
     main.innerHTML = `<section class="empty route-empty"><h1>暂时无法打开这个页面</h1><p>${error.userSafe ? esc(error.message) : "页面地址可能已变更，请从资料库重新选择报告。"}</p><button class="btn btn-primary" data-view="library">前往资料库</button></section>`;
   }
 }
 addEventListener("popstate", restoreRoute);
 
-let disposeStatisticsDemo;
 function render() {
-  disposeStatisticsDemo?.();
-  disposeStatisticsDemo = null;
-  if (state.view === "workspace") main.innerHTML = state.report ? reportView() : homeView();
-  else if (state.view === "library") { main.innerHTML = libraryView(); if (state.libraryMode !== "saved") loadCatalog(); }
-  else if (state.view === "compare") main.innerHTML = compareView();
-  else if (state.view === "statistics") {
-    if (new URLSearchParams(location.search).get("mode") === "demo") {
-      main.innerHTML = statisticsDemoView();
-      disposeStatisticsDemo = bindStatisticsDemo(main.firstElementChild);
-    } else {
-      const focus = statisticsFocusedReports(location.search);
-      const cohorts = statisticsAnnualCohorts(state.reports, focus);
-      const { cohort } = statisticsAnnualSelection(cohorts, location.search);
-      main.innerHTML = statisticsAnnualView(cohorts, cohort, focus);
-      if (cohort?.points.length) disposeStatisticsDemo = bindStatisticsDemo(main.firstElementChild, { cohort, focus });
-      $("[data-cloud-year]")?.addEventListener("change", event => {
-        const url = new URL(location.href);
-        url.searchParams.set("year", event.target.value);
-        history.pushState(null, "", url);
-        render();
-        $("[data-cloud-year]")?.focus({ preventScroll: true });
-      });
-    }
+  $('.rs-mast').outerHTML = researchMast();
+  main.classList.toggle('rs-secondary', state.view !== 'workspace');
+  if (state.view === "workspace") main.innerHTML = researchWorkspace();
+  else if (state.view === "library") {
+    main.innerHTML = libraryView();
+    if (state.libraryMode === 'screen') loadMarketScreen();
+    else if (state.libraryMode !== 'saved') loadCatalog();
   }
+  else if (state.view === "compare") main.innerHTML = compareView();
+  else if (state.view === 'tracking') { main.innerHTML = trackingPanel(); refreshPinnedReviews(); }
   else if (state.view === "rules") main.innerHTML = rulesView();
   else main.innerHTML = statusView();
   main.firstElementChild?.classList.add("view-enter");
@@ -233,12 +260,16 @@ function render() {
   bindDropzone();
   const pill = $(".local-pill");
   if (pill && typeof engineLabel === "function") pill.lastChild.textContent = engineLabel(state.status);
-  if (state.view === "workspace" && state.report && typeof watchReportNav === "function") watchReportNav();
+  if (typeof watchReportNav === "function") watchReportNav();
   if (state.view === "workspace" && state.report && typeof loadReportRisk === "function") loadReportRisk();
   if (state.view === "workspace" && state.report && typeof loadCompanyOverview === "function") loadCompanyOverview();
+  if (state.view === "workspace" && state.report &&
+      (!state.claim || (state.claim.kind === "filing_question_job" && state.claim.job.status !== "done")))
+    pollFilingQuestion(state.report.id, state.claim?.job?.id);
+  if (state.view === 'workspace' && state.report?.interim_view) loadTrendBases(state.report);
   if (state.view === 'workspace' && state.analystJob?.status === 'running' && state.report?.analysis) pollAnalyst(state.report.id);
   if (state.view === 'workspace' && state.report?.interim_view?.ai?.job?.status === 'running') updatePeriodAnalysis(state.report.id);
-  if (state.view === 'workspace' && !state.report && typeof refreshTracking === 'function') refreshTracking();
+  if (state.view === 'tracking') refreshTracking();
 }
 
 function renderTray() {
@@ -254,7 +285,7 @@ function intake() {
 
 function homeView() {
   const n = state.reports.length;
-  return `<div class="home"><section class="home-head"><div><p class="home-kicker">核查工作台${n ? ` · ${n} 份报告` : ""}</p><h1>从一份财报开始。</h1><p class="home-lede home-hook"><span class="home-hook-accessible">利润涨了，现金跟上没有？上传即出结果，不用填指标。每一条判断，都能回到原文页码。</span><span class="home-hook-lines" aria-hidden="true"><span>利润涨了，现金跟上没有？</span><span>上传即出结果，不用填指标。</span><span>每一条判断，都能回到原文页码。</span></span></p></div><button class="palette-trigger" data-palette type="button">${icon("search")}<span>查找报告或功能</span><kbd>Ctrl K</kbd></button></section>${intake()}<ol class="home-steps"><li><b>上传</b>PDF / TXT</li><li><b>复算</b>收入 · 利润 · 现金</li><li><b>回看</b>数字一点即回原页</li></ol>${typeof trackingPanel === 'function' ? trackingPanel() : ''}<section class="home-recent"><div class="section-header"><h2>最近的报告</h2><button class="btn-text" data-view="library">全部报告 ${icon("arrow")}</button></div>${reportList(state.reports.slice(0, 3))}</section></div>`;
+  return `<div class="home"><section class="home-head"><div><p class="home-kicker">核查工作台${n ? ` · ${n} 份报告` : ""}</p><h1>从一份财报开始。</h1><p class="home-lede home-hook"><span class="home-hook-accessible">利润涨了，现金跟上没有？上传即出结果，不用填指标。每一条判断，都能回到原文页码。</span><span class="home-hook-lines" aria-hidden="true"><span>利润涨了，现金跟上没有？</span><span>上传即出结果，不用填指标。</span><span>每一条判断，都能回到原文页码。</span></span></p></div><button class="palette-trigger" data-palette type="button">${icon("search")}<span>查找报告或功能</span><kbd>Ctrl K</kbd></button></section>${intake()}<ol class="home-steps"><li><b>上传</b>PDF / TXT</li><li><b>复算</b>收入 · 利润 · 现金</li><li><b>回看</b>数字一点即回原页</li></ol><section class="home-recent"><div class="section-header"><h2>最近的报告</h2><button class="btn-text" data-view="library" data-library="saved">全部报告 ${icon("arrow")}</button></div>${reportList(state.reports.slice(0, 3))}</section></div>`;
 }
 
 function reportList(reports) {
@@ -269,27 +300,31 @@ function confirmDeleteReport(id) {
 
 function reportView() {
   const report = state.report;
-  if (report.interim_view) return interimReportView();
-  const legacy = !report.diagnosis ? `<div class="report-banner real">${icon("file")}<span>${esc(report.description)}</span></div>${report.automatic ? automaticSummary() : ""}` : "";
-  return `<div id="report-top">${scanPanel(report)}${typeof reportNav === "function" ? reportNav() : ""}${report.synthetic ? `<div class="report-banner">${icon("alert")}<span>当前为合成演示：公司、数字、陈述和页码均为自拟，不代表真实企业。</span></div>` : ""}${reportCockpit()}${readingGuide(report)}${companyOverview(report)}${listingRiskPanel(report)}${typeof analystDesk === "function" ? analystDesk() : ""}${briefDesk()}${legacy}<section class="workspace-panel" id="workspace-panel"><div class="tabs" role="tablist" aria-label="核查内容">${tabButton("diagnosis", "经营诊断", report.diagnosis?.attention_count ?? "")}${tabButton("explain", "管理层解释", report.narrative?.explanations.length || "")}${tabButton("bridge", "利润→现金", report.bridge?.status === "balanced" ? "✓" : "")}${tabButton("claim", "观点验真", "")}${tabButton("changes", "变化账本", "")}${tabButton("evidence", "全文检索", "")}${tabButton("automatic", "三项初筛", report.automatic?.items.length || "")}</div><div role="tabpanel">${workspacePanelContent()}</div><div class="panel-note">${icon("eye")}自动初筛与经营诊断由规则复算和财报原文支撑，可调用 AI 分析师深化解读。不预测股价，不构成投资建议。</div></section></div>`;
+  const legacy = !report.diagnosis && !report.interim_view ? `<div class="report-banner real">${icon("file")}<span>${esc(report.description)}</span></div>` : "";
+  const content = workspacePanelContent();
+  return `<div id="report-top">${scanPanel(report)}${typeof reportNav === "function" ? reportNav() : ""}${report.synthetic ? `<div class="report-banner">${icon("alert")}<span>当前为合成演示：公司、数字、陈述和页码均为自拟，不代表真实企业。</span></div>` : ""}
+    ${reportCockpit()}${legacy}
+    <section class="workspace-panel" id="workspace-panel"><div class="tabs" role="tablist" aria-label="核查内容">${tabButton("diagnosis", "经营诊断", report.diagnosis?.attention_count ?? "")}${tabButton("explain", "管理层解释", report.narrative?.explanations.length || "")}${tabButton("bridge", "利润→现金", report.bridge?.status === "balanced" ? "✓" : "")}${tabButton("claim", "观点验真", "")}${tabButton("changes", "变化账本", "")}${tabButton("evidence", "全文检索", "")}</div><div role="tabpanel">${content}</div><div class="panel-note">${icon("eye")}经营诊断由规则复算和财报原文支撑，可调用 AI 分析师深化解读。不预测股价，不构成投资建议。</div></section></div>`;
 }
 
 function scanPanel(report) {
   if (!report.scan_preview) return "";
   const {checked, recognized} = report.scan_preview;
   const rows = report.ocr_candidates || [];
-  const originalText = report.interim_view ? ["period-jump", "period-source"] : ["open-tab", "evidence"];
+  const originalText = state.research?.tab === 'sources' ? ['focus-search', 'evidence-search']
+    : ["open-tab", "evidence"];
   const amounts = rows.map(r => `<tr><th scope="row">${esc(r.metric)}</th><td>${esc(r.unit)}</td><td><strong>${esc(r.current)}</strong><small>${esc(r.current_period)}</small></td><td><strong>${esc(r.prior)}</strong><small>${esc(r.prior_period)}</small></td><td>${esc(Math.round(r.confidence * 100))}%</td><td>${srcLink(r.evidence_id, r.page)}</td></tr>`).join("");
   return `<details class="period-section ocr-panel"${rows.length ? " open" : ""}><summary>扫描件识别 · ${rows.length} 项金额待核对</summary><p class="subtle">检查 ${esc(checked)} 个无文字页，识别到 ${esc(recognized)} 页。OCR 金额仅供对照原件，经营诊断和风险提示使用可核验数据。</p>${rows.length ? `<div class="table-scroll"><table><thead><tr><th>财务指标</th><th>单位</th><th>本期金额</th><th>比较期金额</th><th>识别置信度</th><th>原文</th></tr></thead><tbody>${amounts}</tbody></table></div>` : '<p>未识别到期间、单位与金额列均清晰的主要指标表。</p>'}<button class="btn-text" data-action="${originalText[0]}" data-id="${originalText[1]}">在识别文字中搜索 ${icon("arrow")}</button></details>`;
 }
 
 function workspacePanelContent() {
-  const panels = {diagnosis: diagnosisPanel, bridge: bridgePanel, claim: claimPanel, explain: explainPanel, changes: changesPanel, automatic: automaticPanel, evidence: evidencePanel};
-  if (!Object.hasOwn(panels, state.tab)) state.tab = "automatic";
+  if (state.report.interim_view) return periodWorkspacePanel(state.report);
+  const panels = {diagnosis: diagnosisPanel, bridge: bridgePanel, claim: claimPanel, explain: explainPanel, changes: changesPanel, evidence: evidencePanel};
+  if (!Object.hasOwn(panels, state.tab)) state.tab = "diagnosis";
   return panels[state.tab]();
 }
 
-// Keep the report overview, expanded readings and form drafts mounted while switching tabs.
+// 切标签只更新面板，保留展开的原文和没填完的表单。
 function renderWorkspacePanel() {
   if (state.view !== "workspace" || !state.report) return;
   const panel = $("#workspace-panel [role=tabpanel]");
@@ -301,6 +336,7 @@ function renderWorkspacePanel() {
     button.classList.toggle("active", active);
     button.setAttribute("aria-selected", String(active));
   });
+  updateReportNav();
 }
 
 function renderAnalystDesk() {
@@ -311,27 +347,6 @@ function renderAnalystDesk() {
 }
 
 const tabButton = (id, label, badge) => `<button class="tab ${state.tab === id ? "active" : ""}" role="tab" aria-selected="${state.tab === id}" data-tab="${id}">${label}${badge !== "" && badge !== 0 ? `<span>${badge}</span>` : ""}</button>`;
-function automaticSummary() {
-  const a = state.report.automatic;
-  return `<div class="summary-grid">${[["自动提取", a.extracted_count, "项 / 共3项", "收入、归母净利润、经营现金流"], ["规则内一致", a.items.filter(i => i.status === "consistent").length, "项", "仅表内同比复算"], ["待复核差异", a.mismatch_count, "项", "不作企业风险定性"], ["无法判断", 3 - a.decided_count, "项", "缺项或基期/格式不支持"]].map(([label, value, unit, note]) => `<div class="stat-card"><div class="stat-label">${label}</div><div class="stat-number">${value}<small>${unit}</small></div><div class="stat-foot">${note}</div></div>`).join("")}</div><section class="coverage-strip"><div><span class="ledger-kicker">上传即输出</span><strong>无需填写指标与陈述</strong></div><p>${esc(a.notice)}<br><small>规则版本 ${esc(a.version)} · ${esc(new Date(a.analyzed_at).toLocaleString("zh-CN"))} · 本期与比较期自动配对，调整表优先使用调整后列。</small></p></section>`;
-}
-
-function disclosedGrowth(item) {
-  if (item.disclosed_not_applicable) return "不适用";
-  return item.stated_growth === null ? "未识别" : `${item.stated_growth}%`;
-}
-
-function automaticPanel() {
-  const a = state.report.automatic;
-  if (!a) return `<div class="empty"><p>点击一次即可读取已有原文并输出自动结果，不需要填写指标。</p><button class="btn btn-orange" data-action="automatic">自动分析 ${icon("arrow")}</button></div>`;
-  return `<div class="panel-toolbar"><div><h3>上传后的结果，在这里。</h3><span class="subtle">自动提取收入、归母净利润与经营现金流，复算并核对披露同比。</span></div><button class="btn btn-primary" data-action="export">${icon("download")}导出结果</button></div><div class="automatic-list">${a.items.map(item => `<article class="auto-card"><div class="ledger-card-top"><span class="ledger-kicker">自动初筛</span><span class="status-badge ${item.status}">${labels[item.status]}</span></div><h3>${esc(item.label)}</h3><p class="subtle">${esc(item.period || "期间未识别")} · ${esc(item.baseline || "未定位比较期")}${item.unit ? ` · 单位：${esc(item.unit)}` : ""}</p><div class="auto-values"><div>本期金额<strong>${item.current === null ? "未识别" : esc(pretty(item.current))}</strong></div><div>比较期金额<strong>${item.previous === null ? "未识别" : esc(pretty(item.previous))}</strong></div></div><div class="auto-growth"><span>表内披露同比 <b>${esc(disclosedGrowth(item))}</b></span><span>系统重新计算的同比 <b>${item.actual_growth === null ? "不作判断" : `${esc(item.actual_growth)}%`}</b></span></div><p>${esc(item.reason)}</p>${item.actual_growth !== null ? `<div class="formula">${esc(item.formula)}</div>` : ""}${item.evidence_id ? `${automaticSource(item)}` : `<p class="modal-help">没有足够来源，系统未补造数值。${item.candidate_pages ? `候选冲突页：${item.candidate_pages.join("、")}` : ""}</p>`}</article>`).join("")}</div><div class="panel-note">已输出可支持范围内的结果；未识别项目不是“零”，也不是“无异常”。扫描件 OCR 只用于定位原文，不参与金额和风险计算。</div>`;
-}
-
-function automaticSource(item) {
-  const continuation = item.continuation_evidence_id;
-  const next = continuation ? `<div class="source-link-row"><span>续页：第 ${esc(item.continuation_page)} ${locationLabel()} · 指标名称接续</span><button class="btn" data-action="evidence" data-id="${esc(continuation)}">${icon("eye")}查看原文续页</button></div>` : "";
-  return `<div class="source-link-row"><span>${icon("file")}来源：第 ${esc(item.page)} ${locationLabel()} · 主要指标表</span><button class="btn" data-action="evidence" data-id="${esc(item.evidence_id)}">${icon("eye")}${state.report.source_type === "pdf" ? "查看 PDF 原页" : "查看来源文字"}</button></div>${next}<details class="auto-source"><summary>展开整理后的数据对照</summary><div class="source-data"><p>根据自动提取结果整理，并非原件截图；精确排版请查看 PDF 原页。</p><dl>${[["本期", item.current], ["比较期", item.previous], ["披露同比", disclosedGrowth(item)]].map(([label, value]) => `<div><dt>${label}</dt><dd>${value === null ? "未识别" : esc(value)}${label === "披露同比" || value === null ? "" : ` ${esc(item.unit || "")}`}</dd></div>`).join("")}</dl></div><details class="raw-source"><summary>提取文字（备用，可能断行）</summary><pre>${esc(item.quote)}</pre>${continuation ? `<pre>${esc(item.continuation_quote)}</pre>` : ""}</details></details>`;
-}
 
 const sourceReader = { report: null, page: 1, zoom: 100 };
 
@@ -427,16 +442,9 @@ function evidenceRows() {
 function openReportSearch(query) {
   if (!state.report) return;
   state.search = String(query ?? "").trim();
-  const interim = !!state.report.interim_view;
-  const section = document.getElementById(interim ? "period-source" : "workspace-panel");
-  if (interim) {
-    if (section) section.open = true;
-    const list = $("#evidence-list");
-    if (list) list.innerHTML = evidenceRows();
-  } else {
-    state.tab = "evidence";
-    renderWorkspacePanel();
-  }
+  const section = document.getElementById("workspace-panel");
+  state.tab = "evidence";
+  renderWorkspacePanel();
   const field = $("#evidence-search");
   if (field) {
     field.value = state.search;
@@ -447,7 +455,10 @@ function openReportSearch(query) {
 
 function libraryView() {
   const attention = state.reports.filter(r => (r.diagnosis?.attention_count ?? 0) > 0).length;
-  return `<div><div class="library-heading"><div class="eyebrow"><i></i>资料库</div><h1>报告资料库</h1><p><b>${state.reports.length}</b> 份已入库报告<span class="dot-sep"></span><b>${attention}</b> 份有关注信号<span class="dot-sep"></span>勾选 2–4 份年报可对比</p></div><nav class="catalog-switch" aria-label="资料库范围"><button class="btn ${state.libraryMode !== "saved" ? "btn-primary" : ""}" data-action="catalog-mode" data-id="all" aria-pressed="${state.libraryMode !== "saved"}">全市场财报</button><button class="btn ${state.libraryMode === "saved" ? "btn-primary" : ""}" data-action="catalog-mode" data-id="saved" aria-pressed="${state.libraryMode === "saved"}">已入库 · ${state.reports.length}</button></nav>${state.libraryMode !== "saved" ? catalogView() : `${intake()}<div class="lib-toolbar"><label class="search-box">${icon("search")}<input id="lib-search" placeholder="搜索公司、代码或年份" aria-label="搜索报告" value="${esc(state.libQuery)}"></label><div class="lib-filters">${[["all", "全部"], ["attention", "有关注信号"], ["calm", "未触发"], ["interim", "季报 / 半年报"], ["none", "未诊断"]].map(([k, n]) => `<button class="filter ${state.libFilter === k ? "active" : ""}" data-action="lib-filter" data-id="${k}">${n}</button>`).join("")}</div><label class="lib-sort">排序<select id="lib-sort"><option value="recent" ${state.libSort === "recent" ? "selected" : ""}>最近上传</option><option value="attention" ${state.libSort === "attention" ? "selected" : ""}>关注信号多→少</option><option value="name" ${state.libSort === "name" ? "selected" : ""}>公司名称</option></select></label></div><div id="lib-results">${libraryGrid()}</div>`}</div>`;
+  const mode = ['screen', 'saved'].includes(state.libraryMode) ? state.libraryMode : 'all';
+  const modes = {all: '全市场财报', screen: '全市场筛选', saved: `已入库 · ${state.reports.length}`};
+  const tabs = Object.entries(modes).map(([key, label]) => `<button class="btn ${mode === key ? 'btn-primary' : ''}" data-action="catalog-mode" data-id="${key}" aria-pressed="${mode === key}">${label}</button>`).join('');
+  return `<div><div class="library-heading"><div class="eyebrow"><i></i>资料库</div><h1>报告资料库</h1><p><b>${state.reports.length}</b> 份已入库报告<span class="dot-sep"></span><b>${attention}</b> 份有关注信号<span class="dot-sep"></span>勾选 2–4 份年报可对比</p></div><nav class="catalog-switch" aria-label="资料库范围">${tabs}</nav>${mode === 'screen' ? '<section id="market-screen" aria-live="polite"></section>' : mode === 'all' ? catalogView() : `${intake()}<div class="lib-toolbar"><label class="search-box">${icon("search")}<input id="lib-search" placeholder="搜索公司、代码或年份" aria-label="搜索报告" value="${esc(state.libQuery)}"></label><div class="lib-filters">${[["all", "全部"], ["attention", "有关注信号"], ["calm", "未触发"], ["interim", "季报 / 半年报"], ["none", "未诊断"]].map(([k, n]) => `<button class="filter ${state.libFilter === k ? "active" : ""}" data-action="lib-filter" data-id="${k}">${n}</button>`).join("")}</div><label class="lib-sort">排序<select id="lib-sort"><option value="recent" ${state.libSort === "recent" ? "selected" : ""}>最近上传</option><option value="attention" ${state.libSort === "attention" ? "selected" : ""}>关注信号多→少</option><option value="name" ${state.libSort === "name" ? "selected" : ""}>公司名称</option></select></label></div><div id="lib-results">${libraryGrid()}</div>`}</div>`;
 }
 
 function rulesView() {
@@ -487,7 +498,6 @@ function statusView() {
     row("file", "管理层解释核对", "原话 vs 两期数据", "已运行"),
     row("search", "观点验真", "一句话拆成事实与推论", "已运行"),
     row("alert", "数字防火墙", "模型说的数字必须查得到", "已运行"),
-    row("search", "问火眼", st.ask === "agentarts" && st.agentarts_configured ? "火眼问答通过华为云 AgentArts 处理" : st.ask === "model" ? "模型理解口语提问" : "本地词典理解口语提问", st.ask === "agentarts" && st.agentarts_configured ? "AgentArts 模式" : st.ask === "model" ? "模型模式" : "规则模式"),
     row("eye", "AI 分析师", st.model_configured ? "六大主题结论 + 跟踪信号" : "配置模型后启用", st.model_configured ? "AI 可用" : "本地引擎"),
     row("eye", "正文与附注研读", "按报告运行，摘录与页码程序校验", st.semantic_extraction?.configured ? "已配置" : "待配置模型", !!st.semantic_extraction?.configured),
     row("pulse", "华为云 AgentArts", st.agentarts_configured ? "年报与定期财报 AI 研判 · 财报证据与经营判断" : "在本机 PowerShell 运行 start-agentarts.ps1 并按提示录入凭据", agentArtsBadge, !!(st.agentarts_connected || st.agentarts_gateway_verified))
@@ -497,8 +507,24 @@ function statusView() {
 
 function analysisConsent() {
   const target = state.status?.agentarts_configured ? "华为云 AgentArts 及其配置的模型" : "已配置的模型服务";
-  return `${target}将收到本期复算指标、少量原文和相关公开公告材料。出现值得验证的变化时，才补用后续财报中核实过的指标。整份 PDF 和跟踪笔记不发送。调用可能产生费用，是否继续？`;
+  return `${target}将收到本期复算指标、经营判断、少量原文和相关公开公告材料。跨年对照还会发送同公司上年年报的复算摘要和页码。出现值得验证的变化时，才补用后续财报中核实过的指标。整份 PDF 和跟踪笔记不发送。调用可能产生费用，是否继续？`;
 }
+
+document.addEventListener('input', event => {
+  if (event.target.matches('.rs-reverse input')) updateReverse(event.target);
+  if (event.target.matches('#ms-quarter-plan [name=share], #ms-quarter-plan [name=gross]') && activeMarketReview) {
+    delete activeMarketReview.adopted;
+    $('#ms-linked-basis').textContent = '已改为手填业务假设。';
+  }
+  if (event.target.matches('#screen-detail .rs-reverse input, #ms-quarter-plan input')) updateQuarterPlan();
+  if (event.target.matches('#ms-valuation input')) updateValuation(event.target.closest('#ms-valuation'), activeMarketReview);
+  if (event.target.matches('.rs-gross input')) updateGross(event.target);
+  if (event.target.matches('.rs-depreciation input')) updateDepreciation(event.target);
+  if (event.target.matches('.rs-sample-options input')) {
+    delete state.report.sampleComparison;
+    event.target.closest('.rs-samples').querySelector('[role="status"]').textContent = '';
+  }
+});
 
 function openModal(title, body, actions = "") {
   modal.classList.remove("source-reader");
@@ -526,7 +552,7 @@ async function openPairedEvidence(rid, eid, trigger) {
   trigger.disabled = true;
   try {
     const source = await api(`/api/reports/${encodeURIComponent(rid)}/evidence/${encodeURIComponent(eid)}`);
-    if (active() && !modal.open) showReportEvidence(source, eid);
+    if (active() && modal.open === modal.contains(trigger)) showReportEvidence(source, eid);
   } catch (error) {
     if (active()) toast(error.userSafe ? error.message : "配对原文暂不可用。", true);
   } finally {
@@ -536,7 +562,7 @@ async function openPairedEvidence(rid, eid, trigger) {
 
 function exportDialog() {
   const report = state.report;
-  openModal("导出核查报告", `<div class="modal-body"><p>${esc(report.name)}</p><p>${report.automatic ? `Markdown / JSON 包含经营诊断（如已生成）、可能解释、验证路径、同比初筛与原文；CSV 仅导出三项核心指标。无需手填即可导出。` : "导出已保存的报告与原文；如需三项初筛结果，请先自动分析。"}</p><p>Markdown 适合阅读和撰写参赛材料；JSON 保留完整输入、原文和结构化结果，便于联调。</p></div>`, `<div class="modal-actions">${report.automatic ? `<a class="btn" download href="/api/reports/${report.id}/export?format=csv">${icon("download")}CSV（3项核心指标）</a>` : ""}<a class="btn" download href="/api/reports/${report.id}/export?format=json">${icon("download")}JSON</a><a class="btn btn-primary" download href="/api/reports/${report.id}/export?format=md">${icon("download")}Markdown 报告</a></div>`);
+  openModal("导出核查报告", `<div class="modal-body"><p>${esc(report.name)}</p><p>${report.automatic ? `Markdown / JSON 包含经营诊断（如已生成）、可能解释、验证路径、同比复算与原文；CSV 仅导出三项核心指标。无需手填即可导出。` : "导出已保存的报告与原文；如需指标复算结果，请先自动分析。"}</p><p>Markdown 适合阅读和撰写参赛材料；JSON 保留完整输入、原文和结构化结果，便于联调。</p></div>`, `<div class="modal-actions">${report.automatic ? `<a class="btn" download href="/api/reports/${report.id}/export?format=csv">${icon("download")}CSV（3项核心指标）</a>` : ""}<a class="btn" download href="/api/reports/${report.id}/export?format=json">${icon("download")}JSON</a><a class="btn btn-primary" download href="/api/reports/${report.id}/export?format=md">${icon("download")}Markdown 报告</a></div>`);
 }
 
 async function uploadFile(file) {
@@ -547,7 +573,6 @@ async function uploadFile(file) {
     const form = new FormData();
     form.append("file", file);
     state.report = await api("/api/reports/upload", { method: "POST", body: form }); resetLens();
-    state.tab = state.report.diagnosis ? "diagnosis" : "automatic";
     state.search = "";
     state.filter = "all";
     await refreshReports();
@@ -570,6 +595,7 @@ $("#menu-button").addEventListener("click", () => { const open = $("#sidebar").c
 $("#sidebar-shade").addEventListener("click", closeSidebar);
 $("#file-input").addEventListener("change", e => uploadFile(e.target.files[0]));
 document.addEventListener("input", e => {
+  if (e.target.form?.dataset.form === 'screen-cost') e.target.form.nextElementSibling.textContent = '';
   if (e.target.name === "text" && e.target.form?.dataset.form === "claim") state.claimDraft = e.target.value;
   if (e.target.id === "evidence-search") { state.search = e.target.value; $("#evidence-list").innerHTML = evidenceRows(); }
   if (e.target.id === "lib-search") { state.libQuery = e.target.value; $("#lib-results").innerHTML = libraryGrid(); }
@@ -589,10 +615,12 @@ document.addEventListener("change", e => {
   }
   if (e.target.id === "lib-sort") { state.libSort = e.target.value; $("#lib-results").innerHTML = libraryGrid(); }
   if (e.target.matches('select') && e.target.form?.dataset.form === "catalog") applyCatalogForm(e.target.form);
+  if (e.target.matches('select') && e.target.form?.dataset.form === 'market-screen') e.target.form.requestSubmit();
 });
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape") closeSidebar();
-  // "/" jumps to the most relevant search box, like many research tools.
+  if (e.key === "Escape") {
+    closeSidebar();
+  }
   if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "") && !modal.open) {
     const box = $("#cockpit-search") || $("#evidence-search") || $("#lib-search");
     if (box) { e.preventDefault(); box.focus(); }
@@ -613,17 +641,75 @@ document.addEventListener("click", async event => {
     if (element.id === 'go-workspace') state.report = null;
     return setView(element.dataset.view);
   }
-  if (element.dataset.nav) { element.closest(".rn-more")?.removeAttribute("open"); document.getElementById(element.dataset.nav)?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
-  if (element.dataset.tab) { state.tab = element.dataset.tab; renderWorkspacePanel(); if (state.tab === "changes") loadChanges(); return; }
+  if (element.dataset.nav) {
+    element.closest(".rn-more")?.removeAttribute("open");
+    if (element.dataset.nav === "report-opinion" && state.tab !== "diagnosis") {
+      state.tab = "diagnosis";
+      renderWorkspacePanel();
+    }
+    document.getElementById(element.dataset.nav)?.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start"});
+    return;
+  }
+  if (element.dataset.tab) {
+    state.tab = element.dataset.tab;
+    renderWorkspacePanel();
+    if (state.tab === "changes") loadChanges();
+    if (state.tab === "claim" && (!state.claim || (state.claim.kind === "filing_question_job" && state.claim.job.status !== "done")))
+      void pollFilingQuestion(state.report.id, state.claim?.job?.id);
+    return;
+  }
   if (element.dataset.filter) { state.filter = element.dataset.filter; renderWorkspacePanel(); return; }
   const action = element.dataset.action;
   const id = element.dataset.id;
+  if (action?.startsWith('research-')) return researchAction(action, id);
   element.closest(".rn-more")?.removeAttribute("open");
   if (action === "upload") $("#file-input").click();
   else if (action === "catalog-mode") { state.libraryMode = id; render(); }
   else if (action === "catalog-page") { loadCatalog(Number(id)); }
+  else if (action === 'screen-page') loadMarketScreen(Number(id));
+  else if (action === 'screen-detail') openScreenDetail(id, element.dataset.period);
+  else if (action === 'screen-products') await loadPublicEvidence(element, 'products', productBreakdown, '正在核对公开产品分项与同期口径…');
+  else if (action === 'screen-capacity') await loadPublicEvidence(element, 'capacity', capacityReading, '正在核对国家统计局单季原表…');
+  else if (action === 'screen-operations') await loadPublicEvidence(element, 'operations', operationsReading, '正在查巨潮经营公告、定期报告及同期原件…');
+  else if (action === 'screen-investigate') await investigateCompany(element);
+  else if (action === 'screen-annual-evidence') await loadPublicEvidence(element, 'annual-evidence', annualReading, '正在核对近两份年报文字层、附注与经营目标…');
+  else if (action === 'screen-long-review') await loadPublicEvidence(element, 'long-review', longReading, '正在查询十年三表、资本配置、分配记录和最新机构预期…');
+  else if (action === 'screen-forensics') await loadPublicEvidence(element, 'forensics', forensicReading, '正在比对本期和上年同期三表明细…');
+  else if (action === 'check-close') await checkClosingValue(element);
+  else if (action === 'apply-close') {
+    applyClosingValue(element);
+    if (element.closest('#screen-detail')) updateQuarterPlan();
+  }
+  else if (action === 'use-business-base') adoptOperatingBase(activeMarketReview,element.closest('#ms-quarter-plan'));
+  else if (action === 'pin-review') {
+    try { updateQuarterPlan(); pinMarketReview(activeMarketReview); modal.close(); setView('tracking'); }
+    catch (error) { toast(error.message, true); }
+  }
+  else if (action === 'review-refresh') refreshPinnedReviews(true);
+  else if (action === 'review-online') {
+    const entries = pinnedReviews();
+    const item = entries.find(entry => entry.id === id);
+    if (!item || !state.status?.tracking_sync) return;
+    if (!item.online && !confirm('开启后，网页可见时每 30 分钟向巨潮查询该证券新公告，向东方财富补查未匹配的后续三表。只发送公开代码、主体和日期，不发送个人报告或假设。是否开启？')) return;
+    item.online = !item.online;
+    try { savePinnedReviews(entries); pinStatus.delete(id); rerenderTracking(); if (item.online) refreshPinnedReviews(true); }
+    catch { toast('无法保存联网设置。', true); }
+  }
+  else if (action === 'review-remove' && confirm('删除这条判断与已有复盘？不影响原报告。')) {
+    try { savePinnedReviews(pinnedReviews().filter(item => item.id !== id)); rerenderTracking(); }
+    catch { toast('无法更新本地记录。', true); }
+  }
+  else if (action === 'screen-reset') { screenFilters = {}; loadMarketScreen(1); }
   else if (action === 'tracking-edit') editTracking(id, element.dataset.company);
+  else if (action === 'tracking-refresh') await refreshTracking(true);
+  else if (action === 'tracking-import') await refreshTracking(true, id);
+  else if (action === 'tracking-peer') await refreshTracking(true, id, 'peer');
+  else if (action === 'tracking-read') {
+    try { markTrackingRead(id); rerenderTracking(); }
+    catch { toast('当前浏览器无法保存已读状态。', true); }
+  }
   else if (action === 'tracking-remove') {
+    if (!confirm('取消关注会删除这家公司在当前浏览器的跟踪记录和笔记，资料库财报不受影响。确定取消？')) return;
     try { saveTracking(id, '', [], '', true); modal.close(); render(); toast('已取消关注。'); }
     catch { toast('当前浏览器无法保存关注设置。', true); }
   }
@@ -640,7 +726,12 @@ document.addEventListener("click", async event => {
   else if (action === "market-import") await marketImport(element);
   else if (action === "period-companion") await marketImport(element, state.report.id);
   else if (action === "report-search") openReportSearch(element.dataset.query);
+  else if (action === 'focus-search') document.getElementById(id)?.focus();
   else if (action === "period-jump") {
+    if (!document.getElementById(id) && state.report?.interim_view) {
+      state.tab = id === 'period-ai' ? 'explain' : 'changes';
+      renderWorkspacePanel();
+    }
     const section = document.getElementById(id);
     if (section?.tagName === "DETAILS") section.open = true;
     section?.scrollIntoView({block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
@@ -660,31 +751,24 @@ document.addEventListener("click", async event => {
   else if (action === "print") window.print();
   else if (action === "page") openSourceReader(Number(element.dataset.page));
   else if (action === "jump-signal") {
-    if (state.tab !== "diagnosis") { state.tab = "diagnosis"; renderWorkspacePanel(); }
-    const card = document.getElementById(`signal-${id}`);
-    card?.scrollIntoView({ behavior: "smooth", block: "center" });
-    card?.classList.add("flash"); setTimeout(() => card?.classList.remove("flash"), 1600);
+    const detail = state.report.interim_view ? periodSignalDetail(state.report.interim_view, id) : diagnosisDetail(id);
+    if (detail) openModal("诊断依据", `<div class="modal-body signal-detail">${detail}</div>`);
+    else toast("这项诊断暂无明细。");
   }
   else if (action === "bridge-side") { state.bridgeSide = id; renderWorkspacePanel(); }
   else if (action === "claim-example") { state.claimDraft = claimExamples()[Number(id)]; const box = $(".claim-form textarea"); if (box) { box.value = state.claimDraft; box.focus(); } }
-  else if (action === "ask-example") { const box = $('[data-form="ask"] input'); if (box) { box.value = ASK_EXAMPLES[Number(id)]; box.form.requestSubmit(); } }
-  else if (action === "ask-intent") {
-    const inClaim = !!element.closest(".claim-answer");
-    await askHuoyan((inClaim ? state.claim?.answer : state.ask)?.question || "", id, inClaim);
-  }
   else if (action === "model-review") {
-    if (!confirm("将调用模型核查限量年报片段；片段会发送到已配置的模型服务，相同报告优先使用缓存。是否调用？")) return;
+    if (state.report.review?.mode === "model") return showReviewResult(state.report.review);
+    if (!confirm("将把少量年报片段发送到已配置的模型服务筛选证据，可能产生费用。相同报告优先使用缓存。是否继续？")) return;
+    if (modal.open) modal.close();
     await task("系统正在筛选原文证据并核对引用，请稍候…", async () => {
       const rid = state.report.id;
       let result;
       try { result = await api(`/api/reports/${rid}/review`, {method: "POST", body: JSON.stringify({consent: true})}); }
       catch { result = {model_failed: true}; }
       if (state.report?.id !== rid) return;
-      state.report.review = result;
-      state.tab = "diagnosis";
-      renderWorkspacePanel();
-      $(".review-desk")?.scrollIntoView({behavior: "smooth", block: "start"});
-      toast(result.model_failed ? "调用模型功能暂时失效，本次未生成 AI 结果。" : result.cached ? "已读取缓存，本次未重复请求模型。" : result.mode === "model" ? "证据筛选完成；引用可回溯，不代表原因已证实。" : result.model_note, !!result.model_failed);
+      if (result.mode === "model") state.report.review = result;
+      showReviewResult(result);
     });
   }
   else if (action === "copy-digest") {
@@ -728,7 +812,7 @@ document.addEventListener("click", async event => {
   });
   else if (action === "automatic") await task("正在自动提取与初筛…", async () => {
     state.report = await api(`/api/reports/${state.report.id}/automatic`, {method: "POST"}); resetLens();
-    state.tab = state.report.diagnosis ? "diagnosis" : "automatic"; await refreshReports(); render(); toast("自动结果已更新，可直接导出。");
+    await refreshReports(); render(); toast("自动结果已更新，可直接导出。");
   });
   else if (action === "diagnosis-demo") await task("正在生成合成经营诊断…", async () => {
     state.report = await api("/api/reports/diagnosis-demo", {method: "POST"});
@@ -737,7 +821,6 @@ document.addEventListener("click", async event => {
   });
   else if (action === "open-report") await task("正在打开报告…", async () => {
     state.report = await api(`/api/reports/${id}`); resetLens();
-    state.tab = state.report.diagnosis ? "diagnosis" : "automatic";
     state.filter = "all";
     state.search = "";
     setView("workspace");
@@ -745,45 +828,32 @@ document.addEventListener("click", async event => {
 
 });
 
-async function askHuoyan(text, intent, inClaim = false) {
-  if (!text) return;
-  if (!inClaim) state.askDraft = text;
-  const cloud = state.status?.ask === 'agentarts';
-  if (cloud) {
-    if (text.length < 2) return toast('请输入完整的问题。', true);
-    if (state.status.agentarts_configured === false) return toast('当前服务未配置 AgentArts。', true);
-    if (!confirm('华为云 AgentArts 及其配置的模型将收到你的问题、相关复算指标和少量原文，不发送整份财报。调用可能产生费用，是否继续？')) return;
-  }
-  await task(intent ? "按你选择的意思重新回答…" : "正在理解问题并查找证据…", async () => {
-    const rid = state.report.id;
-    let answer;
-    const body = cloud ? {text, consent: true} : intent ? {text, intent} : {text};
-    try { answer = await api(`/api/reports/${rid}/ask`, { method: "POST", body: JSON.stringify(body) }); }
-    catch (error) {
-      if (!cloud && state.status?.ask !== "model") throw error;
-      answer = {model_failed: true, question: text};
-    }
-    if (state.report?.id !== rid) return;
-    if (inClaim) state.claim = {kind: "answer", answer};
-    else state.ask = answer;
-    if (inClaim) renderWorkspacePanel();
-    else {
-      const desk = $("#brief-desk");
-      if (desk) { desk.outerHTML = briefDesk(); $("#brief-desk")?.classList.remove("view-enter"); }
-    }
-    $(inClaim ? ".claim-answer" : ".brief-desk .ask-answer")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  });
-}
-
 document.addEventListener("submit", async event => {
   if (event.target.dataset.form === 'tracking') {
     event.preventDefault();
     const form = event.target;
     try {
-      saveTracking(form.dataset.code, form.dataset.company, [...form.querySelectorAll('input[name="metric"]:checked')].map(x => x.value), form.elements.question.value);
-      modal.close(); render(); toast('已保存到工作台的「我的跟踪台」。');
+      const choices = [...form.querySelectorAll('select[name="rule"]')];
+      const source = form.dataset.source === state.report?.id || (state.view === 'workspace' && state.report && reportTitle(state.report).code === form.dataset.code) ? state.report : null;
+      await prepareTrackingReports([form.dataset.code]);
+      if (!form.isConnected || !modal.open) return;
+      saveTracking(form.dataset.code, form.dataset.company, [...form.querySelectorAll('input[name="metric"]:checked')].map(input => input.value), form.elements.question.value, false, {
+        source, auto: form.elements.auto?.checked, rules: choices.filter(input => input.value).map(input => input.dataset.key),
+        inverse: choices.filter(input => input.value === 'no').map(input => input.dataset.key),
+      });
+      modal.close(); render(); toast('已保存到「我的跟踪」。');
+      refreshTracking();
     } catch (error) { toast(error.name === 'Error' ? error.message : '当前浏览器无法保存关注设置。', true); }
     return;
+  }
+  if (event.target.dataset.form === 'screen-cost') {
+    event.preventDefault();
+    return renderCostScenario(event.target);
+  }
+  if (event.target.dataset.form === 'market-screen') {
+    event.preventDefault();
+    screenFilters = Object.fromEntries(new FormData(event.target));
+    return loadMarketScreen(1);
   }
   if (event.target.dataset.form === "catalog") {
     event.preventDefault();
@@ -794,12 +864,6 @@ document.addEventListener("submit", async event => {
     const q = event.target.elements.q.value.trim();
     if (q && !state.busy) return marketSearch(q);
     return;
-  }
-  if (event.target.dataset.form === "ask") {
-    event.preventDefault();
-    const text = event.target.elements.q.value.trim();
-    if (!text) return toast("先输入一个问题，说得不清楚也可以。", true);
-    return askHuoyan(text);
   }
   if (event.target.dataset.form === "claim") {
     event.preventDefault();
@@ -819,8 +883,14 @@ document.addEventListener("submit", async event => {
 });
 
 async function init() {
-  main.innerHTML = '<div class="empty"><span class="loading-message"><span class="spinner"></span>正在连接本地工作空间…</span></div>';
-  try { [state.status] = await Promise.all([api("/api/status").catch(() => null), refreshReports()]); await restoreRoute(); }
+  const route = location.pathname.split('/').filter(Boolean)[0] || 'workspace';
+  main.insertAdjacentHTML('beforebegin', researchMast(route === 'reports' ? 'library' : route));
+  const mast = $('.rs-mast');
+  mast.inert = true;
+  const loading = route === 'tracking' ? '正在加载我的跟踪…' : route === 'reports' ? '正在打开财报…' : '正在连接本地工作空间…';
+  main.innerHTML = `<div class="empty" role="status"><span class="loading-message"><span class="spinner"></span>${loading}</span></div>`;
+  try { state.status = await api("/api/status").catch(() => null); await refreshReports(); await restoreRoute(); startTracking(); }
   catch (error) { console.error(error); main.innerHTML = `<div class="empty">${icon("alert")}本地服务暂不可用<p>请确认后端服务已启动，再刷新页面。</p><button class="btn btn-primary" onclick="location.reload()">重新连接</button></div>`; }
+  finally { mast.inert = false; }
 }
 init();

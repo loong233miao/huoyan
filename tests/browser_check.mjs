@@ -56,7 +56,8 @@ async function visit(width, height, mobile, tag) {
   await evaluate("scrollTo(0,0)"); await sleep(900);
   await shot(`v3-${tag}-cockpit`);
   await evaluate(`document.querySelector('.signal.attention, .signal')?.click()`); await sleep(1200);
-  report[`${tag}-jump-flash`] = await evaluate("!!document.querySelector('.diagnosis-card.flash')");
+  report[`${tag}-signal-detail`] = await evaluate("!!document.querySelector('#modal[open] .diagnosis-card')");
+  await evaluate("document.querySelector('#modal').close()");
   await evaluate(`(() => { const f = document.querySelector('[data-form="fulltext"]'); f.elements.q.value = '存货'; f.requestSubmit(); })()`); await sleep(1200);
   report[`${tag}-search-summary`] = await evaluate("document.querySelector('.search-summary')?.textContent");
   report[`${tag}-marks`] = await evaluate("document.querySelectorAll('#evidence-list mark').length");
@@ -87,12 +88,13 @@ async function lenses(tag) {
   report[`${tag}-metric-no-pp`] = await evaluate("!/\\dpp/.test(document.querySelector('.mt-grid')?.textContent || 'x0pp')");
   report[`${tag}-metric-sample`] = await evaluate("document.querySelector('.mt-grid .mt-read')?.textContent");
   await shot(`v9-${tag}-metric-tiles`);
-  await evaluate(`(() => { const d = document.querySelector('#signal-growth .diagnosis-evidence'); d.open = true; document.querySelector('#signal-growth').scrollIntoView({block: 'start'}); })()`); await sleep(700);
+  await evaluate(`document.querySelector('.signal[data-id=growth]').click(); document.querySelector('#signal-growth .diagnosis-evidence').open = true`); await sleep(700);
   report[`${tag}-readable-values`] = await evaluate("document.querySelectorAll('#signal-growth .diagnosis-fact-values').length");
   report[`${tag}-raw-removed`] = await evaluate("document.querySelectorAll('.diagnosis-raw').length === 0");
   report[`${tag}-plain-explanation`] = await evaluate("!!document.querySelector('.diagnosis-fact-meaning') && !!document.querySelector('.diagnosis-fact-change')");
   report[`${tag}-diagnosis-overflow`] = await evaluate("document.documentElement.scrollWidth - innerWidth");
   await shot(`v4-${tag}-readable-facts`);
+  await evaluate("document.querySelector('#modal').close()");
 
   await evaluate(`document.querySelector('.lens[data-id="bridge"]').click()`); await sleep(1400);
   report[`${tag}-bridge-rows`] = await evaluate("document.querySelectorAll('.wf-row').length");
@@ -120,17 +122,13 @@ async function lenses(tag) {
   await shot(`v4-${tag}-changes`);
   await evaluate(`document.querySelector('[data-view="library"]').click()`); await sleep(400);
   await evaluate(`document.querySelector('[data-action="open-report"][data-id="${ids[1]}"]').click()`); await sleep(1000);
-  await evaluate(`(() => { const card = document.querySelector('#signal-receivables'); card.querySelector('.diagnosis-evidence').open = true; card.querySelector('.diagnosis-fact').scrollIntoView({block: 'start'}); })()`); await sleep(600);
+  await evaluate(`document.querySelector('.signal[data-id=receivables]').click(); document.querySelector('#signal-receivables .diagnosis-evidence').open = true`); await sleep(600);
   report[`${tag}-receivables-meaning`] = await evaluate("document.querySelector('#signal-receivables .diagnosis-fact-meaning')?.textContent");
   await shot(`v4-${tag}-plain-receivables`);
-  await evaluate("document.querySelector('.review-desk')?.scrollIntoView({block: 'start'}); scrollBy(0,-90)"); await sleep(700);
-  report[`${tag}-review-topics`] = await evaluate("document.querySelectorAll('.review-topic').length");
-  report[`${tag}-review-overflow`] = await evaluate("document.documentElement.scrollWidth - innerWidth");
-  report[`${tag}-candidates-closed`] = await evaluate("document.querySelectorAll('.review-check details[open]').length === 0");
-  await shot(`automatic-review-${tag}`);
-  await evaluate("document.querySelector('.review-check details').open = true"); await sleep(200);
-  report[`${tag}-expanded-review-overflow`] = await evaluate("document.documentElement.scrollWidth - innerWidth");
-  await evaluate("document.querySelector('.review-check details').open = false");
+  await evaluate("document.querySelector('#modal').close(); document.querySelector('[data-tab=evidence]').click(); document.querySelector('[data-nav=report-opinion]').click()"); await sleep(700);
+  report[`${tag}-opinion`] = await evaluate("document.querySelectorAll('#report-opinion').length === 1 && !!document.querySelector('.diagnosis-wrap .mt-grid + #report-opinion') && !document.querySelector('#report-top .review-desk, #report-top .diagnosis-card')");
+  report[`${tag}-opinion-overflow`] = await evaluate("document.documentElement.scrollWidth - innerWidth");
+  await shot(`opinion-${tag}`);
   // v0.5: one-page brief, loose question, management explanations
   await evaluate("document.querySelector('.brief-desk')?.scrollIntoView({block: 'start'})"); await sleep(900);
   report[`${tag}-brief-headline`] = await evaluate("document.querySelector('.memo h2')?.textContent");
@@ -174,6 +172,6 @@ console.log(JSON.stringify(report, null, 2));
 ws.close(); edge.kill();
 
 if (errors.length || Object.entries(report).some(([k,v]) => k.endsWith('overflow') && v > 0) || !report['desktop-raw-removed'] || !report['mobile-raw-removed'] || !report['desktop-plain-explanation'] || !report['mobile-plain-explanation'] || !report['desktop-readable-values'] || !report['desktop-ask-understood'] || !report['mobile-ask-understood'] || !report['desktop-explain-cards']) process.exitCode = 1;
-if (['desktop', 'mobile'].some(tag => !report[`${tag}-general-answer`] || !report[`${tag}-claim-alternative`] || report[`${tag}-review-topics`] !== 4 || !report[`${tag}-candidates-closed`] || report[`${tag}-analyst-cards`] !== 6 || !report[`${tag}-analyst-no-homework`] || !report[`${tag}-ask-verdict`])) process.exitCode = 1;
+if (['desktop', 'mobile'].some(tag => !report[`${tag}-general-answer`] || !report[`${tag}-claim-alternative`] || !report[`${tag}-signal-detail`] || !report[`${tag}-opinion`] || report[`${tag}-analyst-cards`] !== 6 || !report[`${tag}-analyst-no-homework`] || !report[`${tag}-ask-verdict`])) process.exitCode = 1;
 if (['desktop', 'mobile'].some(tag => report[`${tag}-semantic-cards`] < 1)) process.exitCode = 1;
 if (['desktop', 'mobile'].some(tag => !report[`${tag}-nav-sticky`] || !report[`${tag}-nav-jump`] || !String(report[`${tag}-nav-links`]).includes('原文研读') || report[`${tag}-pill`] !== '本地分析引擎')) process.exitCode = 1;

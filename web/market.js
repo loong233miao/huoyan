@@ -20,12 +20,12 @@ async function marketApi(path, options) {
 }
 
 const marketRequests = new WeakMap();
-async function marketInto(node, action) {
+async function marketInto(node, action, loading = '正在向巨潮资讯查询…') {
   if (!node) return;
   const token = {};
   marketRequests.set(node, token);
   const current = () => node.isConnected && marketRequests.get(node) === token;
-  node.textContent = "正在向巨潮资讯查询…";
+  node.textContent = loading;
   try { const content = await action(); if (current()) node.innerHTML = content; }
   catch (error) { console.error(error); if (current()) node.textContent = error.message; }
 }
@@ -207,20 +207,24 @@ function marketRisk(code, button) {
 
 async function openMarketReport(id) {
   const report = await api(`/api/reports/${encodeURIComponent(id)}`);
-  state.report = report; resetLens(); state.tab = report.diagnosis ? "diagnosis" : "automatic";
+  state.report = report; resetLens();
   state.search = ""; state.filter = "all";
   if (modal.open) modal.close();
   setView("workspace");
 }
 
+function importMarketFiling({code, year, kind, id}) {
+  const route = kind && kind !== "annual" ? "interim" : `${encodeURIComponent(code)}/annual/${encodeURIComponent(year)}`;
+  return marketApi(route, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id})});
+}
+
 async function marketImport(button, returnTo = null) {
   const {id, year, kind, disclosure} = button.dataset;
-  const route = kind && kind !== "annual" ? "interim" : `${encodeURIComponent(id)}/annual/${encodeURIComponent(year)}`;
   const status = $("#market-import-status", modal.open ? modal : document);
   await task("正在下载官方财报并解析原文…", async () => {
     let data;
     try {
-      data = await marketApi(route, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: disclosure})});
+      data = await importMarketFiling({code: id, year, kind, id: disclosure});
     } catch (error) {
       console.error(error);
       if (status?.isConnected) status.textContent = error.message;

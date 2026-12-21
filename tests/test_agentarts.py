@@ -122,6 +122,7 @@ class AgentArtsTest(unittest.TestCase):
                 url = f"/api/reports/{current['id']}/{endpoint}"
                 self.assertTrue(client.get('/api/status').json()['agentarts_configured'])
                 self.assertFalse(client.get('/api/status').json()['agentarts_connected'])
+                self.assertIn('调用华为云 AgentArts', client.get('/api/status').json()['claim_check'])
                 self.assertEqual(client.get(url).json()['job']['status'], 'idle')
                 self.assertEqual(client.post(url, json={'consent': False}).status_code, 422)
                 self.assertEqual(calls, [])

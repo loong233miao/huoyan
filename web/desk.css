@@ -1,7 +1,5 @@
-/* v0.5 desk: one-page brief, ask, management-explanation checks, plus a restrained premium pass. */
 :root{--hair:#e4e5dc;--hair-strong:#d3d6c9;--ink-soft:#4a534d;--muted-2:#6d756c;--serif:var(--display);--shadow-soft:0 1px 2px #1d2a220a,0 12px 32px -22px #1d2a2240}
 
-/* ---------- atmosphere & type hierarchy ---------- */
 body{background:radial-gradient(1200px 520px at 100% -10%,#efe9dc80,transparent 60%),radial-gradient(900px 480px at -10% 110%,#e7eee580,transparent 60%),var(--paper);background-attachment:fixed}
 .topbar{background:#f8f7f2d9;backdrop-filter:saturate(1.2) blur(10px);position:sticky;top:0;z-index:20}
 .sidebar{background:linear-gradient(180deg,#fbfaf6,#f5f4ee)}
@@ -21,19 +19,19 @@ body{background:radial-gradient(1200px 520px at 100% -10%,#efe9dc80,transparent 
 .tab-group-label{font:var(--text-xs) var(--number);letter-spacing:1.5px;color:#a2a897;flex-shrink:0}
 :focus-visible{outline:2px solid #df543266;outline-offset:2px}
 
-/* ---------- provenance tags ---------- */
+/* 原文来源 */
 .prov{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:20px;padding:0 7px;border-radius:var(--radius-sm);font-size:var(--text-xs);letter-spacing:.5px;border:1px solid;flex-shrink:0;line-height:1}
 .prov.src{color:#2f6650;border-color:#bcd3c4;background:#eef5ef}
 .prov.calc{color:#7a5b1d;border-color:#e3d2a8;background:#fbf5e6}
 .prov.rule{color:#b0432a;border-color:#efc6b6;background:#fdf1eb}
 .prov.miss{color:#7e837b;border-color:#dcddd5;background:#f3f3ee;border-style:dashed}
 
-/* ---------- brief desk ---------- */
+/* 报告摘要 */
 .brief-desk{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:18px;margin:0 0 22px}
-.memo,.ask-box,.ask-answer{background:var(--white);border:1px solid var(--hair);border-radius:var(--radius-md);box-shadow:var(--shadow-soft)}
+.memo{background:var(--white);border:1px solid var(--hair);border-radius:var(--radius-md);box-shadow:var(--shadow-soft)}
 .memo{padding:28px 32px 22px;position:relative;overflow:hidden}
 .memo::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:linear-gradient(180deg,var(--orange),#e9a07f 60%,transparent)}
-.memo>header,.ask-box>header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--hair)}
+.memo>header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--hair)}
 .memo-kicker{font:var(--text-xs) var(--number);letter-spacing:2px;color:#8d927f}
 .memo-legend{display:flex;gap:6px;flex-wrap:wrap}
 .memo h2{font:400 var(--text-lg)/1.5 var(--serif);margin:20px 0 16px;color:var(--ink);letter-spacing:.3px}
@@ -42,37 +40,8 @@ body{background:radial-gradient(1200px 520px at 100% -10%,#efe9dc80,transparent 
 .memo-lines li:first-child{border-top:0}
 .memo-note{margin:14px 0 0;font-size:var(--text-xs);color:var(--muted-2);border-top:1px dashed var(--hair-strong);padding-top:12px}
 
-.ask-box{padding:24px 24px 20px;display:flex;flex-direction:column;gap:14px;background:linear-gradient(180deg,#fffefa,#f8f7f1)}
-.ask-box h3{font:400 var(--text-lg)/1.55 var(--serif);margin:4px 0 0;color:var(--ink)}
-.mode-badge{display:inline-flex;align-items:center;gap:6px;font-size:var(--text-xs);color:var(--muted-2);border:1px solid var(--hair-strong);border-radius:999px;padding:3px 10px;background:#fff}
-.mode-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:#b8bcae}
-.mode-badge.model{color:#2f6650;border-color:#bcd3c4}.mode-badge.model::before{background:#42745f;box-shadow:0 0 0 3px #42745f22}
-.ask-form{display:flex;gap:8px;background:#fff;border:1px solid var(--hair-strong);border-radius:var(--radius-md);padding:5px;transition:border-color .2s,box-shadow .2s}
-.ask-form:focus-within{border-color:#e9a07f;box-shadow:0 0 0 4px #df54321a}
-.ask-form input{flex:1 1 auto;min-width:0;border:0;outline:0;background:none;padding:8px 10px;font-size:var(--text-sm);color:var(--ink)}
-.ask-form .btn{flex-shrink:0;white-space:nowrap;border-radius:var(--radius-sm);display:inline-flex;align-items:center;gap:6px}
-.ask-form .btn svg{width:14px;height:14px}
-.ask-examples{display:flex;flex-wrap:wrap;gap:7px}
-.ask-hint{margin:auto 0 0;font-size:var(--text-xs);color:var(--muted-2);line-height:1.7}
 
-.ask-answer{grid-column:1/-1;padding:24px 30px;display:grid;gap:14px}
-.ask-q{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-.ask-q span{font:var(--text-xs) var(--number);letter-spacing:1.5px;color:#9a9f90}
-.ask-q q{font:400 var(--text-lg)/1.5 var(--serif);color:var(--ink)}
-.ask-understood{margin:0;padding:12px 16px;border-radius:var(--radius-sm);background:#f1f5ef;border:1px solid #d7e3d8;color:#2f513f;font-size:var(--text-sm)}
-.ask-alt{display:flex;align-items:center;flex-wrap:wrap;gap:7px;font-size:var(--text-xs);color:var(--muted-2)}
-.ask-alt>span{margin-right:3px}
-.ask-summary{border-left:3px solid var(--sand);padding:4px 0 4px 16px}
-.ask-summary p{margin:0;font-size:var(--text-sm);color:var(--ink-soft);line-height:1.8}
-.ask-summary small{display:block;margin-top:6px;font-size:var(--text-xs);color:#9b7a33}
-.ask-blocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
-.ask-blocks section{border:1px solid var(--hair);border-radius:var(--radius-md);padding:14px 18px;background:#fdfcf8}
-.ask-blocks h4{margin:0 0 4px;font:500 var(--text-md) var(--serif);color:var(--ink)}
-.ask-blocks .memo-lines li{font-size:var(--text-sm);padding:9px 0}
-.ask-hits{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.ask-hits li{display:flex;gap:12px;align-items:baseline;padding:10px 14px;border:1px solid var(--hair);border-radius:var(--radius-sm);font-size:var(--text-sm);color:var(--ink-soft);background:#fdfcf8}
-
-/* ---------- management explanations ---------- */
+/* 管理层解释 */
 .explain-hero{display:flex;justify-content:space-between;align-items:flex-end;gap:28px;padding-bottom:20px;border-bottom:1px solid var(--hair)}
 .explain-hero h2{font:400 var(--text-lg)/1.45 var(--serif);margin:8px 0 10px}
 .explain-hero p{margin:0;max-width:640px;color:var(--muted-2);font-size:var(--text-sm);line-height:1.8}
@@ -98,22 +67,16 @@ body{background:radial-gradient(1200px 520px at 100% -10%,#efe9dc80,transparent 
 .q-list small{font-size:var(--text-xs);color:var(--muted-2);display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .copy-pre{white-space:pre-wrap;max-height:55vh;overflow:auto;background:#f8f7f2;border:1px solid var(--hair);border-radius:var(--radius-sm);padding:14px;font-size:var(--text-sm);line-height:1.75}
 
-/* ---------- motion (subtle, once) ---------- */
 .brief-desk .memo{animation:rise .5s ease both}
-.brief-desk .ask-box{animation:rise .5s .08s ease both}
 .memo .memo-lines li{animation:rise .45s ease both}
 .memo .memo-lines li:nth-child(2){animation-delay:.05s}.memo .memo-lines li:nth-child(3){animation-delay:.1s}.memo .memo-lines li:nth-child(4){animation-delay:.15s}.memo .memo-lines li:nth-child(n+5){animation-delay:.2s}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-/* ---------- responsive ---------- */
 @media(max-width:1100px){.brief-desk{grid-template-columns:1fr}}
 @media(max-width:680px){
   .memo{padding:20px 18px 16px}.memo h2{font-size:var(--text-lg)}
   .memo-lines li{grid-template-columns:auto minmax(0,1fr);font-size:var(--text-sm)}
   .memo-lines li .page-link{grid-column:2;justify-self:start}
-  .ask-box{padding:18px}.ask-box h3{font-size:var(--text-md)}
-  .ask-answer{padding:18px}
-  .ask-blocks{grid-template-columns:1fr}
   .explain-hero{flex-direction:column;align-items:flex-start}.explain-hero h2{font-size:var(--text-lg)}
   .explain-count{width:100%}.explain-count span{flex:1;min-width:0}
   .explain-grid{grid-template-columns:1fr}
@@ -121,9 +84,8 @@ body{background:radial-gradient(1200px 520px at 100% -10%,#efe9dc80,transparent 
   .questions{padding:16px}
   .topbar{position:relative}
 }
-@media print{.ask-box,.ask-answer{display:none}.brief-desk{grid-template-columns:1fr}.memo{box-shadow:none}}
+@media print{.brief-desk{grid-template-columns:1fr}.memo{box-shadow:none}}
 
-/* Investigation cards lead with reading guidance, not lossy PDF table rows. */
 .diagnosis-leads .diagnosis-section-head h3{font:400 var(--text-lg)/1.5 var(--display);margin-top:8px}
 .lead-intro{color:var(--muted-2);font-size:var(--text-sm);margin:0 0 22px;line-height:1.8}
 .diagnosis-lead-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}

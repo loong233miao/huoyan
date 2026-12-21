@@ -20,6 +20,15 @@ const bridge = {status: 'balanced', page: 146, evidence_id: 'p146', residual: {c
 ctx.state.report = {id: 'r', name: 'x', pages: 200, bridge, profile: {code: {value: '300502'}, year: {value: '2025'}}, diagnosis: {facts: [], cards: []}};
 
 const html = vm.runInContext('bridgePanel()', ctx);
+const inline = vm.runInContext('financialBridgeTable(state.report.bridge)', ctx);
+assert.match(inline, /净利润[\s\S]*10\.00[\s\S]*8\.00/);
+assert.match(inline, /存货的减少[\s\S]*-6\.00[\s\S]*0\.00/);
+assert.match(inline, /使用权资产折旧[\s\S]*空/);
+assert.match(inline, /<tfoot>[\s\S]*经营活动现金流量净额[\s\S]*7\.00[\s\S]*9\.00[\s\S]*data-id="p147"/);
+assert.doesNotMatch(inline, /bridge-hero|bridge-side|workspace-panel/);
+const unavailable = vm.runInContext('financialBridgeTable({...state.report.bridge, status:"missing", reason:"无法核对<script>"})', ctx);
+assert.match(unavailable, /无法核对&lt;script&gt;/);
+assert.doesNotMatch(unavailable, /<table/);
 assert.match(html, /0\.70/, 'cash per profit ratio rendered');
 assert.match(html, /上期 1\.13 元/);
 assert.match(html, /经营活动现金流量净额/);

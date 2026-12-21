@@ -4,7 +4,9 @@ const assert = require('node:assert/strict');
 const ctx = vm.createContext({
   state: {report: {}},
   esc: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
-  icon: () => '', pretty: String, locationLabel: () => '页'
+  icon: () => '', pretty: String, locationLabel: () => '页',
+  researchOpinion: () => '<article id="report-opinion">火眼观点</article>',
+  reviewPanel: () => '<section class="review-desk">自动核查</section>'
 });
 vm.runInContext(fs.readFileSync('web/diagnosis.js', 'utf8'), ctx);
 assert.match(vm.runInContext('diagnosisPanel()', ctx), /自动分析/);
@@ -16,25 +18,31 @@ ctx.state.report.diagnosis = {
   cards: [{id:'growth',title:'增长',status:'attention',conclusion:'<script>',fact_ids:['revenue'],formulas:['a/b'],alternatives:['假设'],checks:['反证'],lead_terms:['毛利率'],missing:[]}],
   leads: [{id:'l1',terms:['毛利率'],quote:'<img>',page:1,evidence_id:'p1'}]
 };
-const html = vm.runInContext('diagnosisPanel()', ctx);
+const panel = vm.runInContext('diagnosisPanel()', ctx);
+assert.match(panel, /mt-grid[\s\S]*report-opinion[\s\S]*diagnosis-method/);
+assert.doesNotMatch(panel, /诊断卡|diagnosis-card|六个问题|经营变化|review-desk|diagnosis-leads/);
+assert.match(panel, /未识别/);
+ctx.state.report.review = {topics: []};
+assert.equal(vm.runInContext('diagnosisPanel()', ctx), panel);
+assert.equal(vm.runInContext('diagnosisDetail("unknown")', ctx), '');
+const html = vm.runInContext('diagnosisDetail("growth")', ctx);
 assert.ok(!html.includes('<script>'));
 assert.ok(html.includes('&lt;script>'));
 assert.match(html, /常见成因/, 'without an analysis, triggered cards show collapsed typical causes');
 assert.ok(!html.includes('反证') && !html.includes('怎么验证'), 'no verification homework for the reader');
-assert.match(html, /未识别/);
-assert.match(html, /关键词/);
+assert.match(html, /相关原文线索/);
 assert.match(html, /data-action="evidence"/);
 assert.match(html, /class="diagnosis-fact-values"/, 'facts have labeled period/value tiles');
 assert.ok(!html.includes('diagnosis-raw'), 'lossy PDF rows are removed, not merely collapsed');
 assert.match(html, /整理后的数据，不是 PDF 原表/, 'do not misrepresent reconstructed data as the original');
 ctx.state.report.diagnosis.cards[0].status = 'observed';
 ctx.state.report.diagnosis.cards[0].alternatives = ['毛利承压或低毛利业务占比增加。'];
-const observed = vm.runInContext('diagnosisPanel()', ctx);
+const observed = vm.runInContext('diagnosisDetail("growth")', ctx);
 assert.ok(!observed.includes('diagnosis-followup'), 'untriggered cards show no adverse hypotheses');
 assert.ok(!observed.includes('<h4>可能解释'), 'do not show adverse hypotheses as explanations for an untriggered signal');
 ctx.state.report.diagnosis.facts[0].current = '0';
 ctx.state.report.diagnosis.facts[0].previous = null;
-const zero = vm.runInContext('diagnosisPanel()', ctx);
+const zero = vm.runInContext('diagnosisDetail("growth")', ctx);
 assert.match(zero, /未提取/);
 assert.match(zero, /<strong>0<\/strong>/, 'actual zero stays zero');
 const ar = {id:'receivables', label:'应收账款账面价值', current:'2538533232.43', previous:'715139103.21',

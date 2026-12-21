@@ -54,7 +54,7 @@ class AgentArts:
         headers['X-Sdk-Content-Sha256'] = 'UNSIGNED-PAYLOAD'
         if self._security_token:
             headers['X-Security-Token'] = self._security_token
-        # AgentArts gateways may rewrite routing queries; V11 signs only the path.
+        # 网关可能改写查询参数，V11 签名时从请求地址里去掉查询串。
         signed = signer.HttpRequest('POST', url._replace(query='').geturl(), headers, body)
         request_signer = signer.Signer(algorithm='V11-HMAC-SHA256', region_id=self._region)
         request_signer.Key, request_signer.Secret = self._access_key, self._secret_key
@@ -118,7 +118,7 @@ class AgentArtsReading:
 
     def __init__(self, runtime, kind, verification, session_id):
         self.runtime, self.kind, self._session_id = runtime, kind, session_id
-        # Retain the detailed local result in the report. The runtime only receives its outcome.
+        # 复核明细留在本机，运行时只需要状态和可比指标数。
         self.outcome = ({'status': verification['status'], 'comparable_indicators': len(verification['facts'])}
                         if verification else {'status': 'not_found', 'comparable_indicators': 0})
 
@@ -138,10 +138,19 @@ class AgentArtsQuestion:
     def __init__(self, runtime, kind):
         self.runtime, self.kind = runtime, kind
         self.model = ''
+        self.question_id = None
+        self.invoked = False
 
     def chat(self, system, user, max_tokens=5000, timeout=None):
+        question_id = uuid4().hex[:16]
+        self.invoked = True
         data = self.runtime._invoke({'protocol': PROTOCOL, 'phase': 'question', 'report_kind': self.kind,
+                                     'question_id': question_id,
                                      'facts': json.loads(user), 'instructions': system, 'max_tokens': max_tokens},
                                     timeout or 65, uuid4().hex)
+        if 'question_id' in data:
+            if data['question_id'] != question_id:
+                raise ValueError('Mismatched AgentArts question receipt')
+            self.question_id = question_id
         text, self.model = _model_result(data)
         return text

@@ -12,8 +12,10 @@ function marginCheckPanel(checks) {
 }
 
 function periodSources(sources, label) {
-  const locations = new Map((sources || []).map(s => [`${s.report_id}:${s.page}`, s]));
-  return [...locations.values()].map(s => s.report_id === state.report.id
+  const locations = new Map((sources || []).map(s => [`${s.report_id || s.url}:${s.page}`, s]));
+  return [...locations.values()].map(s => s.url && officialPdf(s.url) && Number.isInteger(s.page) && s.page > 0
+    ? `<a class="evidence-tag" href="${officialPdf(s.url)}#page=${s.page}" target="_blank" rel="noopener noreferrer">${esc(s.year)} 年同期原文 · 第 ${s.page} 页 ↗</a>`
+    : s.report_id === state.report.id
     ? `<button class="evidence-tag" data-action="evidence" data-id="${esc(s.evidence_id)}">${esc(label)} · ${esc(s.page)} ${locationLabel()}</button>`
     : /^[a-f0-9]{32}$/.test(s.report_id || "") ? `<button type="button" class="evidence-tag" data-action="paired-evidence" data-id="${esc(s.evidence_id)}" data-report="${s.report_id}">${esc(label)} · 配对报告原文 ${esc(s.page)} 页</button>` : "").join("");
 }
@@ -122,25 +124,128 @@ function balancePanel(rows) {
   return `<details id="period-balance" class="period-section"><summary>期末资产与负债</summary><p class="subtle">资产负债表是时点数据：本期末对比上年末，不是单季环比。货币资金不一定都能自由支配。</p><div class="table-scroll" tabindex="0" role="region" aria-label="期末资产负债对比表"><table class="period-table period-balance-table"><thead><tr><th scope="col">指标</th><th scope="col">本期末</th><th scope="col">上年末</th><th scope="col">来源</th></tr></thead><tbody>${rows.map(row => `<tr><th scope="row">${esc(row.label)}</th><td>${esc(periodValue(row.value, row.unit))}</td><td>${esc(periodValue(row.previous, row.unit))}</td><td>${periodSources(row.sources, "原文")}</td></tr>`).join("")}</tbody></table></div></details>`;
 }
 
-function periodDiagnosis(cards) {
-  if (!cards?.length) return "";
-  return `<section class="period-section period-observations" id="period-diagnosis"><div class="mini-head"><h2>经营诊断</h2><span>按可比口径 · 有依据才下判断</span></div><div class="period-diagnosis-grid">${cards.map((card, i) => `<article class="period-driver"><div class="period-diagnosis-kicker"><span>${String(i + 1).padStart(2, "0")}</span><span>${esc(card.scope)}</span></div><h3>${esc(card.title)}</h3><p class="period-diagnosis-detail">${esc(card.detail)}</p><details><summary>查看说明与原文</summary>${card.note ? `<p class="subtle">${esc(card.note)}</p>` : ""}${periodSources(card.sources, "原文依据")}</details></article>`).join("")}</div></section>`;
+function periodDiagnosisGrid(cards) {
+  return `<div class="period-diagnosis-grid">${cards.map((card, index) => `<article class="period-driver"><div class="period-diagnosis-kicker"><span>${String(index + 1).padStart(2, "0")}</span><span>${esc(card.scope)}</span></div><h3>${esc(card.title)}</h3><p class="period-diagnosis-detail">${esc(card.detail)}</p><details><summary>查看说明与原文</summary>${card.note ? `<p class="subtle">${esc(card.note)}</p>` : ""}${periodSources(card.sources, "原文依据")}</details></article>`).join("")}</div>`;
 }
 
-function interimReportView() {
-  const r = state.report, d = r.interim_view;
-  const title = r.disclosure?.name || r.interim?.name || r.name;
-  const missing = d.quarter === 1 ? "一季度暂不自动与上年第四季度配对；可先看单季同比。" : !d.code ? "未从原文确认证券代码，暂不自动配对。" : d.missing.length ? `补传同公司 ${d.year} 年${d.missing.map(q => q === 1 ? "一季报" : q === 2 ? "半年报" : "三季报").join("、")}后，重新打开本页补算可比数据。` : d.rows.some(row => row.prior == null) || !d.rows.length ? "部分指标未取得可比数据，缺项不填零。" : "已配对本库同公司、同年相邻财报。";
-  const cumulative = d.cumulative.length && d.quarter > 1 ? `<details class="period-section" id="period-cumulative"${!d.rows.length ? " open" : ""}><summary>年初至报告期末累计（非单季）</summary><div class="product-rows">${d.cumulative.map(row => `<div><b>${esc(row.label)}</b><span>${esc(periodValue(row.value, row.unit))}</span>${row.yoy != null ? `<span>同比 ${periodYoy(row)}</span>` : ""}${periodSources(row.sources, "累计")}</div>`).join("")}</div></details>` : "";
-  const links = [["period-guide", "速读顺序", true], ["company-overview", "公司简介", !r.synthetic && !!r.company_brief], ["listing-risk", "上市风险", !r.synthetic && !!r.listing_risk], ["period-overview", "概览", d.rows.length || d.cumulative.length], ["period-ai", "AI 研判", d.reading?.length && !!d.ai], ["period-diagnosis", "经营诊断", d.diagnosis?.length], ["period-margin-check", "毛利分析", d.margin_check?.length], ["period-claim", "观点验真", true], ["period-reading", "本期看点", d.reading?.length || d.insights.length],
-    ["period-single", "单季明细", true], ["period-cumulative", "累计", d.quarter > 1 && d.cumulative.length],
-    ["period-products", "产品结构", d.products?.length], ["period-product-reference", "半年报产品参考", d.product_reference?.products.length], ["period-balance", "期末资产", d.balance?.length], ["period-source", "原文", true]];
-  return `<div class="period-report"><header class="subpage-heading"><div class="eyebrow"><i></i>定期财报 · ${esc(d.code || "证券代码未确认")}</div><h1>${esc(title)}</h1><p>${esc(periodLabel(d))} · 财报研读</p><div class="market-actions">${typeof trackingButton === "function" ? trackingButton(d.code, title) : ""}<button class="btn btn-primary" data-action="upload">补传同公司财报</button>${r.source_type === "pdf" ? `<a class="btn" href="/api/reports/${encodeURIComponent(r.id)}/source" target="_blank" rel="noopener">阅读原始 PDF ↗</a>` : ""}<a class="btn" download href="/api/reports/${encodeURIComponent(r.id)}/export?format=json">导出 JSON</a><button class="btn" data-view="library" data-library="saved">返回已入库</button></div></header>
-    <nav class="period-nav" aria-label="财报研读目录">${links.filter(l => l[2]).map(([id, title]) => `<button class="btn" data-action="period-jump" data-id="${id}">${title}</button>`).join("")}</nav>
-    ${scanPanel(r)}${readingGuide(r)}${periodOverview(d)}${r.company_brief ? companyOverview(r) : ''}${r.listing_risk ? listingRiskPanel(r) : ''}${periodAiPanel(d)}${marginCheckPanel(d.margin_check)}${periodDiagnosis(d.diagnosis)}
-    <section id="period-claim" aria-label="观点验真">${claimPanel()}</section>
-    ${d.reading?.length ? periodReading(d) : d.insights.length ? `<section class="period-section period-observations" id="period-reading"><h2>这一期值得留意</h2><ul class="period-insights">${d.insights.map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>` : ''}
-    <section class="period-section" id="period-single"><div class="mini-head"><h2>单季表现</h2><span>比率差值用百分点</span></div><p class="subtle">${esc(missing)}</p>${periodCompanions(d)}${d.risky ? '<p class="period-warning">报告存在追溯调整或合并范围变化，暂停自动环比。</p>' : ""}${periodComparison(d)}
-    ${d.note ? `<p class="period-warning">${esc(d.note)}</p>` : ""}<details class="period-method"><summary>怎么算</summary><p>有单季披露优先用披露值，否则用本期累计减上期累计。毛利率和归母净利率按对应单季金额复算，不拿两个累计比率相减。归母净利率＝归母净利润 ÷ 营业收入。自由现金流估算＝经营现金流净额 − 购建固定资产、无形资产和其他长期资产支付的现金。基期不为正时只显示可比金额差，不算环比百分比。</p></details></section>
-    ${cumulative}${productMarginPanel(d.products, true, d.product_attribution)}${d.product_reference ? productMarginPanel(d.product_reference.products, true, [], d.product_reference.period) : ''}${balancePanel(d.balance)}<details class="period-section" id="period-source"><summary>在原文中搜索</summary>${evidencePanel()}</details></div>`;
+function periodSingleDetails(period, companions = '') {
+  const missing = period.missing || [];
+  const message = period.quarter === 1 ? '一季度暂不自动与上年第四季度配对；可先看单季同比。'
+    : !period.code ? '未从原文确认证券代码，暂不自动配对。'
+    : missing.length ? `补传同公司 ${period.year} 年${missing.map(quarter => quarter === 1 ? '一季报' : quarter === 2 ? '半年报' : '三季报').join('、')}后，重新打开本页补算可比数据。`
+    : period.rows.some(row => row.prior == null) || !period.rows.length ? '部分指标未取得可比数据，缺项不填零。' : '已配对本库同公司、同年相邻财报。';
+  return `<p class="subtle">${esc(message)}</p>${companions}${period.risky ? '<p class="period-warning">报告存在追溯调整或合并范围变化，暂停自动环比。</p>' : ''}${periodComparison(period)}
+    ${period.note ? `<p class="period-warning">${esc(period.note)}</p>` : ''}<details class="period-method"><summary>怎么算</summary><p>有单季披露优先用披露值，否则用本期累计减上期累计。毛利率和归母净利率按对应单季金额复算，不拿两个累计比率相减。归母净利率＝归母净利润 ÷ 营业收入。自由现金流估算＝经营现金流净额 − 购建固定资产、无形资产和其他长期资产支付的现金。基期不为正时只显示可比金额差，不算环比百分比。</p></details>`;
+}
+
+function periodCumulative(period, expanded = false) {
+  if (!period.cumulative.length || period.quarter === 1) return '';
+  return `<details class="period-section" id="period-cumulative"${expanded ? ' open' : ''}><summary>年初至报告期末累计（非单季）</summary><div class="product-rows">${period.cumulative.map(row => `<div><b>${esc(row.label)}</b><span>${esc(periodValue(row.value, row.unit))}</span>${row.yoy != null ? `<span>同比 ${periodYoy(row)}</span>` : ''}${periodSources(row.sources, '累计')}</div>`).join('')}</div></details>`;
+}
+
+function periodProducts(period) {
+  const reference = period.product_reference;
+  return productMarginPanel(period.products, true, period.product_attribution) +
+    (reference ? productMarginPanel(reference.products, true, [], reference.period) : '');
+}
+
+function periodProfile(report) {
+  const period = report.interim_view;
+  const chapters = [...(report.profile?.chapters || [])];
+  if (!chapters.length) {
+    const heading = /^([一二三四五六七八九十\d]+)、(主要财务数据|股东信息|其他重要事项|季度财务报表|合并资产负债表|合并(?:年初到报告期末)?(?:利润表|现金流量表))$/;
+    for (const page of report.evidence || []) {
+      for (const line of page.text.split('\n')) {
+        const match = line.replace(/\s/g, '').match(heading);
+        if (match && !chapters.some(item => item.title === match[2])) chapters.push({prefix: match[1], title: match[2], page: page.page});
+      }
+    }
+  }
+  const disclosures = [];
+  for (const row of [...period.cumulative, ...(period.balance || [])]) {
+    if (!['gross_margin', 'net_margin', 'leverage', 'receivables', 'inventory', 'money'].includes(row.key)) continue;
+    const source = row.sources?.find(item => item.report_id === report.id);
+    if (!source || row.value == null) continue;
+    const amount = row.unit === '元';
+    disclosures.push({...source, label: row.label, value: amount ? (Number(row.value) / YI).toFixed(2) : row.value, unit: amount ? '亿元' : row.unit});
+  }
+  return {chapters, disclosures};
+}
+
+function periodStages(report, cards) {
+  const period = report.interim_view;
+  const rows = [...period.rows, ...period.cumulative, ...(period.balance || [])];
+  const comparable = period.risky ? [] : rows.filter(row => row.yoy != null || row.qoq != null);
+  const pages = new Set(rows.flatMap(row => (row.sources || []).filter(source => source.report_id === report.id).map(source => source.page)));
+  const keys = new Set(rows.map(row => row.key));
+  return stageLine([
+    ['read', period.half_year ? '解析半年报' : '解析季报', `${Number(report.pages || 0)} 页`, report.pages ? 'done' : 'none', [esc(periodLabel(period))]],
+    ['extract', '提取指标', `${keys.size} 项`, keys.size ? 'done' : 'none', [`单季 ${period.rows.length} 项，累计 ${period.cumulative.length} 项`, '同名指标按名称去重，缺项不填零']],
+    ['recompute', '复算核对', `${comparable.length} 条可比`, comparable.length ? 'done' : 'none', [period.risky ? '口径变化，暂停自动比较' : '单季和累计分别核对，不混用同比、环比']],
+    ['retrieve', '检索依据', `${pages.size} 页`, pages.size ? 'done' : 'none', ['本报告中有指标来源的原文页，不含配对报告']],
+    ['judge', '形成研判', `${cards.length} 项诊断`, cards.length ? 'done' : 'none', [period.ai?.result ? '已生成 AI 研判' : '本地规则核查', ...cards.map(card => esc(card.title))]],
+  ]);
+}
+
+function periodLenses(report, lens) {
+  const period = report.interim_view;
+  const [profit, cash] = researchMetrics(report, undefined, ['profit', 'cash']);
+  const ratio = profit.value > 0 && cash.value != null ? cash.value / profit.value : null;
+  return `<div class="lens-strip">${[
+    lens('bridge', '01', '利润 → 现金', ratio == null ? '暂不计算' : `${fixed(ratio)}<em>元 / 每元归母净利润</em>`, `${cash.scope} · 经营现金与资本开支`, ratio != null && ratio < .8 ? 'warn' : ''),
+    lens('claim', '02', '观点验真', '输入你的观点', '核对财报、反证和后续披露'),
+    lens('changes', '03', '变化账本', period.quarter === 1 ? '一季度同比' : '单季与累计', '增速、毛利率、产品和资产负债变化'),
+  ].join('')}</div>`;
+}
+
+function periodSignalDetail(period, id) {
+  const card = period.diagnosis?.find(item => item.id === id);
+  return card ? `<h3>${esc(card.title)}</h3><p>${esc(card.scope)} · ${esc(card.detail)}</p><p>${esc(card.note || '')}</p>${periodSources(card.sources, '原文依据')}` : '';
+}
+
+function periodCashPanel(report) {
+  const period = report.interim_view;
+  const metrics = researchMetrics(report, undefined, ['profit', 'cash']);
+  const single = metrics[0].scope === '单季';
+  const rows = (single ? period.rows : period.cumulative).filter(row => ['profit', 'cashflow', 'capex', 'free_cashflow'].includes(row.key));
+  const cards = (period.diagnosis || []).filter(card => ['cash', 'investment'].includes(card.id));
+  return `<section class="period-section"><div class="mini-head"><h2>利润 → 现金 · ${metrics[0].scope}</h2>${researchSwitch(report, metrics)}</div>
+    <p>先看经营现金流净额能否覆盖归母净利润，再扣除购建长期资产支出的现金，估算自由现金流。归母净利润不含少数股东损益，不能替代合并净利润做现金流量调节。</p>
+    <div class="product-rows">${rows.map(row => `<div><b>${esc(row.label)}</b><span>${esc(periodShortValue(single ? row.current : row.value, row.unit))}</span>${periodSources(row.sources, '核对原文')}</div>`).join('') || '这一口径缺少可核对的金额。'}</div>
+    <p class="subtle">下列诊断按各自标注期间核算。应收和存货的期末变化只能提示资金占用，不能直接解释全部差额。</p>${periodDiagnosisGrid(cards)}${balancePanel(period.balance)}</section>`;
+}
+
+function periodExplanations(report) {
+  const period = report.interim_view;
+  const excerpts = [];
+  for (const page of report.evidence || []) {
+    for (const line of page.text.split('\n')) {
+      if (line.length > 12 && /主要系|主要是由于|主要原因是|所致/.test(line)) excerpts.push({text: line.trim(), page: page.page, id: page.id});
+      if (excerpts.length === 8) break;
+    }
+    if (excerpts.length === 8) break;
+  }
+  return `${periodAiPanel(period)}<section class="period-section"><h2>管理层解释与原文</h2>
+    <p class="subtle">${excerpts.length ? '以下为公司披露的解释片段，需结合原页上下文核对，不等于已证实的因果关系。' : '未定位到明确的解释段落，可在全文中继续核对。'}</p>
+    ${excerpts.map(item => `<p>${esc(item.text)} ${srcLink(item.id, item.page)}</p>`).join('')}<button class="btn" data-action="report-search" data-query="原因">检索变动原因</button></section>
+    ${period.reading?.length ? periodReading(period) : (period.insights || []).map(text => `<p>${esc(text)}</p>`).join('')}`;
+}
+
+function periodWorkspacePanel(report) {
+  const period = report.interim_view;
+  const cards = period.diagnosis || [];
+  if (state.tab === 'claim') return claimPanel();
+  if (state.tab === 'evidence') return evidencePanel();
+  if (state.tab === 'bridge') return periodCashPanel(report);
+  if (state.tab === 'explain') return periodExplanations(report);
+  if (state.tab === 'changes') return `${readingGuide(report)}${periodOverview(period)}
+    <section class="period-section" id="period-single"><div class="mini-head"><h2>单季表现</h2><button class="btn" data-action="upload">补传同公司财报</button></div>${periodSingleDetails(period, periodCompanions(period))}</section>
+    ${periodCumulative(period, !period.rows.length)}${periodProducts(period)}${balancePanel(period.balance)}`;
+  state.tab = 'diagnosis';
+  return `<div class="diagnosis-wrap"><section class="diagnosis-intro"><div><span class="ledger-kicker">经营透视</span><h2>增长能否转化为利润和现金？</h2>
+    <p>${esc(period.risky ? '本期口径有变，暂停跨期推断。' : cards[0]?.detail || '可比数据不足，回到原文核对。')}</p><span class="diagnosis-mode">单季、累计与期末余额分开核对 · 结论附原文</span></div>
+    <div class="diagnosis-count"><strong>${cards.length}</strong><small>已核对的主题<br>不是风险评分</small></div></section>
+    <div class="diagnosis-path"><span>01 / 提取事实</span><span>02 / 复算变化</span><span>03 / 交叉印证原文</span><span>04 / 给出研判与跟踪信号</span></div>
+    ${periodDiagnosisGrid(cards)}${researchOpinion(report)}${marginCheckPanel(period.margin_check)}
+    <button class="btn" data-action="open-tab" data-id="explain">查看管理层解释与 AI 研判</button></div>`;
 }

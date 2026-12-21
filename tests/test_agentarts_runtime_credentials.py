@@ -105,6 +105,21 @@ class RuntimeCredentialTest(unittest.TestCase):
         self.assertNotIn('private question', logs.output[0])
         self.identity.assert_not_called()
 
+    def test_question_log_matches_web_receipt_without_logging_the_question(self):
+        payload = {'protocol': 'huoyan-filing-v1', 'report_kind': 'annual', 'phase': 'question',
+                   'question_id': 'ab12cd34ef567890', 'instructions': 'test', 'max_tokens': 20,
+                   'facts': {'question': 'private question', 'sources': []}}
+        result = {'analysis': {'findings': []}, 'model': 'test-model'}
+        with patch.object(self.runtime, 'read_filing', new_callable=AsyncMock, return_value=result) as model, \
+                self.assertLogs('huoyan.agentarts', level='INFO') as logs:
+            response = asyncio.run(self.runtime.handler(payload))
+            self.assertEqual(response['question_id'], payload['question_id'])
+            self.assertIn(payload['question_id'], logs.output[-1])
+            self.assertNotIn('private question', str(logs.output))
+            invalid = asyncio.run(self.runtime.handler(payload | {'question_id': 'invalid\nextra'}))
+            self.assertEqual(invalid.status_code, 422)
+            model.assert_awaited_once()
+
     def test_responses_questions_keep_json_instruction_without_provider_format_override(self):
         config = {'HUOYAN_RUNTIME_MODEL_API_KEY': 'test-key',
                   'HUOYAN_RUNTIME_MODEL_BASE_URL': 'https://model.invalid/v1',

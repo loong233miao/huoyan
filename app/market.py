@@ -17,10 +17,10 @@ DIRECTORY = "https://www.cninfo.com.cn/new/data/szse_stock.json"
 QUERY = "https://www.cninfo.com.cn/new/hisAnnouncement/query"
 PDF_BASE = "https://static.cninfo.com.cn/"
 PDF_PATH = re.compile(r"finalpage/(\d{4}-\d{2}-\d{2})/(\d+)\.[Pp][Dd][Ff]")
-ANNUAL = re.compile(r"(20\d{2})\s*年年度报告(?:全文)?(?:[（(](?:更正|更新|修订)(?:后|版|稿|后全文)?[）)])?$")
-YEARS = (2023, 2024, 2025)
+ANNUAL = re.compile(r"(20\d{2})\s*年\s*年?度报告(?:全文)?(?:[（(](?:更正|更新|修订)(?:后|版|稿|后全文)?[）)])?$")
 NOTICE = "公告结论只覆盖已查询区间，公告标题不等于实时证券状态；财务信号不等于触发 ST 或退市条款。不构成投资建议。"
 CHINA = timezone(timedelta(hours=8))
+YEARS = tuple(range(2023, datetime.now(CHINA).year))
 
 
 class MarketUnavailable(Exception):
@@ -80,11 +80,24 @@ def belongs(raw, stock):
             stock["code"].startswith("92") and raw["secCode"].startswith(("43", "83", "87", "88"))))
 
 
+def annual_title(title, name=''):
+    text = re.sub(r'\s+', '', title)
+    match = ANNUAL.search(text)
+    if not match or '年年度报告' in match[0]:
+        return match
+    prefix = text[:match.start()].strip('：:')
+    if re.search('关于|摘要|提示|审议|子公司|控股股东|参股|关联方|社会责任|审计|委员会|募集资金|独立董事|基金|债券|财务公司', prefix):
+        return None
+    short = re.sub(r'^(?:退市|\*?S?ST)', '', re.sub(r'\s+', '', name), flags=re.I)
+    if not prefix or short and (prefix == short or short in prefix and prefix.endswith(('公司', '集团'))):
+        return match
+
+
 def annual_reports(stock, announcements):
     result = {}
     for raw in announcements:
         row = disclosure_row(raw)
-        if not row or not belongs(raw, stock) or not (match := ANNUAL.search(row["title"])):
+        if not row or not belongs(raw, stock) or not (match := annual_title(row["title"], stock['name'])):
             continue
         year = int(match[1])
         if year not in YEARS or row["date"][:4] <= str(year) or row["date"] > datetime.now(CHINA).date().isoformat():
