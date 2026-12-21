@@ -12,10 +12,10 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
-from threading import BoundedSemaphore, Lock
+from threading import BoundedSemaphore, Lock, Thread
 from time import monotonic
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from httpx import HTTPError
@@ -193,6 +193,8 @@ class Store:
             db.execute("CREATE INDEX IF NOT EXISTS reports_owner ON reports(owner)")
             db.execute("CREATE INDEX IF NOT EXISTS reports_disclosure ON reports(json_extract(body,'$.disclosure.id')) WHERE json_extract(body,'$.disclosure.id') IS NOT NULL")
             db.execute("CREATE INDEX IF NOT EXISTS reports_interim ON reports(json_extract(body,'$.interim.code'),json_extract(body,'$.interim.year')) WHERE json_extract(body,'$.interim.code') IS NOT NULL")
+            db.execute("CREATE TABLE IF NOT EXISTS question_jobs (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, owner TEXT NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+            db.execute("CREATE INDEX IF NOT EXISTS question_jobs_report ON question_jobs(owner,report_id,created_at)")
 
     def for_owner(self, owner):
         # Bind the scope to this handle so background jobs retain it after the request ends.
@@ -332,9 +334,54 @@ class Store:
 
     def delete(self, rid):
         with self.connection() as db:
+            db.execute("DELETE FROM question_jobs WHERE report_id=? AND owner=?", (rid, self.owner))
             cursor = db.execute("DELETE FROM reports WHERE id=? AND owner=?", (rid, self.owner))
             if not cursor.rowcount:
                 raise HTTPException(404, "报告不存在或已删除。")
+
+    def start_question_job(self, rid, text, research):
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT body FROM question_jobs WHERE report_id=? AND owner=? AND status IN ('queued','running') ORDER BY created_at DESC LIMIT 1",
+                             (rid, self.owner)).fetchone()
+            if row:
+                active = json.loads(row[0])
+                if active['question'] != text or active['research'] != research:
+                    raise HTTPException(409, "这份报告已有观点验真正在进行，请稍后回来查看结果。")
+                return active, False
+            db.execute("DELETE FROM question_jobs WHERE report_id=? AND owner=?", (rid, self.owner))
+            job = {'id': uuid4().hex, 'status': 'queued', 'question': text, 'research': research,
+                   'result': None, 'created_at': now(), 'updated_at': now()}
+            db.execute("INSERT INTO question_jobs(id,report_id,owner,status,body,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                       (job['id'], rid, self.owner, job['status'], json.dumps(job, ensure_ascii=False), job['created_at'], job['updated_at']))
+            return job, True
+
+    def get_question_job(self, rid, jid):
+        with self.connection() as db:
+            row = db.execute("SELECT body FROM question_jobs WHERE report_id=? AND id=? AND owner=?",
+                             (rid, jid, self.owner)).fetchone()
+        if not row:
+            raise HTTPException(404, "观点验真任务不存在。")
+        return json.loads(row[0])
+
+    def latest_question_job(self, rid):
+        with self.connection() as db:
+            row = db.execute("SELECT body FROM question_jobs WHERE report_id=? AND owner=? ORDER BY created_at DESC LIMIT 1",
+                             (rid, self.owner)).fetchone()
+        return json.loads(row[0]) if row else {'status': 'idle'}
+
+    def update_question_job(self, jid, status, result=None):
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT body FROM question_jobs WHERE id=? AND owner=?", (jid, self.owner)).fetchone()
+            if not row:
+                return
+            job = json.loads(row[0])
+            job.update(status=status, updated_at=now())
+            if result is not None:
+                job['result'] = result
+            db.execute("UPDATE question_jobs SET status=?,body=?,updated_at=? WHERE id=? AND owner=?",
+                       (status, json.dumps(job, ensure_ascii=False), job['updated_at'], jid, self.owner))
 
 
 
@@ -656,6 +703,8 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
     table_slots = BoundedSemaphore(2)
     question_lock = Lock()
     question_calls = deque()
+    question_jobs_lock = Lock()
+    running_question_jobs = set()
 
     def request_store(request: Request):
         if not guest_workspaces:
@@ -1202,9 +1251,66 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
         finally:
             question_slots.release()
 
+    def start_filing_question(report, text, store, *, research=False):
+        text = text.strip()
+        if len(text) < 2:
+            raise HTTPException(422, '请输入完整的观点或问题。')
+        with question_jobs_lock:
+            job, created = store.start_question_job(report['id'], text, research)
+            if created:
+                running_question_jobs.add(job['id'])
+        if created:
+            def work():
+                store.update_question_job(job['id'], 'running')
+                try:
+                    result = run_filing_question(report, text, store, research=research)
+                    store.update_question_job(job['id'], 'done', result)
+                except Exception:
+                    logging.getLogger(__name__).warning('Background report question failed')
+                    store.update_question_job(job['id'], 'done', {
+                        'status': 'model_failed', 'question': text, 'provider': 'agentarts',
+                        'model_invoked': False, 'failure_reason': '观点验真后台任务异常，本次未生成回答。'})
+                finally:
+                    with question_jobs_lock:
+                        running_question_jobs.discard(job['id'])
+            Thread(target=work, name=f'claim-check-{job["id"][:8]}', daemon=True).start()
+        return job
+
+    @app.get('/api/reports/{rid}/question')
+    def latest_filing_question(rid: str, store: Store = workspace):
+        store.get(rid)
+        job = store.latest_question_job(rid)
+        if job['status'] in ('queued', 'running'):
+            with question_jobs_lock:
+                active = job['id'] in running_question_jobs
+            if not active:
+                result = {'status': 'model_failed', 'question': job['question'], 'provider': 'agentarts',
+                          'model_invoked': False, 'failure_reason': '火眼服务在任务完成前重启，未能恢复本次调用。请重新提交观点。'}
+                store.update_question_job(job['id'], 'done', result)
+                job = store.get_question_job(rid, job['id'])
+        return job
+
+    @app.get('/api/reports/{rid}/question/jobs/{jid}')
+    def filing_question_status(rid: str, jid: str, store: Store = workspace):
+        store.get(rid)
+        job = store.get_question_job(rid, jid)
+        if job['status'] in ('queued', 'running'):
+            with question_jobs_lock:
+                active = job['id'] in running_question_jobs
+            if not active:
+                result = {'status': 'model_failed', 'question': job['question'], 'provider': 'agentarts',
+                          'model_invoked': False, 'failure_reason': '火眼服务在任务完成前重启，未能恢复本次调用。请重新提交观点。'}
+                store.update_question_job(job['id'], 'done', result)
+                job = store.get_question_job(rid, job['id'])
+        return job
+
     @app.post('/api/reports/{rid}/question')
-    def report_question(rid: str, body: FilingQuestion, store: Store = workspace):
-        return run_filing_question(store.get(rid), body.text, store, research=body.research)
+    def report_question(rid: str, body: FilingQuestion, store: Store = workspace,
+                        background: bool = Header(default=False, alias='X-Huoyan-Background')):
+        report = store.get(rid)
+        if background:
+            return start_filing_question(report, body.text, store, research=body.research)
+        return run_filing_question(report, body.text, store, research=body.research)
 
     @app.post('/api/reports/{rid}/passages')
     def report_passages(rid: str, body: PassageQuery, store: Store = workspace):

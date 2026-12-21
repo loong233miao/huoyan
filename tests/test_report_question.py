@@ -1,4 +1,6 @@
 import json
+import os
+import threading
 import tempfile
 import unittest
 from pathlib import Path
@@ -190,3 +192,54 @@ class ReportQuestionTest(unittest.TestCase):
                 self.assertEqual(response['provider'], 'agentarts')
                 self.assertTrue(response['model_invoked'])
                 self.assertIn('failure_reason', response)
+
+    def test_background_question_returns_immediately_and_reuses_active_job(self):
+        from app.main import create_app
+        started = threading.Event()
+        release = threading.Event()
+        requests = []
+
+        class SlowModel:
+            model = 'test-agentarts-model'
+            question_id = None
+
+            def chat(self, system, user, **kwargs):
+                requests.append(user)
+                started.set()
+                release.wait(2)
+                return '{"findings":[]}'
+
+        runtime = Mock(configured=True, connected=False, cache_id='test-runtime')
+        runtime.for_question.return_value = SlowModel()
+        try:
+            with tempfile.TemporaryDirectory() as tmp, patch('app.main.AgentArts.from_env', return_value=runtime):
+                root = Path(tmp)
+                with TestClient(create_app(root / 'reports.db', catalog_path=root / 'catalog.db')) as client:
+                    rid = client.post('/api/reports/upload', files={'file': ('report.txt', '本期营业成本上升，原材料价格有所波动。公司经营情况稳定。'.encode())}).json()['id']
+                    url = f'/api/reports/{rid}/question'
+                    headers = {'X-Huoyan-Background': 'true'}
+                    body = {'text': '营业成本为什么变了呢', 'consent': True}
+                    first = client.post(url, headers=headers, json=body).json()
+                    self.assertIn(first['status'], ('queued', 'running'))
+                    self.assertTrue(started.wait(1))
+                    repeated = client.post(url, headers=headers, json=body).json()
+                    self.assertEqual(repeated['id'], first['id'])
+                    self.assertEqual(len(requests), 1)
+                    conflict = client.post(url, headers=headers, json={'text': '其他观点', 'consent': True})
+                    self.assertEqual(conflict.status_code, 409)
+                    self.assertEqual(client.get(f'{url}/jobs/{first["id"]}').json()['status'], 'running')
+                    release.set()
+                    completed = self.wait_for_question(client, rid, first['id'])
+                    self.assertEqual(completed['status'], 'done')
+                    self.assertEqual(client.get(url).json()['id'], first['id'])
+        finally:
+            release.set()
+
+    def wait_for_question(self, client, rid, jid):
+        import time
+        for _ in range(400):
+            job = client.get(f'/api/reports/{rid}/question/jobs/{jid}').json()
+            if job['status'] == 'done':
+                return job
+            time.sleep(0.005)
+        self.fail('Background AgentArts question did not finish')

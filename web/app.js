@@ -81,6 +81,42 @@ async function loadChanges() {
 }
 
 function resetLens() { state.tab = "diagnosis"; state.research = null; state.claim = null; state.claimDraft = ""; state.changes = null; state.bridgeSide = "current"; state.ask = null; state.askDraft = ""; state.analystJob = state.report?.analysis_job || null; }
+const questionPolls = new Map();
+
+async function pollFilingQuestion(rid, jid) {
+  if (questionPolls.has(rid)) return;
+  const token = {};
+  questionPolls.set(rid, token);
+  const sameReport = () => state.report?.id === rid;
+  const active = () => state.view === "workspace" && sameReport();
+  const renderJob = job => {
+    if (!sameReport()) return;
+    state.claimDraft = job.question || state.claimDraft;
+    if (job.status === "done" && job.result) state.claim = {kind: "filing_question", result: job.result};
+    else if (job.status === "queued" || job.status === "running") state.claim = {kind: "filing_question_job", job};
+    if (active() && state.tab === "claim") renderWorkspacePanel();
+  };
+  try {
+    let job = jid
+      ? await api(`/api/reports/${encodeURIComponent(rid)}/question/jobs/${encodeURIComponent(jid)}`)
+      : await api(`/api/reports/${encodeURIComponent(rid)}/question?latest=1`);
+    renderJob(job);
+    while (sameReport() && (job.status === "queued" || job.status === "running")) {
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      if (!sameReport()) return;
+      try { job = await api(`/api/reports/${encodeURIComponent(rid)}/question/jobs/${encodeURIComponent(job.id)}`); }
+      catch { continue; }
+      renderJob(job);
+    }
+  } catch (error) {
+    if (active()) {
+      state.claim = {kind: "filing_question", result: {status: "model_failed", provider: "agentarts", model_invoked: false, failure_reason: error.message || "观点验真任务读取失败。"}};
+      if (state.tab === "claim") renderWorkspacePanel();
+    }
+  } finally {
+    if (questionPolls.get(rid) === token) questionPolls.delete(rid);
+  }
+}
 
 // The model analysis runs server-side in the background; update just its panel.
 const periodAnalysisPolls = new Map();
@@ -227,6 +263,9 @@ function render() {
   if (typeof watchReportNav === "function") watchReportNav();
   if (state.view === "workspace" && state.report && typeof loadReportRisk === "function") loadReportRisk();
   if (state.view === "workspace" && state.report && typeof loadCompanyOverview === "function") loadCompanyOverview();
+  if (state.view === "workspace" && state.report &&
+      (!state.claim || (state.claim.kind === "filing_question_job" && state.claim.job.status !== "done")))
+    pollFilingQuestion(state.report.id, state.claim?.job?.id);
   if (state.view === 'workspace' && state.report?.interim_view) loadTrendBases(state.report);
   if (state.view === 'workspace' && state.analystJob?.status === 'running' && state.report?.analysis) pollAnalyst(state.report.id);
   if (state.view === 'workspace' && state.report?.interim_view?.ai?.job?.status === 'running') updatePeriodAnalysis(state.report.id);
@@ -612,7 +651,14 @@ document.addEventListener("click", async event => {
     document.getElementById(element.dataset.nav)?.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start"});
     return;
   }
-  if (element.dataset.tab) { state.tab = element.dataset.tab; renderWorkspacePanel(); if (state.tab === "changes") loadChanges(); return; }
+  if (element.dataset.tab) {
+    state.tab = element.dataset.tab;
+    renderWorkspacePanel();
+    if (state.tab === "changes") loadChanges();
+    if (state.tab === "claim" && (!state.claim || (state.claim.kind === "filing_question_job" && state.claim.job.status !== "done")))
+      void pollFilingQuestion(state.report.id, state.claim?.job?.id);
+    return;
+  }
   if (element.dataset.filter) { state.filter = element.dataset.filter; renderWorkspacePanel(); return; }
   const action = element.dataset.action;
   const id = element.dataset.id;

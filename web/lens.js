@@ -101,6 +101,7 @@ function bridgePanel() {
 function claimPanel() {
   const c = state.claim;
   const draft = state.claimDraft ?? "";
+  const pending = c?.kind === 'filing_question_job' && c.job.status !== 'done';
   const interim = state.report?.interim_view;
   const model = state.report?.question_model_configured;
   const route = model ? '华为云 AgentArts' : '华为云 AgentArts 尚未配置';
@@ -110,11 +111,11 @@ function claimPanel() {
       : '同时检索巨潮资讯近 90 天公司公告。')
     : '本机尚未配置 AgentArts IAM 凭据，无法生成 AI 验真结论。请先配置运行时，之后在此输入观点并调用模型。';
   const actions = model
-    ? `<button class="btn btn-orange" type="submit" name="mode" value="model">${icon("eye")}调用 AgentArts 验真</button>`
+    ? `<button class="btn btn-orange" type="submit" name="mode" value="model" ${pending ? 'disabled' : ''}>${icon("eye")}${pending ? 'AgentArts 后台分析中' : '调用 AgentArts 验真'}</button>`
     : '<button class="btn btn-orange" type="button" disabled aria-disabled="true">AgentArts 未配置，暂不可调用</button>';
   return `<div class="lens-wrap">
     <section class="claim-hero"><div><span class="ledger-kicker">观点验真 · ${route}</span><h2>输入你的观点</h2><p>${help}</p></div>
-      <form class="claim-form" data-form="claim"><textarea name="text" maxlength="500" rows="3" placeholder="例：毛利率下降是哪个产品拖累的？" aria-label="输入你的观点或问题" ${model ? '' : 'disabled'}>${esc(draft)}</textarea><div class="claim-form-foot"><div class="claim-examples">${claimExamples().map((t, i) => `<button type="button" class="chip" title="${esc(t)}" data-action="claim-example" data-id="${i}" ${model ? '' : 'disabled'}>${esc(t.length > 16 ? t.slice(0, 16) + "…" : t)}</button>`).join("")}</div><div class="market-actions">${actions}</div></div></form></section>
+      <form class="claim-form" data-form="claim"><textarea name="text" maxlength="500" rows="3" placeholder="例：毛利率下降是哪个产品拖累的？" aria-label="输入你的观点或问题" ${model && !pending ? '' : 'disabled'}>${esc(draft)}</textarea><div class="claim-form-foot"><div class="claim-examples">${claimExamples().map((t, i) => `<button type="button" class="chip" title="${esc(t)}" data-action="claim-example" data-id="${i}" ${model && !pending ? '' : 'disabled'}>${esc(t.length > 16 ? t.slice(0, 16) + "…" : t)}</button>`).join("")}</div><div class="market-actions">${actions}</div></div></form></section>
     <div data-claim-output aria-live="polite">${c ? claimResult(c) : ''}</div>
   </div>`;
 }
@@ -178,12 +179,24 @@ async function submitFilingQuestion(form, text, model) {
   activeFilingQuestions.add(report);
   form.setAttribute('aria-busy', 'true');
   buttons.forEach(button => { button.disabled = true; });
-  output.innerHTML = `<p class="filing-answer-loading" role="status">${model ? '正在核对财报、检索方法卡和公开披露，分析判断与反证…' : '正在对照财报数据…'}</p>`;
+  output.innerHTML = `<p class="filing-answer-loading" role="status">${model ? '已提交后台验真。你可以切换到其他页面，回来后会继续显示结果…' : '正在对照财报数据…'}</p>`;
   try {
     const result = await api(`/api/reports/${encodeURIComponent(report.id)}/${model ? 'question' : 'claim'}`, {
       method: 'POST', body: JSON.stringify(model ? {text, consent: true, research: true} : {text, rules_only: true}),
+      ...(model ? {headers: {'X-Huoyan-Background': 'true'}} : {}),
     });
     if (state.report !== report) return;
+    if (model) {
+      if (!result.id || !['queued', 'running', 'done'].includes(result.status)) {
+        state.claim = {kind: 'filing_question', result};
+        if (active()) output.innerHTML = claimResult(state.claim);
+        return;
+      }
+      state.claim = {kind: 'filing_question_job', job: result};
+      if (active()) output.innerHTML = claimResult(state.claim);
+      if (result.status !== 'done') void pollFilingQuestion(report.id, result.id);
+      return;
+    }
     state.claim = model ? {kind: 'filing_question', result} : result;
     if (active()) output.innerHTML = claimResult(state.claim);
   } catch (error) {
@@ -199,6 +212,7 @@ async function submitFilingQuestion(form, text, model) {
 }
 
 function claimResult(c) {
+  if (c.kind === 'filing_question_job') return `<section class="claim-result filing-answer"><header><strong class="filing-byline">观点验真 · 华为云 AgentArts · 后台处理中</strong><h3>${esc(c.job.question)}</h3></header><p class="filing-answer-loading" role="status">已转到火眼后台分析。切换页面不会中断，回来后自动显示回答。</p></section>`;
   if (c.kind === 'filing_question') return filingQuestionResult(c.result);
   if (c.kind === "answer") return `<div class="claim-result claim-answer"><div class="claim-question-note">你输入的是一个问题，而不是待核对的财务陈述。火眼已切换为经营分析，不会要求你补财务关键词。</div>${askResult(c.answer)}</div>`;
   const labels = c.period ? {...VERDICT, consistent: "与财报一致", contradicted: "与财报不符", answered: "财报数据"} : VERDICT;

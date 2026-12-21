@@ -21,6 +21,7 @@ for (const interim of [undefined, {quarter: 3}, {quarter: 2, half_year: true}]) 
 }
 ctx.q = {status: 'answered', question: '为什么？', conclusion: '同比下降 6.05 个百分点。', findings: [{answer: '成本变化 <b>', source: {quote: '原话<script>'}}], sources: []};
 const answer = vm.runInContext('filingQuestionResult(q)', ctx);
+assert.match(vm.runInContext('claimResult({kind:"filing_question_job",job:{question:"问题是什么？",status:"running"}})', ctx), /后台处理中.*问题是什么？.*切换页面不会中断/);
 assert.doesNotMatch(fs.readFileSync('web/lens.js', 'utf8'), /research: true, provider:/);
 assert.match(answer, /回答由华为云 AgentArts 生成/);
 assert.match(vm.runInContext('filingQuestionResult({...q, provider:"agentarts"})', ctx), /回答由华为云 AgentArts 生成/);
