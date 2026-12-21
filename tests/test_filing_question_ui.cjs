@@ -21,6 +21,7 @@ for (const interim of [undefined, {quarter: 3}, {quarter: 2, half_year: true}]) 
 }
 ctx.q = {status: 'answered', question: '为什么？', conclusion: '同比下降 6.05 个百分点。', findings: [{answer: '成本变化 <b>', source: {quote: '原话<script>'}}], sources: []};
 const answer = vm.runInContext('filingQuestionResult(q)', ctx);
+assert.doesNotMatch(fs.readFileSync('web/lens.js', 'utf8'), /research: true, provider:/);
 assert.match(answer, /回答由华为云 AgentArts 生成/);
 assert.match(vm.runInContext('filingQuestionResult({...q, provider:"agentarts"})', ctx), /回答由华为云 AgentArts 生成/);
 assert.match(vm.runInContext('filingQuestionResult({...q, findings:[], provider:"agentarts", model_invoked:true, reason:"no_validated_answer"})', ctx), /华为云 AgentArts/);
@@ -41,6 +42,7 @@ assert.match(answer, /data-action="evidence"/);
 assert.doesNotMatch(answer, /推理跳跃/);
 assert.match(vm.runInContext('filingQuestionResult({status:"model_failed", question:"问题", provider:"agentarts", model_invoked:true, failure_reason:"HTTP 502"})', ctx), /华为云 AgentArts.*已发起调用.*HTTP 502/);
 assert.match(vm.runInContext('filingQuestionResult({status:"not_configured", provider:"agentarts", model_invoked:false, failure_reason:"未配置凭据"})', ctx), /AgentArts.*未发起调用.*未配置凭据/);
+assert.doesNotMatch(vm.runInContext('filingQuestionResult({status:"route_changed", provider:"agentarts"})', ctx), /AgentArts 服务已切换/);
 assert.match(vm.runInContext('filingQuestionResult({status:"no_evidence", reason:"no_validated_answer", provider:"agentarts", model_invoked:true, findings:[]})', ctx), /模型已返回内容.*没有段落通过.*证据校验/);
 assert.match(vm.runInContext('filingQuestionResult({status:"no_evidence", reason:"no_filing_evidence", provider:"agentarts", model_invoked:false, findings:[]})', ctx), /AgentArts 通道 · 未调用模型[\s\S]*没有找到足以支持回答的财报原文/);
 assert.doesNotMatch(vm.runInContext('filingQuestionResult({status:"no_evidence", conclusion:"只有复算", findings:[]})', ctx), /AI 大模型分析/);

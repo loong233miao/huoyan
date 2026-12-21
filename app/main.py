@@ -149,7 +149,7 @@ class ReviewRequest(BaseModel):
 
 class FilingQuestion(ReviewRequest):
     text: str = Field(min_length=2, max_length=500)
-    provider: Literal['agentarts'] | None = None
+    provider: str | None = Field(default=None, max_length=32)
     research: bool = Field(default=False, strict=True)
 
 
@@ -1204,8 +1204,6 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
 
     @app.post('/api/reports/{rid}/question')
     def report_question(rid: str, body: FilingQuestion, store: Store = workspace):
-        if body.provider is not None and body.provider != question_provider:
-            raise HTTPException(409, '问答服务已切换，请刷新页面后重新确认。')
         return run_filing_question(store.get(rid), body.text, store, research=body.research)
 
     @app.post('/api/reports/{rid}/passages')

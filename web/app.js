@@ -26,6 +26,9 @@ async function api(path, options = {}) {
       : "这份报告或资源不存在，可能已被删除。";
     else if (response.status === 413) message = "文件过大，请选择 12 MB 以内的报告。";
     else if (response.status === 422) message = "输入格式有误，请检查文件类型和必填项。";
+    else if (response.status === 409) {
+      try { message = (await response.clone().json()).detail || message; } catch {}
+    }
     else if (response.status === 428) message = "请刷新页面以启动访客工作台，再试一次。";
     else if (response.status === 401 || response.status === 403) message = "访问验证已失效，请重新登录后重试。";
     console.error("Request failed", path, response.status);

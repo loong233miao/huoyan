@@ -75,16 +75,16 @@ class AgentArtsQuestionTest(unittest.TestCase):
                 report = client.get(base).json()
                 self.assertTrue(report['question_model_configured'])
                 self.assertEqual(report['question_model_provider'], 'agentarts')
-                wrong_provider = 'direct'
-                blocked = client.post(base + '/question', json={'text': question, 'consent': True, 'provider': wrong_provider})
-                self.assertEqual(blocked.status_code, 422)
+                legacy_label = client.post(base + '/question', json={'text': question, 'consent': True, 'provider': 'direct'}).json()
+                self.assertEqual(legacy_label['status'], 'model_failed' if fail else 'answered')
+                self.assertEqual(legacy_label['provider'], 'agentarts')
+                self.assertEqual(len(requests), 1)
                 direct_chat.assert_not_called()
                 self.assertEqual(client.post(base + '/passages', json={'text': question}).status_code, 200)
                 route = base + '/question'
                 self.assertEqual(client.post(route, json={'text': question, 'consent': False}).status_code, 422)
                 self.assertEqual(client.post(base + '/claim', json={'text': question, 'rules_only': True}).status_code, 200)
-                self.assertEqual(requests, [])
-                result = client.post(route, json={'text': question, 'consent': True}).json()
+                result = legacy_label
                 direct_chat.assert_not_called()
                 self.assertEqual(len(requests), 1)
                 if fail:

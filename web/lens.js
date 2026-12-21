@@ -141,7 +141,7 @@ function filingParagraph(finding) {
 }
 
 function filingQuestionResult(result) {
-  const notes = {model_failed: 'AgentArts 调用失败，本次未生成回答。', not_configured: 'AgentArts 未配置，本次没有发出模型请求。', busy: 'AgentArts 请求达到并发或频率限制，本次没有发出模型请求。', route_changed: 'AgentArts 服务已切换，请刷新页面后重新确认。'};
+  const notes = {model_failed: 'AgentArts 调用失败，本次未生成回答。', not_configured: 'AgentArts 未配置，本次没有发出模型请求。', busy: 'AgentArts 请求达到并发或频率限制，本次没有发出模型请求。'};
   const callState = result.model_invoked === true ? '已发起调用' : '未发起调用';
   if (notes[result.status]) return `<section class="claim-result filing-answer" role="alert"><header><strong class="filing-byline">观点验真 · 华为云 AgentArts · ${callState}</strong></header><p>${notes[result.status]}</p>${result.failure_reason ? `<p class="subtle">原因：${esc(result.failure_reason)}</p>` : ''}</section>`;
   const analysis = (result.findings || []).filter(f => f.answer && f.source);
@@ -181,13 +181,13 @@ async function submitFilingQuestion(form, text, model) {
   output.innerHTML = `<p class="filing-answer-loading" role="status">${model ? '正在核对财报、检索方法卡和公开披露，分析判断与反证…' : '正在对照财报数据…'}</p>`;
   try {
     const result = await api(`/api/reports/${encodeURIComponent(report.id)}/${model ? 'question' : 'claim'}`, {
-      method: 'POST', body: JSON.stringify(model ? {text, consent: true, research: true, provider: 'agentarts'} : {text, rules_only: true}),
+      method: 'POST', body: JSON.stringify(model ? {text, consent: true, research: true} : {text, rules_only: true}),
     });
     if (state.report !== report) return;
     state.claim = model ? {kind: 'filing_question', result} : result;
     if (active()) output.innerHTML = claimResult(state.claim);
   } catch (error) {
-    if (model && state.report === report) state.claim = {kind: 'filing_question', result: {status: error.status === 409 ? 'route_changed' : 'model_failed', provider: 'agentarts', model_invoked: Boolean(error.model_invoked), failure_reason: error.message || 'AgentArts 调用失败'}};
+    if (model && state.report === report) state.claim = {kind: 'filing_question', result: {status: 'model_failed', provider: 'agentarts', model_invoked: Boolean(error.model_invoked), failure_reason: error.message || 'AgentArts 调用失败'}};
     if (!active()) return;
     output.innerHTML = model ? claimResult(state.claim) : '<p class="filing-answer-loading" role="alert">观点核对暂不可用，请稍后重试。</p>';
   } finally {
