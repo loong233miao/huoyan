@@ -35,7 +35,7 @@ AgentArts 是运行智能体的华为云平台，不是用来替换 `gpt-6.2-sol
    .\start-agentarts.ps1 -Questions
    ```
 
-   在本机 PowerShell 的隐藏输入中录入凭证，不写文件。脚本先验证网关和工作流，再在 `http://127.0.0.1:8767` 启动参赛版。初次启动从本机财报库创建副本，参赛版生成的新结果保存到副本，不覆盖旧站的结果或前端资源。可用 `-Port` 换一个空闲端口。只想测试网关时使用 `-CheckOnly`；它不会启动网站或触发模型生成。若网关返回 `401` 或 `403`，先核对凭证是否有效、是否还有时效、是否获准调用该运行时。
+   在本机 PowerShell 的隐藏输入中录入凭证，不写文件。脚本先验证网关和工作流，再在 `http://127.0.0.1:8764` 后台启动参赛版。初次启动从本机财报库创建副本，参赛版生成的新结果保存到副本，不覆盖旧站的结果或前端资源。每个端口使用独立副本。原来使用其他端口的用户请用 `-Port 原端口号` 继续使用原库。只想测试网关时使用 `-CheckOnly`；它不会启动网站或触发模型生成。若网关返回 `401` 或 `403`，先核对凭证是否有效、是否还有时效、是否获准调用该运行时。
 
 ### 验收真实分析
 
@@ -47,21 +47,23 @@ AgentArts 是运行智能体的华为云平台，不是用来替换 `gpt-6.2-sol
 
 ### 启用 AgentArts 观点验真
 
-运行 `.\start-agentarts.ps1` 默认同时检查网关和问答工作流。手动部署时，设置 `HUOYAN_AGENTARTS_URL` 后默认走 AgentArts；也可以显式设置 `HUOYAN_AGENTARTS_QUESTIONS=1`。缺少凭据、调用失败时不会改走直连。旧版仅研判运行时可显式设置 `HUOYAN_AGENTARTS_QUESTIONS=0`，此时已配置的直连模型可处理问答，但不会产生 AgentArts 问答记录。
+运行 `.\start-agentarts.ps1` 默认同时检查网关和观点验真工作流。缺少凭据或调用失败时，观点验真不会改走直连。
 
-「观点验真」页面显示本次分析通道为华为云 AgentArts。点击「调用 AgentArts 分析」并确认后，有可用证据才会发起云端请求。回答通过校验后显示「回答由华为云 AgentArts 生成」及实际返回的模型名；失败时显示是否已发起调用和具体原因。「仅规则核对」只查本地报告，不产生云端记录。
+「观点验真」页面显示本次分析通道为华为云 AgentArts。点击「调用 AgentArts 验真」并确认后，有可用证据才会发起云端请求。回答通过校验后显示「回答由华为云 AgentArts 生成」及实际返回的模型名；失败时显示调用状态和具体原因。
 
 要在平台日志中逐条核对，请将本仓库的 `agentarts_runtime/` 构建并发布为运行时新版本，确认当前端点指向它，并启用运行时应用日志采集（INFO 级别）。用回答中的「核对编号」在该运行时日志中搜索 `question_id=<编号>`，对应 `Filing workflow: question returned`。这是应用生成的随机关联号，不是华为云计费单号。旧版本未回传编号时网页不展示编号；不要在日志中加入提问、财报正文或密钥。
 
-「观点验真」的「调用 AgentArts 分析」可使用同一个运行时和现有凭证，支持年报、季报和半年报。火眼查找相关原文并复算指标；得到用户确认后，向 AgentArts 发送输入的整句话、相关指标和少量摘录。AgentArts 根据证据分析观点前提和推论，火眼核对返回的数字、引文和页码。不发送整份文件，不在应用日志记录问题原文。证据不足或调用失败时明确提示，不转用直连模型。「仅规则核对」不发送数据给模型。
+「观点验真」的「调用 AgentArts 验真」可使用同一个运行时和现有凭证，支持年报、季报和半年报。火眼查找相关原文并复算指标；得到用户确认后，向 AgentArts 发送输入的整句话、相关指标和少量摘录。AgentArts 根据证据分析观点前提和推论，火眼核对返回的数字、引文和页码。不发送整份文件，不在应用日志记录问题原文。证据不足或调用失败时明确提示，不转用直连模型。
 
 1. 推送 `swr.cn-southwest-2.myhuaweicloud.com/huoyan/huoyan-runtime:1.0.2` 到已有私有 SWR 仓库。已在本机导出 Docker 格式 ARM64 镜像 `outputs/huoyan-runtime-1.0.2-arm64.tar`；换机器时可先 `docker load -i` 导入。使用 SWR 授权的终端推送，不把临时登录指令或密钥发到聊天里。
 2. [在同一个运行时保存为新版本](https://support.huaweicloud.com/highcode-agentarts/agentarts_10_033.html)，镜像标签选 `1.0.2`，保留现有网关、身份、委托和模型配置。`Latest` 会自动指向最新版本，升级前可[将已验证的 `v3` 固定到单独的 `Stable` 访问方式](https://support.huaweicloud.com/highcode-agentarts/agentarts_10_048.html)，便于回退。
 3. 用 `.\start-agentarts.ps1 -CheckOnly` 可预先验证 IAM 和问答工作流，两项均不调用模型。要启动参赛版，使用 `.\start-agentarts.ps1`，不用停止旧站。默认访问 `Latest`；回退到仅支持研判的旧版本时使用 `-Endpoint Stable -Questions:$false`。旧研判保留实际来源，点击「更新 AI 研判」才会发起新的 AgentArts 研判。
-   若本地预览已占用 `8767`，可使用 `.\start-agentarts.ps1 -Questions -Port 8768`。启动成功后访问 `http://127.0.0.1:8768/status`。状态页先显示「网关已验证」，收到实际研判或问答的有效响应后显示「最近调用通过」。
+   启动成功后访问 `http://127.0.0.1:8764/status`。状态页先显示「网关已验证」，收到实际研判或验真的有效响应后显示「最近调用通过」。
 
-   想在启动后关闭终端，可以运行 `.\start-agentarts.ps1 -Questions -Port 8768 -Background`。按提示录入凭据，看到 `Huoyan is running in the background` 后即可关闭终端。凭据只保存在本次运行的进程环境里，重启电脑后需要重新启动并录入。需要停止时，在任务管理器的「详细信息」页按启动时显示的 `Server PID` 找到火眼的 Python 进程并结束它。
-4. 打开一份公开财报，在「观点验真 → 调用 AgentArts 分析」提交观点，确认有能点回原文的回答，响应标记 `provider=agentarts`，`model` 与实际运行时配置相符。核对网页、运行时日志和费用记录。本地协议测试和启动检查不等于真实云端验收。再验证「仅规则核对」仍能直接出结果。
+   默认后台运行。看到 `You can close this terminal` 后即可关闭启动窗口；仅调试时用 `-Background:$false` 保持前台。凭据不写入磁盘，注销或重启电脑后需重新启动并录入。需要停止时，在任务管理器「详细信息」中核对启动时显示的 `Server PID`，结束对应的火眼 Python 进程。
+
+   **从旧前台服务切换一次：** 保留旧窗口，在项目目录另开 PowerShell，运行 `.\start-agentarts.ps1 -WaitForPort` 并输入凭据。看到 `Verified. In the OLD Huoyan window` 后，核对旧窗口的端口和 PID，等正在进行的分析结束，在 10 分钟内只在旧窗口按 `Ctrl+C`。新窗口会等原端口释放，再启动后台服务。若验证失败或超时，脚本不会主动停止旧服务。
+4. 打开一份公开财报，在「观点验真 → 调用 AgentArts 验真」提交观点，确认有能点回原文的回答，响应标记 `provider=agentarts`，`model` 与实际运行时配置相符。核对网页、运行时日志和费用记录。本地协议测试和启动检查不等于真实云端验收。
 
 2026-11-23 云端实测：本机火眼经 AgentArts `v4` 调用 `gpt-6.2-sol` 回答「公司解释应收账款增加的主要原因是什么？」（中际旭创 2026 年第三季度报告）。接口返回 `status=answered`、`provider=agentarts`，原文第 3 页确有该引文，页面预览可访问；「仅规则核对」也有结果。另一次营业收入数字提问虽调用成功，却未返回通过校验的引用。这次记录验证了单个公开季报的端到端链路，不能替代多样本验收。
 
@@ -69,8 +71,8 @@ AgentArts 是运行智能体的华为云平台，不是用来替换 `gpt-6.2-sol
 
 2026-12-07 最终验收：本机 `8768` 后台服务经 `Latest → v8` 完成贵州茅台 2025 年报问答和凯龙股份 2026 年第三季度报告深度研判，两条均返回 `provider=agentarts`、`model=gpt-6.2-sol`。年报问答返回两条通过本地引文校验的回答；季报新任务 `done`，返回两条经营判断。网页状态显示「AgentArts 模式」「最近调用通过」；规则核对、原文 PDF、引用页和 328 项本地回归均通过。
 
-1. **打不开本地网站：** 先检查 `http://127.0.0.1:8768/status`。如果端口没有服务，用 `./start-agentarts.ps1 -Questions -Port 8768 -Background` 启动；显示后台运行成功后即可关闭终端，Windows 重启后需要重新启动。离线预览不是 AgentArts 版。
-2. **未配置或只显示「网关已验证」：** 看 `/api/status` 的 `agentarts_configured`、`agentarts_gateway_verified` 和 `ask`。配置及入站检查通过不代表能调用模型；用公开财报发一次真实请求，并检查结果 `provider=agentarts`。AgentArts 是执行平台，`gpt-6.2-sol` 是模型。
+1. **打不开本地网站：** 先检查 `http://127.0.0.1:8764/status`。如果端口没有服务，用 `.\start-agentarts.ps1` 启动。离线预览不是 AgentArts 版。
+2. **未配置或只显示「网关已验证」：** 核对端口及 `/api/status` 的 `agentarts_configured`、`agentarts_gateway_verified` 和 `agentarts_connected`。配置及入站检查通过不代表已调用模型；用公开财报发一次真实请求，并检查结果 `provider=agentarts` 和返回的 `model`。
 3. **两个功能都提示模型失效：** 在西南-贵阳一进入 `huoyan-runtime → 基本信息`，核对 `Latest` 所指版本；到「日志」按时间搜索 `Filing workflow`。`credential_lookup_failed status=404` 出现在模型请求之前：对照凭证变量和同区域 API Key 出站身份，检查其托管凭据。2026-12-07 旧 `huoyan-model` 仍在列表，但运行时取凭证返回 404；原地修改未解决，创建 `huoyan-model-v2` 并让 `v6` 引用它后，贵州茅台 2025 年报研判返回 `done` 和 `provider=agentarts`。这不证明旧托管凭据丢失的具体原因，不需要因此扩大 IAM 权限。
 4. **只剩问答失败：** `invalid_model_output_json` 表示模型已返回但输出无法解析，不是 IAM 或 SWR 失败。不要仅用短探针判断兼容性：`1.0.4` 的 `text.format.type=json_object` 在短探针上成功，但在真实问答上触发 `upstream_http_error status=502`，直连同一模型服务也复现；不带该参数时同一请求返回 HTTP 200 和有效 JSON。`v8` 保留提示词的 JSON 要求与原文校验，但不发送该格式参数。贵州茅台 2025 年报问答返回 `answered`、`provider=agentarts`、`model=gpt-6.2-sol`，原文第 10、18 页均可访问。若仍报上游错误，按状态码核对服务、额度、请求参数和响应格式，不把直连结果当成 AgentArts 验收。
 5. **SWR 上传失败：** SWR 凭据只用于上传镜像，不是模型 API Key 或火眼的 IAM 入站凭据。`Get user token error` 先核对区域、组织及临时登录有效期；也可在同区域用[页面上传](https://support.huaweicloud.com/usermanual-swr/swr_01_0012.html)上传 `docker image save --platform linux/arm64` 导出的镜像包。确认标签出现在 `huoyan/huoyan-runtime` 后，再到 AgentArts 选择镜像并保存新版本。不要截取或发送含有登录指令的截图。

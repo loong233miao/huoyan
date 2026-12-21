@@ -66,7 +66,7 @@ AgentArts 收到观点、所选方法摘要、相关财报及公告片段和核�
 
 ## AgentArts 与扫描财报
 
-- 年报、季报和半年报可以通过华为云 AgentArts 运行 AI 深度研判和问答。配置好云端模型后，运行 `.\start-agentarts.ps1 -Port 8768 -Background`，按提示在本机输入 IAM 凭据，访问 `http://127.0.0.1:8768`。观点验真固定通过华为云 AgentArts；「仅规则核对」不调用模型。配置和日志核对见[接入说明](docs/AgentArts-和扫描财报.md)。
+- 年报、季报和半年报的「观点验真」使用华为云 AgentArts。运行 `.\start-agentarts.ps1`，按提示输入 IAM 凭据，看到 `You can close this terminal` 后即可关窗，访问 `http://127.0.0.1:8764`。旧前台服务首次切换请用 `.\start-agentarts.ps1 -WaitForPort`，详见[接入说明](docs/AgentArts-和扫描财报.md)。
 - 图片型 PDF 和混合 PDF 支持本地 OCR。部分主要指标表会显示待核对金额、单位、报告期和可点击的原文页码。旧环境需要更新 `requirements.txt` 后重启。
 - 在财报的 PDF 原件阅读器中点击「识别本页表格」，可查看有框表、对齐无框表和扫描页的候选单元格。结果按物理页显示，复杂合并单元格和跨页表需结合原件核对。
 
