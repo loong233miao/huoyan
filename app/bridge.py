@@ -15,8 +15,8 @@ from app.core import UNITS, number
 VERSION = "cash-bridge-v1"
 HEADING = "将净利润调节为经营活动现金流量"
 TOTAL = "经营活动产生的现金流量净额"
-TOLERANCE = Decimal("1.00")  # yuan; covers per-row rounding in published tables
-# (id, label, compact start key, group)
+TOLERANCE = Decimal("1.00")  # 各行金额可能四舍五入，容差按原表的金额单位换算。
+# 行标识、显示名称、去空格后的匹配前缀、分组
 ROWS = (
     ("net_profit", "净利润", "净利润", "start"),
     ("impairment", "资产减值准备", "资产减值准备", "noncash"),
@@ -86,7 +86,7 @@ def _parse(report, index):
     end = joined.find(TOTAL)
     if end < 0:
         return {"error": "在后续两页内未找到“经营活动产生的现金流量净额”行，表格不完整。", "page": e["page"]}
-    # Locate each known label in order; a label must appear after the previous one and before the total.
+    # 合计行之后可能接着另一张表，不能从那里补缺项。
     found, cursor = [], 0
     for rid, label, key, group in ROWS:
         pos = joined.find(key, cursor, end)
@@ -123,6 +123,7 @@ def _reconcile(parsed):
     singles = [r for r in rows if len(r["raw"]) == 1]
     if len(singles) > 4:
         return None, "单值行过多，无法唯一确定列归属。"
+    # PDF 丢了空白列，只有一种排法能让两期都对平时才能确定单个金额的年份。
     solutions = []
     for placement in itertools.product((0, 1), repeat=len(singles)):
         side = {id(r): s for r, s in zip(singles, placement)}
@@ -158,7 +159,7 @@ def build_bridge(report, consolidated_profit=None, statement_cashflow=None):
     if not good:
         return _missing(candidates[0]["error"] + f"（第 {candidates[0]['page']} 页）")
     if len(good) > 1 and consolidated_profit:
-        # Consolidated and parent tables may both exist; keep the one matching the consolidated income statement.
+        # 母公司也有同名调节表，用合并净利润排除它。
         good = [c for c in good if _money(c["rows"][0]["raw"][0], c["unit"]) == consolidated_profit[0]] or good
     if len(good) > 1:
         return _missing("找到多张补充资料表且无法与合并利润表唯一对应，未自动选择。")

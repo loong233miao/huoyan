@@ -164,7 +164,7 @@ class AnnualImport(BaseModel):
 
 
 def enrich(report, checked_case=None):
-    # Derived from stored text and facts on every read, so older reports gain it without re-upload.
+    # 读取时从原文重算，旧报告也能直接用。
     if report.get("diagnosis"):
         report["narrative"] = narrative(report)
         report['review'] = local_review(report)
@@ -197,7 +197,7 @@ class Store:
             db.execute("CREATE INDEX IF NOT EXISTS question_jobs_report ON question_jobs(owner,report_id,created_at)")
 
     def for_owner(self, owner):
-        # Bind the scope to this handle so background jobs retain it after the request ends.
+        # 请求结束后后台任务还在跑，结果要写回发起任务的工作区。
         scoped = object.__new__(type(self))
         scoped.path, scoped.owner = self.path, owner
         return scoped
@@ -283,7 +283,7 @@ class Store:
             changes["bridge"] = bridge_for(extraction_input(report))
         if changes:
             with self.connection() as db:
-                # Merge derived fields only, preserving concurrent saved analysis and the original blob.
+                # 整条写回可能覆盖另一请求刚保存的分析或原件。
                 db.execute("BEGIN IMMEDIATE")
                 row = db.execute("SELECT body FROM reports WHERE id=? AND owner=?", (report["id"], self.owner)).fetchone()
                 if row:
@@ -402,7 +402,7 @@ def tracking_facts(period, report_id):
 
 
 def summary(report):
-    # Library rows stay light: no page text, but enough facts for cards and comparison.
+    # 列表和对比只用摘要，带上每份报告的全文会拖慢资料库。
     d = report.get("diagnosis")
     out = {k: v for k, v in report.items() if k not in ("evidence", "metrics", "claims", "findings", "ledger", "coverage", "automatic", "diagnosis", "bridge", "interim", "ai_analysis", "ai_interim")}
     if report.get("interim"):
@@ -424,7 +424,6 @@ def summary(report):
         (report.get('interim') or {}).get('name'),
         ((report.get('profile') or {}).get('short_name') or {}).get('value'),
     ]
-    # Uploaded filenames are only a fallback when the company name was not extracted.
     out['search_initials'] = list(dict.fromkeys(key for name in (list(filter(None, names)) or [report.get('name')])
                                                if (key := company_initials(name))))
     return out
@@ -446,7 +445,7 @@ def parse_upload(data, filename):
             raise HTTPException(422, "TXT 请使用 UTF-8 编码。")
         if len(text) > 2_000_000:
             raise HTTPException(413, "提取文字过长，请拆分文档。")
-        # TXT uses numbered text segments, not fabricated PDF page numbers.
+        # TXT 没有固定页码，引用按文本段编号。
         for start in range(0, len(text), 6000):
             if text[start:start + 6000].strip():
                 evidence.append({"id": f"e{len(evidence) + 1}", "page": len(evidence) + 1,
@@ -669,7 +668,7 @@ def export_csv(report):
         row = [item[k] for k in ("label", "current", "previous", "unit", "period", "previous_period", "baseline",
                                 "stated_growth", "actual_growth")]
         row += [LABELS[item["status"]], item["reason"], item["evidence_id"], item["page"], item["quote"], "自动初筛，未经人工确认"]
-        # Neutralize spreadsheet formulas from arbitrary uploaded source excerpts.
+        # 原文摘录以等号等字符开头时，表格软件可能把它当成公式。
         writer.writerow([("'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value)
                          if isinstance(value, str) and not value.replace("-", "", 1).replace(".", "", 1).isdigit() else value for value in row])
     return "\ufeff" + output.getvalue()
@@ -830,7 +829,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             report.pop("ai_analysis", None)
             disclosure = report.get("disclosure") or {}
             if disclosure.get("kind") in ("q1", "h1", "q3") and disclosure.get("code"):
-                # Import has verified the legacy cover code against the issuer's catalog entry.
+                # 导入时已经用公告目录核过封面上的旧证券代码。
                 item = item | {"code": disclosure["code"]}
             related = store.related_interims(item)
             context = []
@@ -1153,7 +1152,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
 
     @app.post("/api/reports/demo")
     def demo(store: Store = workspace):
-        # Loading the demo starts a fresh copy without modifying previous work.
+        # 每次演示单独存一份，避免覆盖上次的修改。
         report = demo_report()
         report.update(id=uuid4().hex, created_at=now(), source_type="synthetic")
         return store.save(report)
@@ -1342,7 +1341,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             analysis['can_refresh'] = refresh_available(report, analysis)
         job = analysts.job(rid)
         if job['status'] == 'done' and (not analysis or analysis.get('mode') != 'model'):
-            # The worker can commit between the report read and the job lookup.
+            # 两次查询之间后台任务可能刚写完，先前读到的报告还没有结果。
             report = store.get(rid)
             analysis = analysis_for(report, annual_case(report, store))
             if analysis and analysis.get('mode') == 'model':
@@ -1365,7 +1364,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
                 current['model_note'] = '模型未配置，已使用本地分析引擎，未调用模型。'
             return {'analysis': current, 'job': {'status': 'idle'}, 'model_configured': analysis_configured}
         try:
-            # Runs in the background so a slow model never holds the request open past proxy timeouts.
+            # 模型响应可能慢过代理的超时时间。
             def engine(current_report, model, verification, *, market_context):
                 return analysts.run(current_report, model, verification, market_context=market_context, checked_case=checked_case)
 
@@ -1384,10 +1383,10 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
             raise HTTPException(409, '此入口仅适用于季报和半年报。')
         status = report['interim_view']['ai']
         if status['job']['status'] == 'done' and not status['result']:
-            # A worker may have saved between our SQLite read and the job lookup.
+            # 读报告和查任务状态之间，后台可能刚好写入结果。
             status = readout(store.get(rid), store)['interim_view']['ai']
             if not status['result'] and status['job']['status'] == 'done':
-                status['job'] = {'status': 'idle'}  # a previously cached result is stale for this fact pack
+                status['job'] = {'status': 'idle'}  # 旧结果已经不适用于这组数据。
         return status
 
     @app.post('/api/reports/{rid}/interim-analysis')

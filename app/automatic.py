@@ -14,7 +14,7 @@ VERSION = "annual-table-v5"
 TARGETS = (("revenue", "营业收入"), ("profit", "归属于上市公司股东的净利润"),
            ("cashflow", "经营活动产生的现金流量净额"))
 DISCLAIMER = "本地自动初筛，未经人工确认；仅检查已识别主要指标表的披露同比，不代表全文陈述已核查，不构成审计意见或投资建议。"
-# Two decimal places make wrapped monetary cells separable without guessing columns.
+# PDF 换行后列间空格可能丢失，金额末尾的两位小数能帮忙分列。
 CELL = re.compile(r"[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}[%％]?")
 SH_HEADER = re.compile(r"主要会计数据和财务指标[（(]一[）)]主要会计数据"
                        r"单位[:：](亿元|万元|元)[.。;；]?币种[:：]人民币(?:主要财务指标)?主要会计数据"
@@ -98,7 +98,7 @@ def extract_item(text, positions, evidence, year, header, adjusted, key, label):
     expected_count = 6 if adjusted else 4
     pct_index = 3 if adjusted else 2
     remainder = CELL.sub("", body)
-    # Keep the growth placeholder separate from a following positive amount.
+    # 同比栏的横杠可能紧贴下一列正数，容易被读成负号。
     money = r"[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}"
     explicit = re.fullmatch(
         rf"({money})" * pct_index + r"(-|—|–|－|不适用)" + rf"({money})" * (expected_count - pct_index - 1), body)
@@ -142,7 +142,7 @@ def shanghai_rows(report, targets):
             continue
         start = header.end() + len(columns)
         width, baseline_index, growth_index = SH_COLUMNS[columns]
-        # Ignore a punctuation typo only in the unused third-year adjusted amount, never in a used cell.
+        # 第三年的这个调整值不参与计算，才允许多一个小数点。
         patterns = [AMOUNT] * width
         patterns[growth_index] = PERCENT
         if width == 6:
@@ -207,7 +207,7 @@ def shanghai_rows(report, targets):
                     item = parse_row(key, label, source, begin, offset + loc.end())
                     if item:
                         matches.append(item)
-            # A PDF may emit the amounts before the remainder of a label on the next page.
+            # 有些 PDF 把行名拆到下一页，金额反而先出现在提取结果里。
             if following and not stop and key != "revenue":
                 for cut in range(2, len(label) - 1):
                     prefix, suffix = label[:cut], label[cut:]

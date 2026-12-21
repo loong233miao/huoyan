@@ -389,7 +389,7 @@ class AnalystService:
                 self.calls.popleft()
             if any(j['status'] == 'running' for j in self.jobs.values()) or len(self.calls) >= self.limit:
                 raise AnalystLimit('AI 研判正在进行或已达每小时调用上限，请稍后再试。')
-            # A failed attempt also consumes a slot; there are no automatic retries.
+            # 失败的请求也可能计费，因此占用一次额度。
             self.calls.append(now)
             self.jobs[rid] = {'status': 'running', 'started': time.time()}
 
@@ -403,7 +403,7 @@ class AnalystService:
             return local, None
         pack = fact_pack(report, local)
         decision = decision_context(market_context, verification, report, checked_case=checked_case)
-        # Retrieved text contains unverified amounts. Only computed facts may fund numeric conclusions.
+        # 摘录里的金额还没核过，数字结论只能用复算结果。
         allowed = NUMBER.findall(json.dumps({k: v for k, v in pack.items() if k != 'semantic'}, ensure_ascii=False).replace(',', ''))
         try:
             reply = llm.chat(SYSTEM, json.dumps(pack | {'decision_context': decision}, ensure_ascii=False),
@@ -433,7 +433,7 @@ class AnalystService:
                     continue
                 t = by_id[row['id']]
                 if t['tone'] == 'insufficient' or t['source'] == 'model':
-                    continue  # No invented reading where the program has no data; first entry wins.
+                    continue  # 同一项只取第一条有数据支持的解读。
                 verdict = clean(row.get('verdict'), allowed, 90)
                 analysis = clean(row.get('analysis'), allowed, 420)
                 if verdict or analysis:
@@ -450,7 +450,7 @@ class AnalystService:
                 topic = by_id.get(disclosure['topic'])
                 if topic is not None:
                     topic['evidence'].append(line(disclosure['quote'], '原文', disclosure['page'], disclosure['evidence_id']))
-                    # Preserve insufficient metric status even when narrative disclosures exist.
+                    # 公司给了解释，也补不齐缺失的指标。
                     if topic['tone'] != 'insufficient':
                         topic['analysis'].append('原文研读：' + disclosure['reading'])
             pattern, headline = clean(data.get('pattern'), allowed, 8), clean(data.get('headline'), allowed, 120)

@@ -45,7 +45,7 @@ def text_evidence(report):
 
 
 def period_of(report):
-    # A filename alone must not authorize pairing or override the report cover.
+    # 文件名可以随意改，跨期配对要看封面。
     if report.get("synthetic") or (report.get("disclosure") and report["disclosure"].get("kind", "annual") == "annual"):
         return None
     for e in text_evidence(report)[:2]:
@@ -171,7 +171,7 @@ def key_data(report, pages, period):
                     collect(direct, key, money(0), src, vals[1], yoy_na=na(1))
                     collect(cumulative, key, money(2), src, vals[3], yoy_na=na(3))
                 elif not both and (period["half_year"] or period["quarter"] == 1):
-                    # A restated table explicitly compares this period with the adjusted prior column.
+                    # 重述表的同比基数取调整后那一列。
                     base_idx = 2 if restated else 1
                     collect(cumulative, key, money(0), src, vals[base_idx + 1], money(base_idx), yoy_na=na(base_idx + 1))
     return unique(direct), unique(cumulative), risky
@@ -416,7 +416,7 @@ def product_signals(report, revenue=None, include_gains=False, limit=3, *, indus
                     continue
                 if not heading or not unit or not (heading == '分行业' if industries else heading.startswith('分产品')):
                     continue
-                # Some PDFs split a decimal or product name across extracted lines.
+                # 产品名和小数都可能在 PDF 换行处断开。
                 amount_cell = AMOUNT.replace(r"\.\d{2}", r"\.\s*\d\s*\d")
                 name_cell = r"[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9（）()·/、 \t]{0,32}(?:\n[ \t]*[\u4e00-\u9fff（）()A-Za-z]{1,16}){0,2}?"
                 for row in re.finditer(rf"(?m)^[ \t]*({name_cell})\s+({amount_cell})\s+({amount_cell})\s+({PCT})\s+({PCT})\s+({PCT})\s+({PCT})[ \t\r]*$", block):
@@ -428,7 +428,7 @@ def product_signals(report, revenue=None, include_gains=False, limit=3, *, indus
                         continue
                     rows.append(dict(source(report, e, row[0]), name=name, revenue=fmt(rev * UNITS[unit]), cost=fmt(cost * UNITS[unit]),
                                      margin=fmt(margin), delta=fmt(change), growth=fmt(growth), cost_growth=fmt(cost_growth)))
-        active = e["page"] if blocks and unit else None  # one adjacent-page continuation only
+        active = e["page"] if blocks and unit else None  # 只续到紧邻的下一页，避免串到别的表。
     by_name = {}
     for row in rows:
         by_name.setdefault(row["name"], []).append(row)
@@ -460,7 +460,7 @@ def product_contributions(products, revenue, cost):
         if r['delta'] is None or abs((s-c)/s*100 - (dec(r['margin']) - dec(r['delta']))) > Decimal('0.06'):
             return []
         priors.append((s, c))
-    # Prior amounts are reconstructed from rounded disclosure percentages.
+    # 披露的百分比经过四舍五入，反推上期金额会有误差。
     if abs(sum(s for s, _ in priors) - prev_sales) > prev_sales * Decimal('0.0005') or (
             abs(sum(c for _, c in priors) - prev_spend) > abs(prev_spend) * Decimal('0.0005')):
         return []
@@ -531,7 +531,7 @@ def reading_cards(rows, cumulative, products, risky, quarter):
               ('margin', '毛利率与净利率', ('gross_margin', 'net_margin')),
               ('cash', '利润兑现与现金投入', ('cashflow', 'capex', 'free_cashflow'))]
     single, totals = ({r['key']: r for r in table} for table in (rows, cumulative))
-    # Analyze each scope separately; a single-quarter card must not explain a cumulative change.
+    # 单季变化未必能解释年初以来的累计变化。
     single_notes = reading_notes(rows, [], products, risky, quarter)
     total_notes = reading_notes([], cumulative, products, risky, quarter)
     out = []

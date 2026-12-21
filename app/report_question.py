@@ -41,7 +41,7 @@ def compact(text):
 
 
 def retrieve_question(report, question, *, ranking='trained'):
-    # Search throughout the PDF, not just the three extracted headline indicators.
+    # 提问可能涉及附注，首页的几项指标覆盖不到。
     question = compact(question)
     if not question:
         return []
@@ -190,7 +190,7 @@ def _numbers(text):
 def _margin_analysis(answer, quote, report, conclusion):
     if not re.search(r'毛利率|营业成本|营业收入', quote):
         return False
-    # Product attribution stays in the separately displayed, period-checked calculation.
+    # 产品归因要按报告期单独复算，不能从合并毛利率推出来。
     view = report.get('interim_view') or {}
     product_rows = [*report.get('product_signals', []), *view.get('products', []),
                     *((view.get('product_reference') or {}).get('products', []))]
@@ -201,7 +201,7 @@ def _margin_analysis(answer, quote, report, conclusion):
         for clause in re.split(r'，?(?:但|不过|然而|只能|却|反而)|，(?=因此|所以|说明|意味着)', sentence):
             if CAUSE.search(clause) and not LIMITED_MARGIN.search(clause):
                 return False
-    # Do not let model narration contradict a resolved comparison or invent one when missing.
+    # 毛利率方向以本地复算为准，缺少比较期时也不能让模型补猜。
     if '没有下降' in conclusion and re.search(r'毛利率(?:同比|环比)?(?:下降|下滑|走低|回落)了|成本占(?:营业)?收入的比重上升', answer):
         return False
     if not re.search(r'百分点|持平', conclusion) and not LIMITED_MARGIN.search(answer):

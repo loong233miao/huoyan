@@ -56,7 +56,7 @@ class LLM:
         if not isinstance(settings, dict) or any(not isinstance(settings.get(k, ''), str) for k in fields):
             raise ValueError('Private model settings must be an object with string values.')
         values = {k: os.environ.get('HUOYAN_LLM_' + k.upper(), settings.get(k, '')) for k in fields}
-        # An explicit empty API key overrides the private file and disables model calls.
+        # 显式传空串时要禁用直连，不能再读回文件里的密钥。
         return cls(values['base_url'], values['api_key'], values['model'],
                    api_type=values['api_type'] or 'chat_completions')
 
@@ -69,12 +69,12 @@ class LLM:
         if not self.enabled:
             raise ValueError('Model is not configured.')
         if self.api_type == 'responses':
-            # Responses budgets include reasoning tokens; tiny legacy limits can truncate all answer text.
+            # Responses 把推理也算进输出预算，额度太小可能连正文都拿不到。
             payload = {'model': self.model, 'instructions': system, 'input': user,
                        'max_output_tokens': max(4096, max_tokens), 'store': False}
             endpoint = 'responses'
         else:
-            # Chat-completions limits cap visible text; stay within common provider limits for long-form requests.
+            # 这里限制的是正文长度，长回答也要兼顾服务商的上限。
             payload = {"model": self.model, "temperature": 0, "max_tokens": min(max_tokens, 4000),
                        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
             endpoint = 'chat/completions'

@@ -96,7 +96,7 @@ def statement_facts(report):
                            "columns": False, "notes": False, "foreign": False}
             start = right
         spans.append((start, len(text), context))
-        # Context objects are shared only across actual continuation pages.
+        # 只有续表能沿用上一页的单位和年份。
         for left, right, ctx in spans:
             if not ctx or ctx["age"] > 5 or left == right:
                 continue
@@ -115,7 +115,7 @@ def statement_facts(report):
                 if years:
                     ctx["notes"] = bool(years[1])
                     ctx["year"] = int(years[2]) if int(years[3]) == int(years[2]) - 1 else None
-                # A statement with adjustment columns needs a separate parser.
+                # 重述会多出调整前后的列，按普通两列读取会串年。
                 if any(t in part[:500] for t in ("调整前", "调整后", "重述")):
                     ctx["year"] = None
             else:
@@ -132,7 +132,6 @@ def statement_facts(report):
                     (ctx["kind"] == "balance" and not ctx["columns"])):
                 continue
             for key, label in ROWS[ctx["kind"]].items():
-                # Exact row names followed by optional loss annotation, then exactly two cells.
                 pattern = re.escape(label) + r"(?:[（(][^）)]*[）)])?"
                 for match in re.finditer(pattern, part):
                     if key == "total_profit" and match.start() and re.match(r"[\u4e00-\u9fff]", part[match.start() - 1]):
@@ -143,7 +142,7 @@ def statement_facts(report):
                         continue
                     offset = left + match.end()
                     if ctx["notes"]:
-                        # Parse the raw row, so the footnote index cannot merge into an amount.
+                        # 去掉空格会把附注编号拼到金额前面。
                         start_raw = positions[offset - 1] + 1
                         row = re.match(rf"[ \t：:]+(?:[一二三四五六七八九十]+[、.．]\s*\d+(?:[.．]\d+)?[ \t]+)?"
                                        rf"({AMOUNT})[ \t]+({AMOUNT})[ \t\r]*(?=\n|$)", e["text"][start_raw:positions[right - 1]+1])
@@ -219,7 +218,7 @@ def diagnose(report):
         c, p = value(key), value(key, "previous")
         return (c / p - 1) * 100 if c is not None and p is not None and p > 0 else None
 
-    # Cross-table ratios require a two-period revenue anchor to prevent silent scope mixing.
+    # 跨表算比率前先核对两期收入，避免混用母公司和合并口径。
     anchored = available("revenue", "statement_revenue") and all(
         value("revenue", side) == value("statement_revenue", side) for side in ("current", "previous"))
     if not anchored:

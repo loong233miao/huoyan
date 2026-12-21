@@ -90,7 +90,7 @@ def _metrics_in(clause):
             at = taken.find(word)
             if at >= 0:
                 found.append((at, mid, label, kind))
-                # Blank out the matched word so "毛利率" does not also count as "利润"-like matches later.
+                # 用等长占位符保留词序，防止短词再次命中同一处。
                 taken = taken[:at] + "□" * len(word) + taken[at + len(word):]
                 break
     return [item[1:] for item in sorted(found)]
@@ -221,7 +221,7 @@ class Checker:
             relation = "low" if re.search(LOW, clause) else "high" if re.search(HIGH, clause) else None
             growth_mode = bool(re.search(r"增速|增幅|增长率|跟上|跟不上|赶不上|没跟上", clause))
             if relation and len(metrics) == 1 and previous and growth_mode:
-                # "现金流没跟上" compares the new metric against the one mentioned in the previous clause.
+                # “现金流没跟上”的比较对象在前半句。
                 metrics = metrics + [previous]
             if not metrics:
                 continue
