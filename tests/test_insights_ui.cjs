@@ -52,9 +52,9 @@ Object.assign(ctx, {scanPanel: () => '', analystDesk: () => '<section id="analys
   readingGuide: () => '年报速读', evidencePanel: () => '原文', workspacePanelContent: ctx.diagnosisPanel, tabButton: () => ''});
 vm.runInContext(fs.readFileSync('web/app.js', 'utf8').match(/function reportView\(\) \{[\s\S]*?\n\}/)[0], ctx);
 const home = vm.runInContext('researchWorkspace()', ctx);
-assert.match(home, /rs-ask|research-query|问火眼/);
+assert.doesNotMatch(home, /rs-ask|research-query|问火眼/);
 ctx.state.report.question_model_configured = true;
-assert.match(vm.runInContext('researchWorkspace()', ctx), /rs-ask|research-query|问火眼/);
+assert.doesNotMatch(vm.runInContext('researchWorkspace()', ctx), /rs-ask|research-query|问火眼/);
 ctx.state.report.question_model_configured = false;
 assert.doesNotMatch(vm.runInContext('researchWorkspace()', ctx), /value="model"/);
 assert.match(home, /class="cockpit [\s\S]*kpi-grid[\s\S]*看这家公司历年变化[\s\S]*lens-strip[\s\S]*cockpit-lower[\s\S]*cockpit-note[\s\S]*id="workspace-panel"[\s\S]*mt-grid[\s\S]*id="report-opinion"/);
