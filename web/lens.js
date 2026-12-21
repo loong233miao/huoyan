@@ -193,7 +193,7 @@ async function submitFilingQuestion(form, text, model) {
         return;
       }
       state.claim = {kind: 'filing_question_job', job: result};
-      if (active()) output.innerHTML = claimResult(state.claim);
+      if (active()) renderWorkspacePanel();
       if (result.status !== 'done') void pollFilingQuestion(report.id, result.id);
       return;
     }
