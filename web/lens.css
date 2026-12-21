@@ -1,4 +1,3 @@
-/* v0.4 lenses: profit→cash bridge, claim check, change ledger. Same ivory / ink-green / flame palette as the cockpit. */
 .lens-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 16px}
 .lens{position:relative;display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto auto auto;text-align:left;border:1px solid #c9a45c55;border-radius:var(--radius-md);padding:14px 16px 13px;color:#eef1e8;
   background:linear-gradient(120deg,#c9a45c1f,#ffffff06 55%),#00000018;overflow:hidden;transition:transform .2s,border-color .2s,background .2s;animation:rise .6s ease both}
@@ -30,7 +29,7 @@
 .lens-details tr.diff td{background:#fff3ec}.same{color:var(--green);font-size:var(--text-xs)}.changed{color:var(--orange);font:var(--text-xs) var(--number)}
 .lens-details td small{display:block;font-size:var(--text-xs);color:#9aa18e}
 
-/* Bridge */
+/* 利润与现金 */
 .bridge-hero,.changes-hero{display:flex;justify-content:space-between;gap:26px;align-items:stretch;border-radius:var(--radius-md);padding:26px 28px;color:#eef1e8;position:relative;overflow:hidden;
   background:radial-gradient(ellipse 50% 90% at 100% 0,#df54322b,transparent 60%),linear-gradient(135deg,var(--ink-deep),var(--ink-2))}
 .bridge-hero:before,.changes-hero:before{content:"";position:absolute;inset:0;background-image:linear-gradient(#ffffff07 1px,transparent 1px),linear-gradient(90deg,#ffffff07 1px,transparent 1px);background-size:26px 26px;mask-image:linear-gradient(90deg,#000,transparent 80%)}
@@ -61,7 +60,7 @@
 .wf-val{font:var(--text-sm) var(--number);text-align:right;font-variant-numeric:tabular-nums}.wf-val small{font:var(--text-xs) var(--body);color:#9aa18e;margin-left:3px}
 .wf-row.plus .wf-val{color:var(--up)}.wf-row.minus .wf-val{color:var(--down)}.wf-row.total .wf-val{font-size:var(--text-md)}
 
-/* Claim check */
+/* 观点核对 */
 .claim-hero{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:26px;align-items:center;padding:26px 28px;border-radius:var(--radius-md);border:1px solid var(--line);
   background:radial-gradient(ellipse 45% 80% at 0 0,#ff7a4518,transparent 70%),radial-gradient(ellipse 60% 90% at 100% 100%,#42745f1a,transparent 70%),#fffdf7}
 .claim-hero h2{font:var(--text-lg)/1.45 var(--display);margin:6px 0 10px}.claim-hero p{font-size:var(--text-xs);line-height:1.9;color:#5f6c55}.claim-hero b{color:var(--orange);font-weight:600}
@@ -121,7 +120,7 @@
 .claim-signals .signal i{width:8px;height:8px;border-radius:50%;background:#c7cdb8}.claim-signals .signal.attention i{background:var(--orange)}.claim-signals .signal.observed i{background:#6fa688}
 .claim-signals .signal small{color:#8d957f;font-size:var(--text-xs)}
 
-/* Change ledger */
+/* 变化账本 */
 .restate{min-width:210px;display:flex;flex-direction:column;justify-content:center;align-items:flex-end;text-align:right;border-left:1px solid #ffffff1c;padding-left:24px}
 .restate strong{font:var(--text-xl)/1.1 Georgia,serif;color:#8fd0ad}.restate.warn strong{color:var(--glow)}.restate span{font-size:var(--text-xs);color:#a9b5a6;max-width:200px}
 .trend-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
@@ -156,7 +155,6 @@
   .bridge-hero h2,.changes-hero h2,.claim-hero h2{font-size:var(--text-lg)}.lens-empty{margin:16px;padding:22px}}
 @media print{.lens-strip,.claim-form,.seg{display:none}.wf-row,.atom,.leap{break-inside:avoid}}
 .claim-form-foot .btn{white-space:nowrap;flex-shrink:0}.claim-examples{flex:1 1 auto;min-width:0}.spark path{stroke-dasharray:420;stroke-dashoffset:420}
-/* Readable diagnostic provenance: structured values first; lossy PDF text is opt-in. */
 .diagnosis-fact>header{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}.diagnosis-fact>header>span{font-size:var(--text-xs);color:#8d957f}
 .diagnosis-fact-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
 .diagnosis-fact-values>div{background:#f2f5ed;border:1px solid #e0e6d8;border-radius:var(--radius-sm);padding:12px;min-width:0}

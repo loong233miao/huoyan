@@ -118,7 +118,7 @@ async function pollFilingQuestion(rid, jid) {
   }
 }
 
-// The model analysis runs server-side in the background; update just its panel.
+// 轮询返回时用户可能已经换了报告。
 const periodAnalysisPolls = new Map();
 
 async function updatePeriodAnalysis(rid, start = false) {
@@ -324,7 +324,7 @@ function workspacePanelContent() {
   return panels[state.tab]();
 }
 
-// Keep the report overview, expanded readings and form drafts mounted while switching tabs.
+// 切标签只更新面板，保留展开的原文和没填完的表单。
 function renderWorkspacePanel() {
   if (state.view !== "workspace" || !state.report) return;
   const panel = $("#workspace-panel [role=tabpanel]");
@@ -621,7 +621,6 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
     closeSidebar();
   }
-  // "/" jumps to the most relevant search box, like many research tools.
   if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "") && !modal.open) {
     const box = $("#cockpit-search") || $("#evidence-search") || $("#lib-search");
     if (box) { e.preventDefault(); box.focus(); }

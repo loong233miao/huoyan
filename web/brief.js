@@ -1,6 +1,5 @@
 "use strict";
 
-// One-page conclusion helpers. Model interaction lives in 观点验真.
 const PROV = { "原文": "src", "计算": "calc", "规则": "rule", "缺失": "miss", "研判": "judge" };
 const EXPLAIN_VERDICT = { consistent: "与数据吻合", partial: "只解释了一部分", contradicted: "与数据方向相反", unverifiable: "无法核对" };
 

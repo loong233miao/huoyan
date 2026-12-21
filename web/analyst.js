@@ -1,10 +1,9 @@
 "use strict";
 
-// Analyst desk: financial facts, contextual judgments and optional corroboration.
 const TONE = { watch: "需要关注", positive: "表现积极", neutral: "基本平稳", insufficient: "数据不足" };
 const ANALYST_ORDER = ["growth", "cash", "receivables", "inventory", "margin", "nonrecurring"];
 
-// Use a complete sentence, never a character cutoff that could split a number or qualifier.
+// 按字数截断可能把金额和单位拆开。
 function readingPreview(value) {
   const text = String(value || "").trim();
   return text.match(/^[\s\S]*?[。！？](?:[”’」』])?/)?.[0] || text;
@@ -91,7 +90,6 @@ function analystDesk() {
   </section>`;
 }
 
-// Compact system reading for a diagnosis card, replacing the old "how to verify" homework list.
 function analystNote(id) {
   const t = analystTopic(id);
   if (!t) return "";

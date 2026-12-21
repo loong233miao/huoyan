@@ -48,7 +48,6 @@ function diagnosisFact(f) {
 }
 
 function diagnosisFollowup(c) {
-  // The system's own reading replaces the old verification to-do list; nothing is handed back to the reader.
   const note = typeof analystNote === "function" ? analystNote(c.id) : "";
   if (note) return note;
   if (c.status !== "attention" || !c.alternatives.length) return "";
@@ -83,7 +82,7 @@ function diagnosisLeads(leads) {
   }
   const cards = [...groups].map(([term, entries], index) => {
     const guide = guides[term] || {title: `如何读懂${term}？`, meaning: "这里只定位到了关键词，尚未确认上下文。", check: "请回到 PDF 原页，核对期间、单位和业务范围。"};
-    // Only reuse explanations already extracted from this exact evidence page.
+    // 相同指标可能出现在多张表里，只引用当前证据页的解释。
     const explanation = (state.report.narrative?.explanations || []).find(e => e.id === guide.id && entries.some(l => l.evidence_id === e.evidence_id && l.page === e.page));
     const pages = [...new Map(entries.map(l => [l.evidence_id, l])).values()];
     return `<article class="lead-card"><header><span class="lead-number">${String(index + 1).padStart(2, "0")}</span><span class="lead-topic">${esc(term)}</span><span class="lead-status">待核实</span></header>
@@ -96,7 +95,6 @@ function diagnosisLeads(leads) {
   return `<section class="diagnosis-leads"><div class="diagnosis-section-head"><div><span class="ledger-kicker">继续核实</span><h3>带着问题，回到年报。</h3></div><span>关键词命中 ≠ 原因已证实</span></div><p class="lead-intro">先了解这条线索在看什么，再决定要查什么。原始表格与提取文字不再默认铺开。</p>${cards ? `<div class="diagnosis-lead-grid">${cards}</div>` : '<p class="subtle">未检索到支持的调查线索，不补造解释。</p>'}</section>`;
 }
 
-// Plain-language ratio tiles: "每 100 元收入留下 X 元毛利" instead of "X% / 变化 Ypp".
 const METRIC_WORDS = {
   gross_margin: { name: "毛利空间", base: "收入", what: "元毛利", verb: "留下", higherBad: false },
   attributable_margin: { name: "赚钱能力", base: "收入", what: "元归母净利润", verb: "留下", higherBad: false },

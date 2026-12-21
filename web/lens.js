@@ -1,6 +1,5 @@
 "use strict";
 
-// v0.4 "lens" features: profit→cash bridge, claim check and change ledger. Values come from the API only.
 const VERDICT = { consistent: "与年报一致", partial: "部分成立", contradicted: "与年报不符", unverifiable: "无法核对" };
 const MOVE_TONE = { new: "attention", resolved: "calm", persisting: "attention", calm: "quiet", unknown: "quiet" };
 const SIGNAL_SHORT = { attention: "关注", observed: "未触发", insufficient: "暂不判断" };

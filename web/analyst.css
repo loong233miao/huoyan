@@ -1,4 +1,3 @@
-/* Analyst desk: editorial research-note styling on the existing paper / ink / orange palette. */
 .analyst-desk{--tone-watch:#c4562f;--tone-positive:#3f7a5d;--tone-neutral:#8a8f80;--tone-insufficient:#b9bbb0;
   position:relative;margin:0 0 22px;border:1px solid #e1e2d8;border-radius:var(--radius-md);overflow:hidden;
   background:radial-gradient(ellipse 70% 120% at 0 0,#fbf3e8 0,transparent 55%),linear-gradient(180deg,#fffefa,#f9f8f2);
@@ -59,7 +58,6 @@
 .an-limit{font-size:var(--text-xs);color:#9a9c90;margin:10px 0 0;line-height:1.7}
 .an-note{margin:0;padding:14px 34px;font-size:var(--text-xs);line-height:1.8;color:#8a8f84;background:#f6f5ef;border-top:1px solid #e7e7de}
 .prov.judge{background:#fbece3;color:#a8492a;border-color:#f1d3c3}
-/* Diagnosis card: system reading replaces the old homework list. */
 .an-inline{margin:16px 0 4px;padding:14px 16px;border-radius:var(--radius-sm);background:#f6f5ee;border-left:3px solid var(--tone-neutral,#8a8f80)}
 .an-inline.tone-watch{border-left-color:#c4562f;background:#fcf3ec}.an-inline.tone-positive{border-left-color:#3f7a5d;background:#eff5f0}
 .an-inline-label{font-size:var(--text-xs);letter-spacing:.5px;color:#8f8a78}
@@ -73,7 +71,6 @@
 @media(max-width:900px){.an-head{grid-template-columns:1fr}.an-title h2{font-size:var(--text-lg)}}
 @media(max-width:640px){.an-grid{grid-template-columns:1fr}.an-title{padding:22px 18px 18px}.an-title h2{font-size:var(--text-lg)}.an-watch{padding:20px 18px}.an-card{padding:20px 18px 16px}.an-note{padding:12px 18px}.an-stamp{font-size:var(--text-sm)}}
 @media print{.analyst-desk{box-shadow:none;break-inside:avoid}.an-watch{background:#f3f3ee;color:var(--ink)}.an-watch li{color:var(--ink)}.an-action{display:none}.an-card{animation:none}}
-/* Source readings keep the interpretation visible and the original disclosure one step away. */
 .an-reading { margin-top: 26px; padding: 26px 28px 0; border-top: 1px solid var(--line, #deded3); }
 .an-reading > header { display: flex; gap: 16px; align-items: end; justify-content: space-between; margin-bottom: 18px; }
 .an-reading h3 { margin: 8px 0 0; font-size:var(--text-lg); }
@@ -90,7 +87,6 @@
 @media (max-width: 760px) { .an-reading-grid { grid-template-columns: 1fr; } .an-reading > header { display: block; } .an-reading > header > small { display: block; margin-top: 10px; } }
 @media print { .an-reading-grid { grid-template-columns: 1fr; } .an-disclosure { break-inside: avoid; } }
 
-/* Progressive reading: conclusions first, complete reasoning one deliberate step away. */
 .an-section-guide{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:26px 30px 16px}
 .an-section-guide>span{font-size:var(--text-md);font-weight:600;color:var(--ink)}
 .an-section-guide>small{font-size:var(--text-xs);color:#7c8377;line-height:1.7}

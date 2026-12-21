@@ -1,7 +1,5 @@
-/* v0.5 desk: one-page brief, ask, management-explanation checks, plus a restrained premium pass. */
 :root{--hair:#e4e5dc;--hair-strong:#d3d6c9;--ink-soft:#4a534d;--muted-2:#6d756c;--serif:var(--display);--shadow-soft:0 1px 2px #1d2a220a,0 12px 32px -22px #1d2a2240}
 
-/* ---------- atmosphere & type hierarchy ---------- */
 body{background:radial-gradient(1200px 520px at 100% -10%,#efe9dc80,transparent 60%),radial-gradient(900px 480px at -10% 110%,#e7eee580,transparent 60%),var(--paper);background-attachment:fixed}
 .topbar{background:#f8f7f2d9;backdrop-filter:saturate(1.2) blur(10px);position:sticky;top:0;z-index:20}
 .sidebar{background:linear-gradient(180deg,#fbfaf6,#f5f4ee)}
@@ -21,14 +19,14 @@ body{background:radial-gradient(1200px 520px at 100% -10%,#efe9dc80,transparent 
 .tab-group-label{font:var(--text-xs) var(--number);letter-spacing:1.5px;color:#a2a897;flex-shrink:0}
 :focus-visible{outline:2px solid #df543266;outline-offset:2px}
 
-/* ---------- provenance tags ---------- */
+/* 原文来源 */
 .prov{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:20px;padding:0 7px;border-radius:var(--radius-sm);font-size:var(--text-xs);letter-spacing:.5px;border:1px solid;flex-shrink:0;line-height:1}
 .prov.src{color:#2f6650;border-color:#bcd3c4;background:#eef5ef}
 .prov.calc{color:#7a5b1d;border-color:#e3d2a8;background:#fbf5e6}
 .prov.rule{color:#b0432a;border-color:#efc6b6;background:#fdf1eb}
 .prov.miss{color:#7e837b;border-color:#dcddd5;background:#f3f3ee;border-style:dashed}
 
-/* ---------- brief desk ---------- */
+/* 报告摘要 */
 .brief-desk{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:18px;margin:0 0 22px}
 .memo{background:var(--white);border:1px solid var(--hair);border-radius:var(--radius-md);box-shadow:var(--shadow-soft)}
 .memo{padding:28px 32px 22px;position:relative;overflow:hidden}
@@ -43,7 +41,7 @@ body{background:radial-gradient(1200px 520px at 100% -10%,#efe9dc80,transparent 
 .memo-note{margin:14px 0 0;font-size:var(--text-xs);color:var(--muted-2);border-top:1px dashed var(--hair-strong);padding-top:12px}
 
 
-/* ---------- management explanations ---------- */
+/* 管理层解释 */
 .explain-hero{display:flex;justify-content:space-between;align-items:flex-end;gap:28px;padding-bottom:20px;border-bottom:1px solid var(--hair)}
 .explain-hero h2{font:400 var(--text-lg)/1.45 var(--serif);margin:8px 0 10px}
 .explain-hero p{margin:0;max-width:640px;color:var(--muted-2);font-size:var(--text-sm);line-height:1.8}
@@ -69,13 +67,11 @@ body{background:radial-gradient(1200px 520px at 100% -10%,#efe9dc80,transparent 
 .q-list small{font-size:var(--text-xs);color:var(--muted-2);display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .copy-pre{white-space:pre-wrap;max-height:55vh;overflow:auto;background:#f8f7f2;border:1px solid var(--hair);border-radius:var(--radius-sm);padding:14px;font-size:var(--text-sm);line-height:1.75}
 
-/* ---------- motion (subtle, once) ---------- */
 .brief-desk .memo{animation:rise .5s ease both}
 .memo .memo-lines li{animation:rise .45s ease both}
 .memo .memo-lines li:nth-child(2){animation-delay:.05s}.memo .memo-lines li:nth-child(3){animation-delay:.1s}.memo .memo-lines li:nth-child(4){animation-delay:.15s}.memo .memo-lines li:nth-child(n+5){animation-delay:.2s}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-/* ---------- responsive ---------- */
 @media(max-width:1100px){.brief-desk{grid-template-columns:1fr}}
 @media(max-width:680px){
   .memo{padding:20px 18px 16px}.memo h2{font-size:var(--text-lg)}
@@ -90,7 +86,6 @@ body{background:radial-gradient(1200px 520px at 100% -10%,#efe9dc80,transparent 
 }
 @media print{.brief-desk{grid-template-columns:1fr}.memo{box-shadow:none}}
 
-/* Investigation cards lead with reading guidance, not lossy PDF table rows. */
 .diagnosis-leads .diagnosis-section-head h3{font:400 var(--text-lg)/1.5 var(--display);margin-top:8px}
 .lead-intro{color:var(--muted-2);font-size:var(--text-sm);margin:0 0 22px;line-height:1.8}
 .diagnosis-lead-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}

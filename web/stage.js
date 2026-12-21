@@ -1,7 +1,5 @@
 "use strict";
 
-// Opening stage, command palette, card spotlight and scroll reveals.
-// Loaded after app.js; it only reads `state` and dispatches the app's own data-action buttons.
 (() => {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const intro = document.getElementById("intro");
@@ -24,7 +22,6 @@
   const TRACKS = ["营业收入", "归母净利润", "扣非净利润", "经营现金流", "存货", "应收账款", "毛利率", "期间费用"];
   const DEMO_VALUES = ["128.60 亿", "24.80 亿", "23.10 亿", "9.70 亿", "18.20 亿", "31.50 亿", "36.40%", "8.20 亿"];
 
-  // Split heading text into per-character spans so it can ink in gently (text and <br> only).
   function splitChars(el) {
     if (!el || el.dataset.split || reduce) return;
     if ([...el.children].some(c => c.tagName !== "BR")) return;
@@ -75,7 +72,7 @@
     const playhead = () => reduce ? w * .73 : left() + ((performance.now() * .045) % (w - left() + 120)) - 60;
     function diamond(x, y, r) { ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); ctx.fill(); }
 
-    // Profit keeps climbing while cash stays flat: the pattern this product is built to catch.
+    // 开场图用的是示意数据。
     function curves(alpha) {
       if (mobile()) return;
       const x0 = w * .56, x1 = w * .88, base = h * .1, span = h * .17;
@@ -129,7 +126,6 @@
     function paint(now) {
       ctx.clearRect(0, 0, w, h);
       scene(1, false);
-      // The lens: a magnified, fully lit copy of the scene clipped to a circle.
       const r = lens.r;
       ctx.save();
       ctx.beginPath(); ctx.arc(lens.x, lens.y, r, 0, Math.PI * 2); ctx.clip();
@@ -137,7 +133,7 @@
       ctx.translate(lens.x, lens.y); ctx.scale(1.3, 1.3); ctx.translate(-lens.x, -lens.y);
       scene(1.5, true);
       ctx.restore();
-      // Read only intersecting bars; the opening uses illustrative data, never report facts.
+      // 镜内画面放大了 1.3 倍，判断柱子是否入镜也要按同一比例算。
       const visible = bars.filter(b => {
         const dx = Math.max(b.x - lens.x, 0, lens.x - b.x - b.w) * 1.3;
         const dy = (trackY(b.track) - lens.y) * 1.3;
@@ -230,7 +226,7 @@
   let palIndex = 0, palItems = [], palReturn = null;
   const escape = v => String(v ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-  // Reuse the app's delegated click handler instead of duplicating its logic.
+  // 命令面板和页面按钮共用点击处理，避免两处跳转行为不一致。
   function dispatch(attrs) {
     const b = document.createElement("button");
     b.hidden = true;

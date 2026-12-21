@@ -1,7 +1,6 @@
-/* v0.3 "analyst desk" layer: report cockpit, card library, comparison table, full-text search, print memo. */
 :root{--ink-deep:#16201b;--ink-2:#22302a;--glow:#ff7a45;--gold:#c9a45c;--up:#3f7a5d;--down:#c0492b;--card-shadow:0 1px 0 #ffffff inset,0 18px 40px -28px #1d2a2266}
 
-/* Cockpit: a dark "terminal" header card that turns the report into a one-screen brief. */
+/* 报告概览 */
 .cockpit-actions{justify-content:flex-end;margin-bottom:14px}
 .cockpit{position:relative;border-radius:var(--radius-md);overflow:hidden;color:#eef1e8;margin-bottom:22px;padding:30px 32px 22px;
   background:radial-gradient(ellipse 60% 90% at 100% 0,#df54322e,transparent 60%),radial-gradient(ellipse 50% 80% at 0 100%,#42745f40,transparent 60%),linear-gradient(135deg,var(--ink-deep),var(--ink-2));box-shadow:0 30px 60px -40px #0f1813}
@@ -78,7 +77,7 @@
 .hit-count{font:var(--text-xs) var(--number);color:var(--orange);background:var(--orange-soft);border-radius:var(--radius-sm);padding:1px 6px;margin-left:8px}
 mark{background:#ffd9c2;color:inherit;padding:0 2px;border-radius:var(--radius-sm)}
 
-/* Library: report cards with live figures and a six-dot signal strip. */
+/* 资料库 */
 .lib-toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:4px 0 18px}
 .lib-toolbar .search-box{flex:1 1 240px}
 .lib-filters{display:flex;gap:3px;flex-wrap:wrap}
@@ -109,7 +108,7 @@ mark{background:#ffd9c2;color:inherit;padding:0 2px;border-radius:var(--radius-s
 .compare-tray b{color:var(--glow);font:var(--text-md) var(--number)}
 .compare-tray .btn:not(.btn-orange){background:#ffffff14;border-color:transparent;color:#fff}
 
-/* Comparison table. */
+/* 并排对比 */
 .compare-actions{display:flex;flex-wrap:wrap;gap:8px;margin:-8px 0 16px}
 .compare-scroll{max-width:100%;border:1px solid var(--line);border-radius:var(--radius-md);background:var(--white);box-shadow:var(--card-shadow)}
 .compare-scroll:focus-visible{outline:2px solid var(--orange);outline-offset:3px}
@@ -150,7 +149,7 @@ mark{background:#ffd9c2;color:inherit;padding:0 2px;border-radius:var(--radius-s
   .compare-tray{width:calc(100% - 24px);justify-content:space-between;bottom:12px}
 }
 
-/* Print = a clean diagnosis memo: hide chrome, keep cockpit and diagnosis. */
+/* 打印时只保留报告概览和诊断内容。 */
 @media print{
   @page{margin:14mm}
   body{background:#fff}

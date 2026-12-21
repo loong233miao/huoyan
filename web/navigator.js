@@ -1,6 +1,5 @@
 "use strict";
 
-// Sticky in-report navigator: one place to jump between sections and to share the verdict.
 const TONE_TEXT = { watch: "需要关注", positive: "表现积极", neutral: "基本平稳", insufficient: "数据不足" };
 
 const engineLabel = status => status ? "本地规则引擎 · 已就绪" : "服务状态待确认";
@@ -45,7 +44,6 @@ function rerunAction(report) {
   return { action: "automatic", label: report.automatic ? "重新自动分析" : "自动分析" };
 }
 
-// Plain-text digest for chat apps: verdicts and their source-checked facts.
 function analystDigest() {
   const report = state.report;
   if (report?.interim_view) return [`火眼研判｜${navTitle(report)}`,
@@ -74,7 +72,7 @@ async function copyDigest() {
   if (!text) return false;
   try { await navigator.clipboard.writeText(text); return true; }
   catch {
-    // Clipboard API needs a secure context; fall back for plain-http LAN access.
+    // 局域网用 HTTP 访问时，浏览器可能禁用剪贴板 API。
     const area = document.createElement("textarea");
     area.value = text; area.setAttribute("readonly", ""); area.style.cssText = "position:fixed;opacity:0";
     document.body.append(area); area.select();
@@ -84,7 +82,6 @@ async function copyDigest() {
   }
 }
 
-// Highlight the section currently in view.
 function updateReportNav() {
   const buttons = [...document.querySelectorAll(".report-nav [data-nav]")];
   if (!buttons.length) return;

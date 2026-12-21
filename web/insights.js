@@ -1,6 +1,5 @@
 "use strict";
 
-// Report cockpit, library grid, comparison and search helpers. All values come from stored extraction results.
 const YI = 100000000;
 const UNIT_FACTOR = { "元": 1, "万元": 10000, "亿元": YI };
 const signalNames = { growth: "增长质量", cash: "利润含金量", receivables: "应收与回款", inventory: "存货与备货", margin: "盈利结构", nonrecurring: "扣非分化", deducted_profit: "扣非分化", investment: "投资覆盖", balance: "资产负债" };
@@ -60,7 +59,6 @@ function kpiTile(report, row) {
     ${fact?.evidence_id ? `<button class="kpi-source" data-action="evidence" data-id="${esc(fact.evidence_id)}">第 ${esc(fact.page)} 页 · 原文</button>` : ''}${period && row.sources.length > 1 ? `<button class="kpi-source" data-action="research-metric" data-id="${key}">全部依据</button>` : ''}</article>`;
 }
 
-// Synapse-style stage line. Every count comes from the stored report; a stage without data says so instead of faking progress.
 function analysisStages(report) {
   const d = report.diagnosis, a = report.analysis, b = report.bridge, p = report.profile || {};
   const facts = d?.facts || [];
@@ -120,7 +118,6 @@ function priorInLibrary(report) {
   return state.reports.find(r => r.id !== report.id && reportTitle(r).code === t.code && Number(reportTitle(r).year) === Number(t.year) - 1) || null;
 }
 
-// Three "lenses" that go past the headline numbers. Each opens its own tab.
 function lensStrip(report) {
   const b = report.bridge;
   const ratio = b?.status === "balanced" && Number(b.net_profit.current) > 0 ? Number(b.total.current) / Number(b.net_profit.current) : null;
