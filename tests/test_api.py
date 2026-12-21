@@ -37,6 +37,8 @@ class ApiTest(unittest.TestCase):
         self.assertFalse(status["model_connected"])
         self.assertFalse(status['model_configured'])
         self.assertIn('evidence_review', status)
+        self.assertFalse(status['agentarts_configured'])
+        self.assertIn('AgentArts 未配置', status['claim_check'])
 
     def test_configured_model_does_not_imply_live_connectivity_or_get_calls(self):
         llm = LLM('https://example.invalid/v1', 'private-key', 'm')

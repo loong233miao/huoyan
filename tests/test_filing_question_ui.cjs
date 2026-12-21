@@ -7,13 +7,16 @@ const ctx = vm.createContext({
   state: {report: {id: 'sample', question_model_configured: true, interim_view: {half_year: false}}},
 });
 for (const name of ['market', 'lens']) vm.runInContext(fs.readFileSync(`web/${name}.js`, 'utf8'), ctx);
-assert.match(vm.runInContext('claimPanel()', ctx), /value="model"[^>]*>.*调用 AgentArts 分析/);
-assert.match(vm.runInContext('claimPanel()', ctx), /value="rules"[^>]*>.*仅规则核对/);
+assert.match(vm.runInContext('claimPanel()', ctx), /value="model"[^>]*>.*调用 AgentArts 验真/);
+assert.doesNotMatch(vm.runInContext('claimPanel()', ctx), /仅规则核对|value="rules"/);
+assert.match(vm.runInContext('claimPanel()', ctx), /调用 AgentArts 验真/);
 for (const interim of [undefined, {quarter: 3}, {quarter: 2, half_year: true}]) {
   ctx.state.report.interim_view = interim;
   for (const configured of [true, false, undefined]) {
     ctx.state.report.question_model_configured = configured;
-    assert.match(vm.runInContext('claimPanel()', ctx), /type="submit" name="mode" value="model".*type="submit" name="mode" value="rules"/, 'the first submit button is AI, never rules');
+    const panel = vm.runInContext('claimPanel()', ctx);
+    if (configured === true) assert.match(panel, /type="submit" name="mode" value="model"/);
+    else assert.match(panel, /AgentArts 未配置，暂不可调用/);
   }
 }
 ctx.q = {status: 'answered', question: '为什么？', conclusion: '同比下降 6.05 个百分点。', findings: [{answer: '成本变化 <b>', source: {quote: '原话<script>'}}], sources: []};

@@ -103,14 +103,18 @@ function claimPanel() {
   const draft = state.claimDraft ?? "";
   const interim = state.report?.interim_view;
   const model = state.report?.question_model_configured;
-  const route = model ? '华为云 AgentArts' : 'AgentArts 未配置';
-  const help = '先核对你的前提，再分析经营原因、反证和下期验证条件。确认后结合财报、可用的文章方法卡和巨潮资讯近 90 天公司公告。' + (interim
-    ? `未注明时，${interim.half_year ? "半年报按半年累计" : "季报按单季"}，默认对比上年同期。`
-    : '只想核对指标，用「仅规则核对」。');
-  const actions = `<button class="btn btn-orange" type="submit" name="mode" value="model">${icon("eye")}调用 AgentArts 分析</button><button class="btn" type="submit" name="mode" value="rules">仅规则核对</button>`;
+  const route = model ? '华为云 AgentArts' : '华为云 AgentArts 尚未配置';
+  const help = model
+    ? '输入观点后将调用 AgentArts：核对财报事实、分析经营原因与替代假设，列出反证、文章方法和下期改判条件。' + (interim
+      ? `未注明时，${interim.half_year ? "半年报按半年累计" : "季报按单季"}，默认对比上年同期。`
+      : '同时检索巨潮资讯近 90 天公司公告。')
+    : '本机尚未配置 AgentArts IAM 凭据，无法生成 AI 验真结论。请先配置运行时，之后在此输入观点并调用模型。';
+  const actions = model
+    ? `<button class="btn btn-orange" type="submit" name="mode" value="model">${icon("eye")}调用 AgentArts 验真</button>`
+    : '<button class="btn btn-orange" type="button" disabled aria-disabled="true">AgentArts 未配置，暂不可调用</button>';
   return `<div class="lens-wrap">
     <section class="claim-hero"><div><span class="ledger-kicker">观点验真 · ${route}</span><h2>输入你的观点</h2><p>${help}</p></div>
-      <form class="claim-form" data-form="claim"><textarea name="text" maxlength="500" rows="3" placeholder="例：毛利率下降是哪个产品拖累的？" aria-label="输入你的观点或问题">${esc(draft)}</textarea><div class="claim-form-foot"><div class="claim-examples">${claimExamples().map((t, i) => `<button type="button" class="chip" title="${esc(t)}" data-action="claim-example" data-id="${i}">${esc(t.length > 16 ? t.slice(0, 16) + "…" : t)}</button>`).join("")}</div><div class="market-actions">${actions}</div></div>${model === false ? '<small class="subtle">此服务尚未配置大模型。</small>' : ''}</form></section>
+      <form class="claim-form" data-form="claim"><textarea name="text" maxlength="500" rows="3" placeholder="例：毛利率下降是哪个产品拖累的？" aria-label="输入你的观点或问题" ${model ? '' : 'disabled'}>${esc(draft)}</textarea><div class="claim-form-foot"><div class="claim-examples">${claimExamples().map((t, i) => `<button type="button" class="chip" title="${esc(t)}" data-action="claim-example" data-id="${i}" ${model ? '' : 'disabled'}>${esc(t.length > 16 ? t.slice(0, 16) + "…" : t)}</button>`).join("")}</div><div class="market-actions">${actions}</div></div></form></section>
     <div data-claim-output aria-live="polite">${c ? claimResult(c) : ''}</div>
   </div>`;
 }

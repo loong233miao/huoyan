@@ -877,7 +877,7 @@ def create_app(db_path=None, *, catalog_path=None, guest_workspaces=False, web_r
                 "storage": "SQLite 本机持久化", "rules": 3, "upload_limit_mb": 12,
                 "automatic_extraction": "主要指标表与部分合并报表本地提取，未人工确认",
                 "diagnosis": "6类经营信号，确定性规则与关键词调查线索，无因果或股价预测",
-                "cash_bridge": "现金流量表补充资料自动勾稽", "claim_check": "规则式观点验真（非大模型）", "change_ledger": "同公司跨年变化账本",
+                "cash_bridge": "现金流量表补充资料自动勾稽", "claim_check": "观点验真：调用华为云 AgentArts 生成事实核对、反证与后续验证条件" if question_configured else "观点验真：华为云 AgentArts 未配置，暂不可生成 AI 结论", "change_ledger": "同公司跨年变化账本",
                 "narrative": "一页结论、管理层解释核对、追问清单（规则生成）",
                 "evidence_review": "本地自动补查；用户确认费用后可单次调用模型筛选原话，非因果验证",
                 "analyst": "AI 分析师：确认后调用模型撰写研判并持久保存" if analysis_configured else "本地分析引擎：自动给出六个主题的结论与跟踪信号"}
