@@ -1,12 +1,8 @@
-# Skill 与火眼融合落地说明
+# 人工核查的原文定位（2026-11-14）
 
-日期：2026-11-14
+早期版本允许手工填入金额和原文摘录。网页里的编辑入口后来撤了，这里保留当时的核查规则和测试记录，方便排查旧报告。现在的操作见[使用说明](火眼完整使用说明.md)。
 
-## 这次融合了什么
-
-借鉴 `ai-azhou/pdf-to-interactive-web` 的“事实先行、原文摘录、逐层回溯”方法，融入已有 FastAPI + SQLite 网页。不是把整个项目改成静态单文件，也不是把 skill 当作财务模型。本轮未安装新的外部 skill、未复制其代码、未接入付费平台。
-
-实现后的闭环：
+当时参考了 `ai-azhou/pdf-to-interactive-web` 的做法。把本期值和上期值都连回原文，碰到不同年份分列、摘录不完整或单位不清时，先让人核对。
 
 ```text
 上传 PDF / TXT
@@ -20,7 +16,7 @@
   → Markdown / JSON 保留证据链与覆盖范围
 ```
 
-### 页面体验
+### 当时的操作步骤
 
 1. 打开 http://127.0.0.1:8765 ，点击「打开演示样例」。资料仅为合成示例。
 2. 进入「事实账本」。4 个指标各有本期与上期事实，另有 3 条陈述，共 11 条事实。
@@ -57,7 +53,7 @@ node --check web/app.js
 
 本轮验收：37 项自动测试通过，`node --check web/app.js` 通过。浏览器复现 2 条差异 / 1 条一致；错误摘录导致证据不足且不显示计算值；修复后重新得到预期结果；指标与陈述表单可保存；Markdown 实际下载成功。桌面、390 和 320 宽度无页面横向溢出（窄屏页签允许内部横向滚动），浏览器未记录 error 级日志。截图位于 `test-results/huoyan-ledger.jpg`。测试客户端存在 Starlette 对 httpx 的弃用警告，不影响本次测试通过，但不应当作无警告。
 
-## 三人分工与下一阶段
+## 当时拟的分工
 
 | 成员 | 当前接口边界 | 下一步可行交付 |
 | --- | --- | --- |
@@ -71,9 +67,6 @@ node --check web/app.js
 
 完整官方赛题合规、云部署、模型选择和提交方式仍应按官方文件逐项核验；本轮没有完成这些步骤。
 
-## 来源与取舍
+## 方法来源
 
-- 方法来源：https://github.com/ai-azhou/pdf-to-interactive-web 。此前调研查看 SKILL.md、fidelity-checklist.md、page-contract.md 及 audit_html.py；调研时仓库许可为 MIT。
-- 使用的是设计方法，本次代码独立实现，未安装外部技能或复制其程序。
-- 不采用其单文件网站、测验和固定字数要求；不将其静态 HTML 检查脚本当作动态财务数据真实性验证器。
-- 本地已存在的 PDF / 文档类开发技能属于开发辅助，不冒充已接入的运行时能力。Docling、PageIndex 等候选仍未接入，避免把“融合”做成堆叠未验证依赖。
+当时读过 [pdf-to-interactive-web](https://github.com/ai-azhou/pdf-to-interactive-web) 的 `SKILL.md`、`fidelity-checklist.md`、`page-contract.md` 和 `audit_html.py`，仓库当时标注 MIT。火眼在自己的 FastAPI 和 SQLite 代码里实现了摘录核对。外部项目的静态 HTML 检查验证不了财报金额和列归属。该版没有引入外部代码、Docling 或 PageIndex。
