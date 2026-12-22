@@ -1,3 +1,4 @@
+# 启动带 180 天 Cookie 访客隔离的临时分享服务与安全隧道
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $runtime = Join-Path $PSScriptRoot 'data\runtime\sharing'
