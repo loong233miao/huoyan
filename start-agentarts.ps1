@@ -1,3 +1,4 @@
+# 启动接入华为云 AgentArts 的火眼本地服务（默认校验与独立端口）
 [CmdletBinding()]
 param(
     [switch]$CheckOnly,
