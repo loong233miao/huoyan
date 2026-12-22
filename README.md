@@ -56,39 +56,49 @@
 
 ---
 
-## 🖼️ 最新实机界面演示（`codex/research-preview`）
+## 🖼️ 最新实机界面演示（`codex/research-preview` · 中际旭创实报）
 
-> 以下截图均来自 **`codex/research-preview` 分支（`c05e4b2`，2026-12-21）** 在本机隔离副本（零外网模型调用）上的实机渲染；报告页使用仓库内置**合成演示数据（澄川制造，`app/diagnosis_demo.py`）**，仅用于展示界面与交互流程，不冒充真实上市公司披露。
+> 以下截图均来自 **`codex/research-preview` 分支**本机真实运行环境（已入库 **50 份** A 股真实财报、全市场目录已收录 **80,194 份**披露）；核心演示标的为 **中际旭创（`300308`）2025 年年报及 2026 年三季报**。顶部先导页保留自产品开场视觉，其余 8 张均为最新研究工作台实拍。
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/images/02-workbench.png" alt="新版研究工作台首页" width="100%" /><br/>
-      <sub><b>新版顶部导航与研究工作台</b>：精简为「首页 / 公司研究 / 对比研究 / 我的跟踪」，拖入财报即刻分析</sub>
+      <img src="docs/images/02-workbench.jpg" alt="研究工作台首页（50 份实报）" width="100%" /><br/>
+      <sub><b>研究工作台首页</b>：精简顶部导航（首页 / 公司研究 / 对比研究 / 我的跟踪），展示已入库的 <b>中际旭创 2025 年报</b>（营收 382.40 亿/+60.25%、利润→现金 0.94）、<b>中际旭创 2026Q3</b> 与 <b>百济神州 2026Q3</b> 卡片</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/images/03-library.png" alt="报告资料库与全市场筛选" width="100%" /><br/>
-      <sub><b>报告资料库</b>：整合「全市场财报 / 全市场筛选 / 已入库」，支持按关注信号与定期报告类型筛选</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/images/04-report-overview.png" alt="报告研究概览与四项趋势曲线" width="100%" /><br/>
-      <sub><b>公司研究概览（合成数据演示）</b>：整合「综合解读 / 财务数据 / 历史趋势 / 原文与公告 / 完整核查」与四项同口径趋势小图</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/images/05-ratio-cards.png" alt="白话化比率卡片" width="100%" /><br/>
-      <sub><b>白话比率卡片（合成数据演示）</b>：以「每 100 元收入…」直观展示盈利、现金、应收、存货、毛利与费用变化</sub>
+      <img src="docs/images/03-zjxc-overview.jpg" alt="中际旭创 2025 年报研究概览" width="100%" /><br/>
+      <sub><b>中际旭创 2025 年报研究概览</b>：229 页全文解析、<code>19/19</code> 指标提取、审计意见「标准的无保留意见（p.86）」、四项同口径趋势曲线、信号雷达（<code>1/6 关注</code>）、经营画像（前五大客户占比 75.98% p.26、研发 4.38% p.27、员工 11,625 人 p.47）与章节导航</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/images/06-opinion-landscape.png" alt="火眼观点与大师视角入口" width="100%" /><br/>
-      <sub><b>火眼观点与大师视角（合成数据演示）</b>：展示核心增速差判断、「看看大师怎么说」推演入口与同口径自选对照</sub>
+      <img src="docs/images/04-zjxc-ratios.jpg" alt="深入核查与白话比率卡片" width="100%" /><br/>
+      <sub><b>深入核查 · 白话比率卡片</b>：把财务比率换算成「每 100 元收入/净利润」直观对照——赚钱能力 <code>28.24</code>、利润变现金 <code>94.10</code>、回款压力 <code>16.41</code>、库存压力 <code>33.16</code>、毛利空间 <code>42.04</code>、费用负担 <code>7.28</code>，并标出上期刻度</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/images/07-tracking.png" alt="独立我的跟踪页" width="100%" /><br/>
-      <sub><b>独立「我的跟踪」页</b>：从火眼观点一键关注问题，按新财报逐期复盘判断与反证（本地浏览器持久化）</sub>
+      <img src="docs/images/05-zjxc-opinion.jpg" alt="火眼观点：销量在涨，库存涨得更快" width="100%" /><br/>
+      <sub><b>火眼观点与增长拆解</b>：自动核出「销量在涨，库存涨得更快」（光通信模块销量 +44.55%、产量 +54.69%、库存 +105.12%，产销差 <b>267 万只</b>恰好等于库存增量），支持「看看大师怎么说」「跟踪这个问题」及结算节奏/地区/产销明细展开</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/06-zjxc-chain-top.jpg" alt="投入与回报及光通信产业链核查（上）" width="100%" /><br/>
+      <sub><b>投入与回报 + 产业链核查（上）</b>：覆盖固定资产/研发/折旧压力/自选对照；光通信 4/4 家同业与上下游对比——本公司 <b>中际旭创</b>（+60.25%）、上游 <b>源杰科技</b>（688498，+138.50%）、同业 <b>新易盛</b>（300502，+187.29%），均附原始页码直链</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/07-zjxc-chain-bottom.jpg" alt="光通信产业链核查（下）与投研核查" width="100%" /><br/>
+      <sub><b>产业链核查（下）+ 投研核查</b>：继续对照同业 <b>光迅科技</b>（002281，+44.20%）与下游 <b>浪潮信息</b>（000977，+43.25%），并列示大客户压力（75.98%）、市值倒推与现金去向（销售收现 224.06 → 366.91 亿元）</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/08-market-catalog.jpg" alt="报告资料库与全市场财报目录" width="100%" /><br/>
+      <sub><b>报告资料库 · 全市场财报目录</b>：已索引 <b>80,194 份</b>沪深北披露（2023–2026，最近同步 2026-12-20），支持简称首字母（如 <code>zjxc</code>）、代码、年度与交易所筛选，一键打开官方原文、关注公司或导入分析</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/09-zjxc-tracking.jpg" alt="独立我的跟踪页（中际旭创）" width="100%" /><br/>
+      <sub><b>独立「我的跟踪」逐期复盘页</b>：跟踪起点 <b>中际旭创 2026Q3</b>（营收 695.47 亿元/+178.13%、毛利率 46.39%、经营现金流 80.08 亿元）与 2025 年报历史回放并列对照，持续检验前期判断</sub>
     </td>
   </tr>
 </table>
