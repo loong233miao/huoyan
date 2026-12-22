@@ -1,3 +1,4 @@
+# 停止临时分享服务与隧道进程并清理运行态记录
 $ErrorActionPreference = 'Stop'
 $runtime = Join-Path $PSScriptRoot 'data\runtime\sharing'
 $state = Join-Path $runtime 'processes.json'
