@@ -1,3 +1,4 @@
+# 交互式配置 OpenAI 兼容模型接口与密钥（仅写入被忽略的本地 model.json）
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
