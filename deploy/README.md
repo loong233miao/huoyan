@@ -1,3 +1,5 @@
+> 火眼阿里云 ECS 生产部署配置（Docker Compose + Caddy 自动 HTTPS + 访客隔离）。
+
 # 火眼 · 阿里云 ECS 部署
 
 此配置在 Linux ECS 上运行现有火眼完整版（FastAPI + SQLite）。Caddy 负责 HTTPS，火眼使用现有的口令入口及访客数据隔离。本地火眼和 AgentArts 项目不变，云端的报告、口令和可选模型配置保存在独立的 Docker 卷中，不会导入本地资料。
