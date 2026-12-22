@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 500" width="1120" height="500" role="img" aria-label="HUOYAN Dual-Track Architecture">
+  <defs>
+    <marker id="arr-ink" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+      <path d="M0,1 L8,4.5 L0,8 Z" fill="#1E2521"/>
+    </marker>
+    <marker id="arr-cin" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+      <path d="M0,1 L8,4.5 L0,8 Z" fill="#C2432A"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="500" rx="18" fill="#F5F2E9" stroke="#D8D2C5"/>
+
+  <!-- Header -->
+  <text x="42" y="48" font-family='ui-monospace, SFMono-Regular, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace' font-size="12" font-weight="700" fill="#C2432A" letter-spacing="1.8">SYSTEM ARCHITECTURE · DUAL-TRACK ENGINE</text>
+  <text x="42" y="80" font-family='ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif' font-size="26" font-weight="800" fill="#1E2521">火眼 HUOYAN — 确定性规则核查 + 可选 AI 深度研判架构</text>
+
+  <!-- Column 1: Data Sources -->
+  <g transform="translate(42, 114)">
+    <rect width="196" height="320" rx="14" fill="#FFFFFF" stroke="#D8D2C5"/>
+    <rect width="196" height="38" rx="14" fill="#1E2521"/>
+    <rect y="24" width="196" height="14" fill="#1E2521"/>
+    <text x="98" y="25" text-anchor="middle" font-family='ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif' font-size="13.5" font-weight="700" fill="#F5F2E9">1. 数据接入层</text>
+
+    <g font-family='ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif' font-size="12.5" fill="#1E2521">
+      <rect x="16" y="56" width="164" height="52" rx="9" fill="#F5F2E9" stroke="#DDD6C7"/>
+      <text x="98" y="79" text-anchor="middle" font-weight="700">PDF / UTF-8 TXT 上传</text>
+      <text x="98" y="97" text-anchor="middle" font-size="11" fill="#6F756C">年报 / 半年报 / 季报 · ≤12MB</text>
+
+      <rect x="16" y="122" width="164" height="52" rx="9" fill="#F5F2E9" stroke="#DDD6C7"/>
+      <text x="98" y="145" text-anchor="middle" font-weight="700">巨潮资讯全市场目录</text>
+      <text x="98" y="163" text-anchor="middle" font-size="11" fill="#6F756C">沪深北披露索引 · catalog.db</text>
+
+      <rect x="16" y="188" width="164" height="52" rx="9" fill="#F5F2E9" stroke="#DDD6C7"/>
+      <text x="98" y="211" text-anchor="middle" font-weight="700">东方财富 F10 公开资料</text>
+      <text x="98" y="229" text-anchor="middle" font-size="11" fill="#6F756C">校验证券代码补充简介</text>
+
+      <rect x="16" y="254" width="164" height="50" rx="9" fill="#EBF0E8" stroke="#8C9A7E"/>
+      <text x="98" y="276" text-anchor="middle" font-weight="700" fill="#2F3B28">本机解析与表格 OCR</text>
+      <text x="98" y="293" text-anchor="middle" font-size="10.5" fill="#4A5A41">pypdf · pypdfium2 · RapidOCR</text>
+    </g>
+  </g>
+
+  <!-- Arrow 1->2 -->
+  <line x1="242" y1="220" x2="274" y2="220" stroke="#1E2521" stroke-width="2" marker-end="url(#arr-ink)"/>
+  <line x1="242" y1="358" x2="274" y2="358" stroke="#C2432A" stroke-width="2" marker-end="url(#arr-cin)"/>
+
+  <!-- Column 2 Top: Deterministic Track -->
+  <g transform="translate(278, 114)">
+    <rect width="332" height="176" rx="14" fill="#FFFFFF" stroke="#8C9A7E" stroke-width="1.5"/>
+    <rect width="332" height="36" rx="14" fill="#8C9A7E"/>
+    <rect y="22" width="332" height="14" fill="#8C9A7E"/>
+    <text x="166" y="24" text-anchor="middle" font-family='ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif' font-size="13.5" font-weight="700" fill="#FFFFFF">2A. 确定性规则轨道（零模型费用 · 始终可用）</text>
+
+    <g font-family='ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif' font-size="12" fill="#1E2521">
+      <rect x="14" y="50" width="146" height="50" rx="8" fill="#F4F7F2" stroke="#CBD5C4"/>
+      <text x="87" y="72" text-anchor="middle" font-weight="700">Decimal 精确复算</text>
+      <text x="87" y="89" text-anchor="middle" font-size="10.5" fill="#5A6355">同比 / 环比 / 容差 0.05pp</text>
+
+      <rect x="172" y="50" width="146" height="50" rx="8" fill="#F4F7F2" stroke="#CBD5C4"/>
+      <text x="245" y="72" text-anchor="middle" font-weight="700">六大经营诊断</text>
+      <text x="245" y="89" text-anchor="middle" font-size="10.5" fill="#5A6355">13 项事实 · 6 项派生比率</text>
+
+      <rect x="14" y="112" width="146" height="50" rx="8" fill="#F4F7F2" stroke="#CBD5C4"/>
+      <text x="87" y="134" text-anchor="middle" font-weight="700">三大分析透镜</text>
+      <text x="87" y="151" text-anchor="middle" font-size="10.5" fill="#5A6355">对账单 · 观点验真 · 变化账本</text>
+
+      <rect x="172" y="112" width="146" height="50" rx="8" fill="#F4F7F2" stroke="#CBD5C4"/>
+      <text x="245" y="134" text-anchor="middle" font-weight="700">ST / 退市条款核查</text>
+      <text x="245" y="151" text-anchor="middle" font-size="10.5" fill="#5A6355">深交所 2026 修订 · 缺据拒判</text>
+    </g>
+  </g>
+
+  <!-- Column 2 Bottom: AI Track -->
+  <g transform="translate(278, 308)">
+    <rect width="332" height="126" rx="14" fill="#FFFFFF" stroke="#C2432A" stroke-width="1.5"/>
+    <rect width="332" height="36" rx="14" fill="#C2432A"/>
+    <rect y="22" width="332" height="14" fill="#C2432A"/>
+    <text x="166" y="24" text-anchor="middle" font-family='ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif' font-size="13.5" font-weight="700" fill="#FFFFFF">2B. 可选 AI 深度研判轨道（按需确认）</text>
+
+    <g font-family='ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif' font-size="12" fill="#1E2521">
+      <rect x="14" y="50" width="146" height="60" rx="8" fill="#FDF3F0" stroke="#EAC2B8"/>
+      <text x="87" y="74" text-anchor="middle" font-weight="700">OpenAI 兼容协议</text>
+      <text x="87" y="92" text-anchor="middle" font-size="10.5" fill="#7D4133">Responses /</text>
+      <text x="87" y="104" text-anchor="middle" font-size="10.5" fill="#7D4133">Chat Completions</text>
+
+      <rect x="172" y="50" width="146" height="60" rx="8" fill="#FDF3F0" stroke="#EAC2B8"/>
+      <text x="245" y="74" text-anchor="middle" font-weight="700">华为云 AgentArts</text>
+      <text x="245" y="92" text-anchor="middle" font-size="10.5" fill="#7D4133">正文与附注研读</text>
+      <text x="245" y="104" text-anchor="middle" font-size="10.5" fill="#7D4133">限量候选片段检索</text>
+    </g>
+  </g>
+
+  <!-- Arrow 2->3 -->
+  <line x1="614" y1="202" x2="646" y2="256" stroke="#1E2521" stroke-width="2" marker-end="url(#arr-ink)"/>
+  <line x1="614" y1="370" x2="646" y2="306" stroke="#C2432A" stroke-width="2" marker-end="url(#arr-cin)"/>
+
+  <!-- Column 3: Guardrail Firewall -->
+  <g transform="translate(650, 148)">
+    <rect width="190" height="252" rx="14" fill="#1E2521" stroke="#1E2521"/>
+    <circle cx="95" cy="40" r="18" fill="#C2432A"/>
+    <text x="95" y="45" text-anchor="middle" font-family='ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif' font-size="16" font-weight="800" fill="#FFFFFF">防</text>
+    <text x="95" y="78" text-anchor="middle" font-family='ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif' font-size="15" font-weight="700" fill="#F5F2E9">3. 数字防火墙</text>
+    <text x="95" y="98" text-anchor="middle" font-family='ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif' font-size="11.5" fill="#A6ADA2">防幻觉 · 可追溯</text>
+
+    <g transform="translate(16, 118)" font-family='ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif' font-size="11.5" fill="#EAE6DA">
+      <rect width="158" height="32" rx="6" fill="#2C352F"/>
+      <text x="79" y="21" text-anchor="middle">过滤未计算数字输出</text>
+      <rect y="42" width="158" height="32" rx="6" fill="#2C352F"/>
+      <text x="79" y="63" text-anchor="middle">原文摘录逐字校验</text>
+      <rect y="84" width="158" height="32" rx="6" fill="#2C352F"/>
+      <text x="79" y="105" text-anchor="middle">物理页码由程序锁定</text>
+    </g>
+  </g>
+
+  <!-- Arrow 3->4 -->
+  <line x1="844" y1="274" x2="876" y2="274" stroke="#1E2521" stroke-width="2" marker-end="url(#arr-ink)"/>
+
+  <!-- Column 4: Delivery -->
+  <g transform="translate(880, 114)">
+    <rect width="198" height="320" rx="14" fill="#FFFFFF" stroke="#D8D2C5"/>
+    <rect width="198" height="38" rx="14" fill="#1E2521"/>
+    <rect y="24" width="198" height="14" fill="#1E2521"/>
+    <text x="99" y="25" text-anchor="middle" font-family='ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif' font-size="13.5" font-weight="700" fill="#F5F2E9">4. 溯源交互与交付</text>
+
+    <g font-family='ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif' font-size="12" fill="#1E2521">
+      <rect x="16" y="56" width="166" height="52" rx="9" fill="#F5F2E9" stroke="#DDD6C7"/>
+      <text x="99" y="79" text-anchor="middle" font-weight="700">零构建 Web 工作台</text>
+      <text x="99" y="97" text-anchor="middle" font-size="10.5" fill="#6F756C">PDF 原页渲染 + 三维坐标</text>
+
+      <rect x="16" y="122" width="166" height="52" rx="9" fill="#F5F2E9" stroke="#DDD6C7"/>
+      <text x="99" y="145" text-anchor="middle" font-weight="700">多格式证据导出</text>
+      <text x="99" y="163" text-anchor="middle" font-size="10.5" fill="#6F756C">CSV / Markdown / JSON / 打印</text>
+
+      <rect x="16" y="188" width="166" height="52" rx="9" fill="#F5F2E9" stroke="#DDD6C7"/>
+      <text x="99" y="211" text-anchor="middle" font-weight="700">访客隔离与持久化</text>
+      <text x="99" y="229" text-anchor="middle" font-size="10.5" fill="#6F756C">SQLite + 180 天 Cookie 隔离</text>
+
+      <rect x="16" y="254" width="166" height="50" rx="9" fill="#FDF3F0" stroke="#EAC2B8"/>
+      <text x="99" y="276" text-anchor="middle" font-weight="700" fill="#C2432A">ECS 容器化部署</text>
+      <text x="99" y="293" text-anchor="middle" font-size="10.5" fill="#7D4133">Docker Compose + Caddy</text>
+    </g>
+  </g>
+
+  <!-- Footer -->
+  <text x="42" y="468" font-family='ui-monospace, SFMono-Regular, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace' font-size="11.5" fill="#6F756C">37 Python backend modules  ·  38 unittest suites  ·  19 Node UI tests  ·  9 Playwright browser checks  ·  Zero external CDN</text>
+</svg>
