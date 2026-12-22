@@ -1,3 +1,4 @@
+# Docker 构建忽略规则：仅打入运行所需源码与静态资源，排除密钥和本地数据库
 **
 !requirements.txt
 !app/
