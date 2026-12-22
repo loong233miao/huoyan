@@ -1,3 +1,4 @@
+# 本机一键初始化环境、构建前端并启动火眼（http://127.0.0.1:8765）
 [CmdletBinding()]
 param(
     [ValidateRange(1024,65535)]
